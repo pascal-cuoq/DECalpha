@@ -469,6 +469,72 @@ static void test_quantize(void) {
   }
 }
 
+/* ---- int64_of_da, with the inexact flag of each case ---- */
+
+static const struct {
+  const char *x; int e, mode; int64_t want; int inexact;
+} converted[] = {
+  {"2.5", 0, EVEN, 2, 1}, {"3.5", 0, EVEN, 4, 1}, {"-2.5", 0, EVEN, -2, 1},
+  {"-2.5", 0, TAWAY, -3, 1}, {"0.5", 0, TAWAY, 1, 1},
+  {"0.5", 0, EVEN, 0, 1}, {"2.9", 0, ZERO, 2, 1}, {"-2.9", 0, ZERO, -2, 1},
+  {"2.1", 0, POS, 3, 1}, {"-2.1", 0, POS, -2, 1}, {"-2.1", 0, NEG, -3, 1},
+  {"2.1", 0, AWAY, 3, 1}, {"-2.1", 0, AWAY, -3, 1}, {"7", 0, AWAY, 7, 0},
+  /* cents */
+  {"19.99", -2, EVEN, 1999, 0}, {"-19.99", -2, AWAY, -1999, 0},
+  {"123.456", -2, EVEN, 12346, 1}, {"1.005", -2, EVEN, 100, 1},
+  {"1.005", -2, TAWAY, 101, 1},
+  /* hundreds */
+  {"123.456", 2, EVEN, 1, 1}, {"150", 2, EVEN, 2, 1},
+  {"250", 2, EVEN, 2, 1}, {"200", 2, EVEN, 2, 0},
+  /* 10^e beyond twice the significand, or far beyond */
+  {"40031996687737742", 16, EVEN, 4, 1},
+  {"40031996687737742", 17, EVEN, 0, 1},
+  {"40031996687737742", 17, AWAY, 1, 1},
+  {"40031996687737742", 20, POS, 1, 1},
+  {"-40031996687737742", 20, POS, 0, 1},
+  {"40031996687737742e112", 128, EVEN, 4, 1},
+  {"40031996687737742e112", 30000, AWAY, 1, 1},
+  {"1e-100", 0, EVEN, 0, 1}, {"1e-100", 0, AWAY, 1, 1},
+  {"-1e-100", 0, AWAY, -1, 1}, {"-1e-100", 30000, NEG, -1, 1},
+  /* subnormals, and the multiplication by up to 10^19 */
+  {"1e-142", -142, EVEN, 1, 0},
+  {"-1e-142", -160, EVEN, -1000000000000000000, 0},
+  {"1", -18, EVEN, 1000000000000000000, 0},
+  {"1", -19, EVEN, INT64_MAX, 1}, {"-1", -19, EVEN, INT64_MIN, 1},
+  {"1e-142", -30000, EVEN, INT64_MAX, 1},
+  /* the ends of int64_t: the largest da below 2^63 and the next one */
+  {"9223372036854775000", 0, EVEN, INT64_C(9223372036854775000), 0},
+  {"-9223372036854775000", 0, EVEN, -INT64_C(9223372036854775000), 0},
+  {"9223372036854776000", 0, ZERO, INT64_MAX, 1},
+  {"-9223372036854776000", 0, ZERO, INT64_MIN, 1},
+  {"9223372036854775807", 0, EVEN, INT64_MAX, 1},
+  {"9223372036854775", -3, EVEN, INT64_C(9223372036854775000), 0},
+  {"9223372036854776", -3, EVEN, INT64_MAX, 1},
+  {"1e20", 0, EVEN, INT64_MAX, 1},
+  /* zeros and special values */
+  {"0", 0, EVEN, 0, 0}, {"-0", -5, AWAY, 0, 0}, {"0", -30000, AWAY, 0, 0},
+  {"nan", 0, EVEN, 0, 1}, {"-nan", 3, AWAY, 0, 1},
+  {"inf", 0, EVEN, INT64_MAX, 1}, {"-inf", 0, EVEN, INT64_MIN, 1},
+};
+
+static void test_int64_of_da(int arith) {
+  char what[100];
+  for (unsigned i = 0; i < sizeof converted / sizeof *converted; i++) {
+    snprintf(what, sizeof what, "int64_of_da %s %d mode %d",
+             converted[i].x, converted[i].e, converted[i].mode);
+    checks++;
+    da_inexact = 0;
+    int64_t got = int64_of_da(val(converted[i].x), converted[i].e,
+                              converted[i].mode);
+    int flag = arith && converted[i].inexact;
+    if (got == converted[i].want && da_inexact == flag) continue;
+    failures++;
+    printf("FAIL %s: %" PRId64 ", want %" PRId64
+           ", inexact flag %d, want %d\n", what, got, converted[i].want,
+           da_inexact, flag);
+  }
+}
+
 /* ---- mult_integer: x * y * 10^z, with the inexact flag of each case: the
    product by an integer, the signs of zero, y being a positive zero when
    0, the special values, ties inside a decade and at its top, the
@@ -895,6 +961,7 @@ static void test_inexact(void) {
     da_quantize(x, flagged_q[i].e, flagged_q[i].mode);
     expect_flag(what, arith && flagged_q[i].inexact);
   }
+  test_int64_of_da(arith);
   for (size_t i = 0; i < sizeof multiplied / sizeof *multiplied; i++) {
     da x = val(multiplied[i].x);
     snprintf(what, sizeof what, "mult_integer %s %" PRId64 " %d",

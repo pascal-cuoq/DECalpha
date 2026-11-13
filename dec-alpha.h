@@ -138,6 +138,17 @@ da da_log10(da x);
 /*@ requires -30000 <= e <= 30000; */
 da da_quantize(da x, int e, int mode);
 
+/* x / 10^e rounded to an integer in the rounding mode given, one of
+   those of da_quantize: the number of units of 10^e in x, such as
+   int64_of_da(x, -2, DA_TIES_TO_AWAY) for the cents of an amount, with
+   a single rounding. Beyond the range of int64_t, infinities included,
+   the result saturates to INT64_MIN or INT64_MAX, and NaN gives 0, as
+   in Java and Rust: IEEE 754 leaves these unspecified and signals them
+   as invalid, for which the inexact flag stands here. e is between
+   -30000 and 30000. */
+/*@ requires -30000 <= e <= 30000; */
+int64_t int64_of_da(da x, int e, int mode);
+
 /* x * y + z with a single rounding, as IEEE 754's fusedMultiplyAdd. */
 da da_fma(da x, da y, da z);
 

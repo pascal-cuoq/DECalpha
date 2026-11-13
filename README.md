@@ -137,9 +137,10 @@ smallest subnormal rounds to zero.
 
 There is no other rounding mode for the operations. A program that
 wants a result to a given number of decimal places, rounded in a given
-direction, can use `da_quantize`, which alone takes a rounding
-direction, the five of IEEE 754 and one more. Of IEEE 754's exception
-flags, only inexact exists, as an option selected at compile time.
+direction, can use `da_quantize`, which takes a rounding direction,
+the five of IEEE 754 and one more, as `int64_of_da` does for an
+integer result. Of IEEE 754's exception flags, only inexact exists, as
+an option selected at compile time.
 Overflow, underflow, division by zero and invalid operation cannot be
 observed other than through the result. This is a deliberate
 simplification.
@@ -246,6 +247,12 @@ and declares the functions:
   or `DA_AWAY_FROM_ZERO`. Ties away from zero is the rule of the euro
   conversions and of commercial rounding, as ties to even is that of
   banker's rounding;
+* `int64_of_da(da x, int e, int mode)`, `x` / 10^`e` rounded to an
+  integer in one of the modes of `da_quantize`, with a single rounding:
+  `int64_of_da(x, -2, DA_TIES_TO_AWAY)` gives the cents of an amount.
+  The result saturates to `INT64_MIN` or `INT64_MAX` beyond the range
+  of `int64_t`, infinities included, and is 0 for NaN, as in Java and
+  Rust, the inexact flag being raised in these cases;
 * `da_succ` and `da_pred`, the next value toward +inf and toward −inf,
   as IEEE 754's `nextUp` and `nextDown`;
 * `da_sin` and `da_cos`, in `da_sincos.c`, the sine and cosine of an

@@ -14,6 +14,7 @@
    Usage: ./test-random [seed] [count]
           (defaults: the time in seconds since 1970, and 2000) */
 
+#include <limits.h>
 #include <math.h>
 #include <string.h>
 #include "test-random.h"
@@ -220,25 +221,21 @@ static da o_mult_integer(da dx, int64_t y, int z) {
   return d;
 }
 
-/* the multiple of 10^e next to x in the direction of mode, then rounded */
-static da o_quantize(da dx, int e, int mode) {
+/* whether mode rounds a value of sign neg away from zero when it is
+   directed */
+static int o_away(int mode, int neg) {
+  return mode == DA_AWAY_FROM_ZERO
+         || mode == (neg ? DA_TOWARD_NEGATIVE : DA_TOWARD_POSITIVE);
+}
+
+/* n = |x| / 10^e rounded to an integer in the direction of mode, x being
+   finite and e between -300 and 300 */
+static void o_round_int(mpz_t n, da dx, int e, int mode) {
   uint64_t x = dx.r;
-  int neg = (x & SIGN) != 0;
-  /* the directed modes that round away from zero */
-  int away = mode == DA_AWAY_FROM_ZERO
-             || mode == (neg ? DA_TOWARD_NEGATIVE : DA_TOWARD_POSITIVE);
-  if (mag(x) >= INF) return dx;
-  /* beyond these, every value is a multiple of 10^e, or below 10^e / 2,
-     and 10^e is beyond the largest finite value */
-  if (e < -300) return dx;
-  if (e > 300) {
-    o_inexact |= mag(x) != 0;
-    return (da){mag(x) && away ? x & SIGN | INF : x & SIGN};
-  }
   mpq_t q;
-  mpz_t n, r;
+  mpz_t r;
   mpq_init(q);
-  mpz_inits(n, r, NULL);
+  mpz_init(r);
   q_of(q, mag(x));
   if (e >= 0) mpz_mul(mpq_denref(q), mpq_denref(q), pow10z[e]);
   else mpz_mul(mpq_numref(q), mpq_numref(q), pow10z[-e]);
@@ -252,14 +249,61 @@ static da o_quantize(da dx, int e, int mode) {
   switch (mode) {
   case DA_TIES_TO_EVEN: up = c > 0 || c == 0 && mpz_odd_p(n); break;
   case DA_TIES_TO_AWAY: up = c >= 0; break;
-  default: up = away && mpz_sgn(r) != 0;
+  default: up = o_away(mode, (x & SIGN) != 0) && mpz_sgn(r) != 0;
   }
   if (up) mpz_add_ui(n, n, 1);
+  mpq_clear(q);
+  mpz_clear(r);
+}
+
+/* the multiple of 10^e next to x in the direction of mode, then rounded */
+static da o_quantize(da dx, int e, int mode) {
+  uint64_t x = dx.r;
+  int neg = (x & SIGN) != 0;
+  if (mag(x) >= INF) return dx;
+  /* beyond these, every value is a multiple of 10^e, or below 10^e / 2,
+     and 10^e is beyond the largest finite value */
+  if (e < -300) return dx;
+  if (e > 300) {
+    o_inexact |= mag(x) != 0;
+    return (da){mag(x) && o_away(mode, neg) ? x & SIGN | INF : x & SIGN};
+  }
+  mpq_t q;
+  mpz_t n;
+  mpq_init(q);
+  mpz_init(n);
+  o_round_int(n, dx, e, mode);
   set_q(q, n, e);
   da d = signed_da(nearest(q, 0), neg);
   mpq_clear(q);
-  mpz_clears(n, r, NULL);
+  mpz_clear(n);
   return d;
+}
+
+_Static_assert(LONG_MAX == INT64_MAX, "GMP's long is int64_t");
+
+/* x / 10^e rounded to an integer in the direction of mode, saturated to
+   the range of int64_t, NaN giving 0 */
+static int64_t o_int64_of_da(da dx, int e, int mode) {
+  uint64_t x = dx.r;
+  int neg = (x & SIGN) != 0;
+  int64_t sat = neg ? INT64_MIN : INT64_MAX;
+  o_inexact |= mag(x) > 0 && (mag(x) >= INF || e < -300 || e > 300);
+  if (mag(x) > INF) return 0;
+  if (mag(x) == INF) return sat;
+  if (mag(x) == 0) return 0;
+  /* beyond these, |x| / 10^e is at least 10^158, or below 1/2 */
+  if (e < -300) return sat;
+  if (e > 300) return o_away(mode, neg) ? (neg ? -1 : 1) : 0;
+  mpz_t n;
+  mpz_init(n);
+  o_round_int(n, dx, e, mode);
+  if (neg) mpz_neg(n, n);
+  int64_t i = sat;
+  if (mpz_fits_slong_p(n)) i = mpz_get_si(n);
+  else o_inexact = 1;
+  mpz_clear(n);
+  return i;
 }
 
 /* ---- reporting ---- */
@@ -871,37 +915,65 @@ static void test_mult_integer(long n) {
   }
 }
 
+static const int modes[] = {
+  DA_TIES_TO_EVEN, DA_TIES_TO_AWAY, DA_TOWARD_ZERO,
+  DA_TOWARD_POSITIVE, DA_TOWARD_NEGATIVE, DA_AWAY_FROM_ZERO,
+};
+
+/* the arguments of the i-th check of da_quantize or int64_of_da */
+static da quantize_args(long i, int *e, int *mode) {
+  da x = i % 5 ? finite_rand() : da_rand();
+  switch (i % 5) {
+  case 0: *e = between(-160, 140); break;
+  case 4: { /* a tie: the dropped digits of x are 5 followed by zeros */
+    int d = between(1, 16), ex = exp_rand();
+    uint64_t p = mpz_get_ui(pow10z[d]), sd = sd_rand() / p * p + p / 2;
+    x = signed_da(enc(sd < LO ? sd + p : sd, ex).r, coin());
+    *e = ex - BIAS + d;
+    break;
+  }
+  case 1: /* around the unit of x, up to the edges of int64_t */
+    *e = (int)(mag(x.r) < LO ? 0 : ((mag(x.r) - LO) >> EXP_SHIFT)) - BIAS
+         + between(-4, 20);
+    break;
+  case 2:
+    *e = coin() ? between(-2, 2) : between(-30000, 30000);
+    break;
+  default: *e = coin() ? 30000 : -30000; break;
+  }
+  *mode = modes[i / 5 % 6];
+  return x;
+}
+
 static void test_quantize(long n) {
   for (long i = 0; i < n; i++) {
-    da x = i % 5 ? finite_rand() : da_rand();
-    int e;
-    switch (i % 5) {
-    case 0: e = between(-160, 140); break;
-    case 4: { /* a tie: the dropped digits of x are 5 followed by zeros */
-      int d = between(1, 16), ex = exp_rand();
-      uint64_t p = mpz_get_ui(pow10z[d]), sd = sd_rand() / p * p + p / 2;
-      x = signed_da(enc(sd < LO ? sd + p : sd, ex).r, coin());
-      e = ex - BIAS + d;
-      break;
-    }
-    case 1: /* around the unit of x */
-      e = (int)(mag(x.r) < LO ? 0 : ((mag(x.r) - LO) >> EXP_SHIFT)) - BIAS
-          + between(-2, 20);
-      break;
-    case 2:
-      e = coin() ? between(-2, 2) : between(-30000, 30000);
-      break;
-    default: e = coin() ? 30000 : -30000; break;
-    }
-    static const int modes[] = {
-      DA_TIES_TO_EVEN, DA_TIES_TO_AWAY, DA_TOWARD_ZERO,
-      DA_TOWARD_POSITIVE, DA_TOWARD_NEGATIVE, DA_AWAY_FROM_ZERO,
-    };
-    int mode = modes[i / 5 % 6];
+    int e, mode;
+    da x = quantize_args(i, &e, &mode);
     char op[20];
     snprintf(op, sizeof op, "quantize mode %d", mode);
     ROUNDING(check2(op, x, (da){(uint64_t)(int64_t)e},
                     da_quantize(x, e, mode), o_quantize(x, e, mode)));
+  }
+}
+
+static void test_int64_of_da(long n) {
+  for (long i = 0; i < n; i++) {
+    int e, mode;
+    da x = quantize_args(i, &e, &mode);
+    da_inexact = o_inexact = 0;
+    int64_t got = int64_of_da(x, e, mode);
+    int64_t want = o_int64_of_da(x, e, mode);
+    int want_flag = inexact_arith && o_inexact;
+    checks++;
+    if (unlikely(got != want || da_inexact != want_flag)) {
+      failure("int64_of_da", got != want ? "wrong result"
+                                         : "wrong inexact flag");
+      show("x", x);
+      printf("  e %d, mode %d\n  got %" PRId64 ", want %" PRId64
+             "\n  inexact flag %d, want %d\n", e, mode, got, want,
+             da_inexact, want_flag);
+      stop();
+    }
   }
 }
 
@@ -1069,6 +1141,7 @@ int main(int argc, char **argv) {
   section("fma", test_fma, n);
   section("mult_integer", test_mult_integer, n);
   section("quantize", test_quantize, n);
+  section("int64_of_da", test_int64_of_da, n);
   section("to_string", test_to_string, n);
   section("snprintf", test_snprintf, n);
   printf("random: %ld checks, all passed\n", checks);

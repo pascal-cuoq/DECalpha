@@ -621,7 +621,21 @@ da da_sqrt(da dx) {
 
 /* The modes are bit sets: bit 2 marks the directed ones, in which bit 0
    rounds positive values away from zero and bit 1 negative ones, and in
-   the modes to nearest, bit 0 breaks ties away from zero. */
+   the modes to nearest, bit 0 breaks ties away from zero.
+
+   Whether a directed mode rounds a value of sign s away from zero: */
+static inline int away_from_zero(uint64_t s, int mode) {
+  return mode >> 2 & mode >> (s >> 63) & 1;
+}
+
+/* Whether n + rem / p, the magnitude of a value of sign s, rounds up to
+   n + 1 in the mode given, rem being below p and below 2^62. */
+static inline int rounds_up(uint64_t n, uint64_t rem, uint64_t p,
+                            uint64_t s, int mode) {
+  return mode & 4 ? rem != 0 & away_from_zero(s, mode)
+                  : 2 * rem + (mode | n & 1) > p;
+}
+
 da da_quantize(da dx, int e, int mode) {
   uint64_t x = dx.r, s = x & SIGN_MASK, pos = x & ~SIGN_MASK;
   // zeros, infinities and NaN are unchanged
@@ -630,21 +644,18 @@ da da_quantize(da dx, int e, int mode) {
   // the number of low digits of the significand that 10^e does not resolve
   int d = e + 142 - xp.exp;
   if (d <= 0) return dx; // x is a multiple of 10^e already
-  // whether a directed mode rounds x away from zero
-  int away = mode >> 2 & mode >> (s >> 63) & 1;
   if (d > 16) {
     // the significand, below 5e16, is below 10^e / 2: the result is zero,
     // or 10^e away from zero. 10^16 is a significand, and the biased
     // exponent that goes with it, e + 126, is at least 1.
     INEXACT(1);
-    if (!away) return (da){s};
+    if (!away_from_zero(s, mode)) return (da){s};
     return (da){s | da_wrap(UINT64_C(10000000000000000),
                             d + xp.exp - 16).r};
   }
   uint64_t p = da_powers[d], n = xp.sd / p, rem = xp.sd - n * p;
   INEXACT(rem != 0);
-  int up = mode & 4 ? rem != 0 & away : 2 * rem + (mode | n & 1) > p;
-  uint64_t m = xp.sd - rem + (up ? p : 0);
+  uint64_t m = xp.sd - rem + (rounds_up(n, rem, p, s, mode) ? p : 0);
   if (m == 0) return (da){s};
   /* m, a multiple of 10 at the scale of x, is exact with one step at
      most. Above DECADE_HI it is 10 * DECADE_LO or more, the holes holding
@@ -662,6 +673,41 @@ da da_quantize(da dx, int e, int mode) {
     exp--;
   }
   return (da){s | da_wrap(m, exp).r};
+}
+
+/* The quotient of x by 10^e, rounded as in da_quantize: one division by
+   a power of ten when the significand has digits below 10^e, and
+   otherwise one multiplication, which may overflow. -2^63 is never
+   reached exactly, having 19 significant digits, so saturating to it
+   is inexact as well. */
+int64_t int64_of_da(da dx, int e, int mode) {
+  uint64_t x = dx.r, s = x & SIGN_MASK, pos = x & ~SIGN_MASK;
+  if (pos - 1 < DA_INFINITY.r - 1) { // nonzero and finite
+    da_parts xp = da_split(pos);
+    // the number of low digits of the significand that 10^e does not
+    // resolve, as in da_quantize
+    int d = e + 142 - xp.exp;
+    if (d > 0) {
+      // 10^19 is more than twice any significand, which rounds the same
+      // against any larger power
+      if (d > 19) d = 19;
+      uint64_t p = da_powers[d], n = xp.sd / p, rem = xp.sd - n * p;
+      INEXACT(rem != 0);
+      n += rounds_up(n, rem, p, s, mode);
+      return s ? -(int64_t)n : (int64_t)n;
+    }
+    // a nonzero significand times 10^20 or more exceeds 2^63
+    if (d >= -19) {
+      ulll m = (ulll)xp.sd * da_powers[-d];
+      if (m <= INT64_MAX) return s ? -(int64_t)m : (int64_t)m;
+    }
+  }
+  else if (pos != DA_INFINITY.r) { // zero or NaN
+    INEXACT(pos != 0);
+    return 0;
+  }
+  INEXACT(1);
+  return s ? INT64_MIN : INT64_MAX;
 }
 
 da da_fma(da dx, da dy, da dz) {
