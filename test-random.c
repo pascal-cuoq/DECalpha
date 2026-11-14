@@ -19,6 +19,10 @@
 #include <string.h>
 #include "test-random.h"
 
+/* internal to the library, declared in da_internal.h, whose other names
+   would clash with those of the oracle */
+da da_of_uint64_and_biased_exp(uint64_t i, int exp);
+
 static da signed_da(uint64_t m, int neg) {
   return (da){m | (neg ? SIGN : 0)};
 }
@@ -124,7 +128,7 @@ static da o_add(da dx, da dy) {
   return d;
 }
 
-static da o_mult(da dx, da dy) {
+static da o_mul(da dx, da dy) {
   uint64_t x = dx.r, y = dy.r;
   if (is_nan(x)) return dx;
   if (is_nan(y)) return dy;
@@ -174,11 +178,46 @@ static da o_sqrt(da dx) {
   return d;
 }
 
+/* x - n y for the integer n nearest x / y, ties to even. The result is
+   exact, which nearest() confirms by leaving the flag clear, and a zero
+   has the sign of x. */
+static da o_remainder(da dx, da dy) {
+  uint64_t x = dx.r, y = dy.r;
+  if (is_nan(x)) return dx;
+  if (is_nan(y)) return dy;
+  if (is_inf(x) || mag(y) == 0) return DA_NAN;
+  if (is_inf(y)) return dx;
+  mpq_t qx, qy, t;
+  mpz_t n, r;
+  mpq_inits(qx, qy, t, NULL);
+  mpz_inits(n, r, NULL);
+  q_of(qx, mag(x));
+  if (x & SIGN) mpq_neg(qx, qx);
+  q_of(qy, mag(y));
+  mpq_div(t, qx, qy);
+  /* n = floor(x / y), then up when the fraction r / den exceeds a
+     half, or equals it and n is odd */
+  mpz_fdiv_qr(n, r, mpq_numref(t), mpq_denref(t));
+  mpz_mul_2exp(r, r, 1);
+  int c = mpz_cmp(r, mpq_denref(t));
+  if (c == 0) ties++;
+  if (c > 0 || c == 0 && mpz_odd_p(n)) mpz_add_ui(n, n, 1);
+  mpq_set_z(t, n);
+  mpq_mul(t, t, qy);
+  mpq_sub(qx, qx, t);
+  int neg = mpq_sgn(qx) ? mpq_sgn(qx) < 0 : (x & SIGN) != 0;
+  mpq_abs(qx, qx);
+  da d = signed_da(nearest(qx, 0), neg);
+  mpq_clears(qx, qy, t, NULL);
+  mpz_clears(n, r, NULL);
+  return d;
+}
+
 /* x * y + z from the exact rational, with the sign rules of addition. A
    special z alone is the result, the product not rounding. */
 static da o_fma(da dx, da dy, da dz) {
   uint64_t x = dx.r, y = dy.r, z = dz.r;
-  if (mag(x) >= INF || mag(y) >= INF) return o_add(o_mult(dx, dy), dz);
+  if (mag(x) >= INF || mag(y) >= INF) return o_add(o_mul(dx, dy), dz);
   if (mag(z) >= INF) return dz;
   mpq_t q, t;
   mpq_inits(q, t, NULL);
@@ -198,22 +237,22 @@ static da o_fma(da dx, da dy, da dz) {
 
 /* x * y * 10^z from the exact rational, y being a positive zero when
    it is 0 */
-static da o_mult_integer(da dx, int64_t y, int z) {
+static da o_mul_int64(da dx, int64_t y, int e) {
   uint64_t x = dx.r;
   if (is_nan(x)) return dx;
   int neg = ((x & SIGN) != 0) != (y < 0);
   if (is_inf(x)) return y ? signed_da(INF, neg) : DA_NAN;
   /* beyond these, a nonzero result is infinite or zero whatever x and y
      are, as it already is at them */
-  if (z > 400) z = 400;
-  if (z < -400) z = -400;
+  if (e > 400) e = 400;
+  if (e < -400) e = -400;
   mpz_t n;
   mpq_t q, t;
   mpz_init(n);
   mpq_inits(q, t, NULL);
   q_of(q, mag(x));
   set_u64(n, y < 0 ? -(uint64_t)y : (uint64_t)y);
-  set_q(t, n, z);
+  set_q(t, n, e);
   mpq_mul(q, q, t);
   da d = signed_da(nearest(q, 0), neg);
   mpz_clear(n);
@@ -283,13 +322,13 @@ static da o_quantize(da dx, int e, int mode) {
 _Static_assert(LONG_MAX == INT64_MAX, "GMP's long is int64_t");
 
 /* x / 10^e rounded to an integer in the direction of mode, saturated to
-   the range of int64_t, NaN giving 0 */
+   the range of int64_t, NaN giving -INT64_MAX */
 static int64_t o_int64_of_da(da dx, int e, int mode) {
   uint64_t x = dx.r;
   int neg = (x & SIGN) != 0;
   int64_t sat = neg ? INT64_MIN : INT64_MAX;
   o_inexact |= mag(x) > 0 && (mag(x) >= INF || e < -300 || e > 300);
-  if (mag(x) > INF) return 0;
+  if (mag(x) > INF) return -INT64_MAX;
   if (mag(x) == INF) return sat;
   if (mag(x) == 0) return 0;
   /* beyond these, |x| / 10^e is at least 10^158, or below 1/2 */
@@ -442,7 +481,7 @@ static void test_roundtrip(long n) {
   mpq_clear(q);
 }
 
-static void test_from_integer(long n) {
+static void test_of_uint64(long n) {
   for (long i = 0; i < n; i++) {
     uint64_t v;
     switch (i % 5) {
@@ -455,12 +494,32 @@ static void test_from_integer(long n) {
     default: v = sd_edge() * mpz_get_ui(pow10z[below(4)]); break;
     }
     int e = i % 3 == 0 ? exp_rand() : between(0, 2) * 127;
-    ROUNDING(check2("from_integer_and_biased_exp", (da){v},
+    ROUNDING(check2("of_uint64_and_biased_exp", (da){v},
                     (da){(uint64_t)e},
-                    da_from_integer_and_biased_exp(v, e), mk(v, e)));
+                    da_of_uint64_and_biased_exp(v, e), mk(v, e)));
+    /* the exponents of the representation, past both of its ends, and
+       up to +-30000, beyond which the oracle need not go */
+    int f = i % 7 == 0 ? (coin() ? between(-30000, 30000)
+                                 : between(-1, 1) * 30000)
+          : i % 7 == 1 ? between(-180, -130)
+          : i % 7 == 2 ? between(100, 135) : e - BIAS;
+    int fo = f < -400 ? -400 : f > 400 ? 400 : f;
+    ROUNDING(check2("of_uint64_and_exp", (da){v},
+                    (da){(uint64_t)(int64_t)f},
+                    da_of_uint64_and_exp(v, f), mk(v, fo + BIAS)));
     if (i % 4 == 0)
-      ROUNDING(check1("from_integer", (da){v}, da_from_integer(v),
+      ROUNDING(check1("of_uint64", (da){v}, da_of_uint64(v),
                       mk(v, BIAS)));
+    if (i % 4 == 1) {
+      /* the same values with a sign, and the ends of int64_t */
+      static const int64_t ends[] = {0, 1, -1, INT64_MIN, INT64_MAX};
+      int64_t w = (int64_t)(v > INT64_MAX ? v >> 1 : v);
+      if (coin()) w = -w;
+      if (i % 32 == 1) w = ends[below(5)];
+      uint64_t a = w < 0 ? -(uint64_t)w : (uint64_t)w;
+      ROUNDING(check1("of_int64", (da){(uint64_t)w}, da_of_int64(w),
+                      signed_da(mk(a, BIAS).r, w < 0)));
+    }
   }
 }
 
@@ -500,10 +559,13 @@ static void test_add(long n) {
     }
     ROUNDING(check2("add", x, y, da_add(x, y), o_add(x, y)));
     ROUNDING(check2("add", y, x, da_add(y, x), o_add(y, x)));
+    /* x - y is x + -y, but for a NaN y, returned unchanged */
+    ROUNDING(check2("sub", x, y, da_sub(x, y),
+                    o_add(x, is_nan(y.r) ? y : da_neg(y))));
   }
 }
 
-static void test_mult(long n) {
+static void test_mul(long n) {
   for (long i = 0; i < n; i++) {
     da x, y;
     int e1, e2;
@@ -536,8 +598,8 @@ static void test_mult(long n) {
       break;
     default: x = special_rand(); y = da_rand(); break;
     }
-    ROUNDING(check2("mult", x, y, da_mult(x, y), o_mult(x, y)));
-    ROUNDING(check2("mult", y, x, da_mult(y, x), o_mult(y, x)));
+    ROUNDING(check2("mul", x, y, da_mul(x, y), o_mul(x, y)));
+    ROUNDING(check2("mul", y, x, da_mul(y, x), o_mul(y, x)));
   }
 }
 
@@ -574,7 +636,7 @@ static void test_div(long n) {
       break;
     case 5: /* exact quotients: m * y / y */
       y = finite_rand();
-      x = o_mult(y, mk(between(1, 999), BIAS));
+      x = o_mul(y, mk(between(1, 999), BIAS));
       break;
     default: x = special_rand(); y = da_rand(); break;
     }
@@ -805,7 +867,7 @@ static void test_fma(long n) {
     case 1: /* the rounding error of a product: z cancels most of x * y */
       x = finite_rand();
       y = finite_rand();
-      z = da_neg(da_mult(x, y));
+      z = da_neg(da_mul(x, y));
       if (coin()) z = coin() ? da_succ(z) : da_pred(z);
       break;
     case 2: /* a product on a midpoint, z deciding the tie or absent */
@@ -851,6 +913,51 @@ static void test_fma(long n) {
   }
 }
 
+static void test_remainder(long n) {
+  for (long i = 0; i < n; i++) {
+    da x, y;
+    int e1, e2;
+    switch (i % 7) {
+    case 0: x = da_rand(); y = da_rand(); break;
+    case 1: /* exponents close, either above */
+      exps(&e1, &e2, -1, -2, 2);
+      x = signed_da(enc(coin() ? sd_edge() : sd_rand(), e1).r, coin());
+      y = signed_da(enc(coin() ? sd_shaped() : sd_rand(), e2).r, coin());
+      break;
+    case 2: /* gaps up to the whole range, one loop step or many */
+      exps(&e1, &e2, -1, coin() ? 0 : 15, coin() ? 40 : 254);
+      x = signed_da(enc(sd_rand(), e1).r, coin());
+      y = signed_da(coin() ? mk(1 + below(999), e2).r
+                           : enc(sd_shaped(), e2).r, coin());
+      break;
+    case 3: { /* ties at a gap of k: odd 10^k / 2^(k+1) is a half */
+      int k = between(0, 54), e = between(0, 254 - 17 - k);
+      x = signed_da(mk((rnd() >> 11) | 1, e + k).r, coin());
+      y = signed_da(mk(UINT64_C(2) << k, e).r, coin());
+      break;
+    }
+    case 4: /* a subnormal divisor or both subnormal */
+      y = signed_da(1 + below(LO - 1), coin());
+      x = coin() ? finite_rand() : signed_da(below(LO), coin());
+      break;
+    case 5: /* amounts: cents by 5, 25 or 100 cents, or by 3 or 7 */
+      x = signed_da(mk(below(UINT64_C(1) << 40), BIAS - 2).r, coin());
+      y = signed_da(mk((uint64_t[]){5, 25, 100, 3, 7}[below(5)],
+                       BIAS - 2).r, coin());
+      break;
+    default: /* exact multiples, and special values */
+      y = finite_rand();
+      x = coin() ? o_mul(y, mk(between(1, 99999), BIAS))
+                 : special_rand();
+      break;
+    }
+    ROUNDING(check2("remainder", x, y, da_remainder(x, y),
+                    o_remainder(x, y)));
+    ROUNDING(check2("remainder", y, x, da_remainder(y, x),
+                    o_remainder(y, x)));
+  }
+}
+
 /* an integer of any number of bits up to 63, of either sign */
 static int64_t y_rand(void) {
   int64_t a = (int64_t)(rnd() >> between(1, 63));
@@ -864,7 +971,7 @@ static int digits(int64_t y) {
   return d;
 }
 
-static void test_mult_integer(long n) {
+static void test_mul_int64(long n) {
   for (long i = 0; i < n; i++) {
     da x;
     int64_t y = y_rand();
@@ -909,9 +1016,9 @@ static void test_mult_integer(long n) {
       break;
     }
     }
-    ROUNDING(check3("mult_integer", x, (da){(uint64_t)y},
-                    (da){(uint64_t)(int64_t)z}, da_mult_integer(x, y, z),
-                    o_mult_integer(x, y, z)));
+    ROUNDING(check3("mul_int64", x, (da){(uint64_t)y},
+                    (da){(uint64_t)(int64_t)z}, da_mul_int64(x, y, z),
+                    o_mul_int64(x, y, z)));
   }
 }
 
@@ -1044,8 +1151,8 @@ static void test_snprintf(long n) {
       v = (double)m;
       for (int j = 0; j < e; j++) v *= 2;
       for (int j = e; j < 0; j++) v /= 2;
-      x = e >= 0 ? da_from_integer(m << e)
-        : da_from_integer_and_biased_exp(m * p5, BIAS + e);
+      x = e >= 0 ? da_of_uint64(m << e)
+        : da_of_uint64_and_exp(m * p5, e);
       q_of(q, x.r);
       mpq_set_d(qd, v);
       if (unlikely(!mpq_equal(q, qd))) {
@@ -1119,27 +1226,28 @@ int main(int argc, char **argv) {
   long n = setup(argc, argv);
   /* a probe of each file: 1 / 3 and 0.5 printed with no decimals */
   da_inexact = 0;
-  da_div(da_from_integer(1), da_from_integer(3));
+  da_div(da_of_uint64(1), da_of_uint64(3));
   inexact_arith = da_inexact;
   char half[4];
   da_inexact = 0;
   da_snprintf(half, sizeof half, ".0f",
-              da_from_integer_and_biased_exp(5, BIAS - 1));
+              da_of_uint64_and_exp(5, -1));
   inexact_printf = da_inexact;
   printf("seed %" PRIu64 ", inexact flag %s in dec-alpha.c, %s in "
          "da_printing.c\n", seed, inexact_arith ? "on" : "off",
          inexact_printf ? "on" : "off");
   section("roundtrip", test_roundtrip, n);
-  section("from_integer", test_from_integer, n);
+  section("of_uint64", test_of_uint64, n);
   section("add", test_add, n);
-  section("mult", test_mult, n);
+  section("mul", test_mul, n);
   section("div", test_div, n);
   section("sqrt", test_sqrt, n);
   section("succ/pred", test_succ_pred, n);
   section("strtoda", test_strtoda, n);
   section("compare", test_compare, n);
   section("fma", test_fma, n);
-  section("mult_integer", test_mult_integer, n);
+  section("mul_int64", test_mul_int64, n);
+  section("remainder", test_remainder, n);
   section("quantize", test_quantize, n);
   section("int64_of_da", test_int64_of_da, n);
   section("to_string", test_to_string, n);

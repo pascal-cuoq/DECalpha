@@ -24,7 +24,7 @@ int main(void)
   da_print((da){DA_DECADE_HI+1});puts("");
   da_print((da){DA_DECADE_HI+2});puts("");
   puts("...");
-  da one = da_from_integer(1);
+  da one = DA_ONE;
   da_print(da_pred(one));puts("");
   da_print(one);puts("");
   da_print(da_succ(one));puts("");
@@ -45,7 +45,6 @@ int main(void)
   da_print(eleven);puts(" (8+3)");
   puts("...");
   da_print((da){0x4000000000000000});puts("\n...");
-  da DA_MAX=da_pred(DA_INFINITY);
   da_print(da_pred(DA_MAX));puts("");
   da_print(DA_MAX);puts(" DA_MAX");
   da_print(DA_INFINITY);puts("");
@@ -66,50 +65,50 @@ int main(void)
   puts("\nCountdown:");
   da x = eleven;
   for (int i = 11; i>0; i--) {
-    x = da_add(x, da_neg(one));
+    x = da_sub(x, one);
     da_print(x);puts("");
   }
   puts("\nMultiplication:");
-  x = da_mult(five, eight);
+  x = da_mul(five, eight);
   da_print(x);puts(" (8*5)");
-  x = da_mult(eight, eight);
+  x = da_mul(eight, eight);
   da_print(x);puts(" (8*8)");
-  x = da_mult(five, five);
+  x = da_mul(five, five);
   da_print(x);puts(" (5*5)");
-  da third = da_from_integer_and_biased_exp(333333333333333333,124);
-  da_print(da_mult(third, three));puts(" (3*.333...)");
-  da ninth = da_mult(third, third);
+  da third = da_of_uint64_and_exp(333333333333333333,-18);
+  da_print(da_mul(third, three));puts(" (3*.333...)");
+  da ninth = da_mul(third, third);
   da_print(ninth);puts(" (.333...*.333...)");
-  da_print(da_mult(ninth, eleven));puts(" (11*.111...)");
+  da_print(da_mul(ninth, eleven));puts(" (11*.111...)");
   puts("\nMultiplication of subnormal operand:");
-  da_print(da_mult((da){1}, DA_MAX));puts(" (1E-142*DA_MAX)");
-  da_print(da_mult((da){9}, DA_MAX));puts(" (9E-142*DA_MAX)");
-  da_print(da_mult((da){987654321}, DA_MAX));
+  da_print(da_mul((da){1}, DA_MAX));puts(" (1E-142*DA_MAX)");
+  da_print(da_mul((da){9}, DA_MAX));puts(" (9E-142*DA_MAX)");
+  da_print(da_mul((da){987654321}, DA_MAX));
   puts(" (987654321E-142*DA_MAX)");
   puts("\nSubnormal result of multiplication:");
-  da_print(da_mult((da){1001}, da_from_integer(999)));
+  da_print(da_mul((da){1001}, da_of_uint64(999)));
   puts(" (1001E-142*999)");
-  da_print(da_mult(da_from_integer_and_biased_exp(99999, 72),
-                   da_from_integer_and_biased_exp(10000001, 72)));
+  da_print(da_mul(da_of_uint64_and_exp(99999, -70),
+                  da_of_uint64_and_exp(10000001, -70)));
   puts(" (99999E-70*10000001E-70)");
-  da_print(da_mult(da_from_integer_and_biased_exp(1234567899999, 72),
-                   da_from_integer_and_biased_exp(1001, 72)));
+  da_print(da_mul(da_of_uint64_and_exp(1234567899999, -70),
+                  da_of_uint64_and_exp(1001, -70)));
   puts(" (1234567899999E-70*1001E-70)");
-  da_print(da_mult(da_from_integer_and_biased_exp(123456, 71),
-                   da_from_integer_and_biased_exp(10000001, 62)));
-  puts(" (123456E-69*10000001E-60)");
-  da_print(da_mult(da_from_integer_and_biased_exp(523456, 70),
-                   da_from_integer_and_biased_exp(10000001, 61)));
-  puts(" (523456E-68*10000001E-59)");
-  da_print(da_mult(da_from_integer_and_biased_exp(423456, 70),
-                   da_neg(da_from_integer_and_biased_exp(10000001, 61))));
-  puts(" (423456E-68*(-10000001E-59))");
+  da_print(da_mul(da_of_uint64_and_exp(123456, -71),
+                  da_of_uint64_and_exp(10000001, -80)));
+  puts(" (123456E-71*10000001E-80)");
+  da_print(da_mul(da_of_uint64_and_exp(523456, -72),
+                  da_of_uint64_and_exp(10000001, -81)));
+  puts(" (523456E-72*10000001E-81)");
+  da_print(da_mul(da_of_uint64_and_exp(423456, -72),
+                  da_neg(da_of_uint64_and_exp(10000001, -81))));
+  puts(" (423456E-72*(-10000001E-81))");
   puts("\nDivision:");
   da_print(da_div(one, three));puts(" (1/3)");
   da_print(da_div(two, three));puts(" (2/3)");
   da_print(da_div(eleven, da_neg(five)));puts(" (11/-5)");
-  da_print(da_div(one, da_from_integer(7)));puts(" (1/7)");
-  da_print(da_div(da_from_integer(20015998343868873), da_from_integer(5)));
+  da_print(da_div(one, da_of_uint64(7)));puts(" (1/7)");
+  da_print(da_div(da_of_uint64(20015998343868873), da_of_uint64(5)));
   puts(" (20015998343868873/5, tie at the end of a decade)");
   puts("\nDivision with subnormals:");
   da_print(da_div(one, (da){3}));puts(" (1/3E-142)");
@@ -126,9 +125,9 @@ int main(void)
   puts("\nSquare root:");
   da_print(da_sqrt(two));puts(" (sqrt(2))");
   da_print(da_sqrt(eight));puts(" (sqrt(8))");
-  da_print(da_sqrt(da_from_integer(9)));puts(" (sqrt(9))");
+  da_print(da_sqrt(da_of_uint64(9)));puts(" (sqrt(9))");
   da_print(da_sqrt(ninth));puts(" (sqrt(.111...))");
-  da_print(da_sqrt(da_from_integer_and_biased_exp(16025607588070461,143)));
+  da_print(da_sqrt(da_of_uint64_and_exp(16025607588070461,1)));
   puts(" (sqrt(16025607588070461E1), rounds up to the next decade)");
   da_print(da_sqrt(DA_MAX));puts(" (sqrt(DA_MAX))");
   da_print(da_sqrt((da){1}));puts(" (sqrt(1E-142))");
@@ -183,26 +182,44 @@ int main(void)
   puts(" (DA_MAX to hundredths, unchanged)");
   puts("\nFused multiply-add:");
   x = strtoda("1.0000000000000001", NULL);
-  da_print(da_mult(x, x));puts(" (x*x for x = 1.0000000000000001)");
-  da_print(da_add(da_mult(x, x), da_neg(one)));
+  da_print(da_mul(x, x));puts(" (x*x for x = 1.0000000000000001)");
+  da_print(da_sub(da_mul(x, x), one));
   puts(" (x*x-1 in two roundings)");
   da_print(da_fma(x, x, da_neg(one)));
   puts(" (x*x-1 fused: the exact value)");
-  da_print(da_fma(da_from_integer(20015998343868873), five, DA_ZERO));
+  da_print(da_fma(da_of_uint64(20015998343868873), five, DA_ZERO));
   puts(" (20015998343868873*5+0, a tie, to even)");
-  da_print(da_fma(da_from_integer(20015998343868873), five, (da){1}));
+  da_print(da_fma(da_of_uint64(20015998343868873), five, (da){1}));
   puts(" (20015998343868873*5+1E-142, the tie broken upward)");
   da_print(da_fma(DA_INFINITY, DA_ZERO, one));puts(" (inf*0+1)");
   puts("\nProduct by an integer and a power of ten:");
-  da_print(da_mult_integer(three, 7, 0));puts(" (3*7)");
-  da_print(da_mult_integer(three, -25, -3));puts(" (3*-25*10^-3)");
-  da_print(da_mult_integer(pi, 5729577951308232088, -17));
+  da_print(da_mul_int64(three, 7, 0));puts(" (3*7)");
+  da_print(da_mul_int64(three, -25, -3));puts(" (3*-25*10^-3)");
+  da_print(da_mul_int64(pi, 5729577951308232088, -17));
   puts(" (pi radians in degrees)");
   da_print(da_degrees_of_radians(pi));
   puts(" (the same by da_degrees_of_radians)");
-  da_print(da_mult_integer(da_from_integer(180), 1745329251994329577,
-                           -20));
+  da_print(da_mul_int64(da_of_uint64(180), 1745329251994329577,
+                        -20));
   puts(" (180 degrees in radians)");
+  puts("\nCompound interest:");
+  da rate = strtoda("0.05", NULL);
+  da_print(da_compound(rate, 3));puts(" (1.05^3, exact)");
+  da_print(da_compound(rate, 10));puts(" (1.05^10)");
+  da_print(da_compound(strtoda("0.25", NULL), -1));
+  puts(" (1/1.25, exact)");
+  da monthly = strtoda("0.00375", NULL);
+  da loan = da_of_uint64(200000);
+  da payment = da_div(da_mul(loan, monthly),
+                      da_sub(one, da_compound(monthly, -360)));
+  da_print(da_quantize(payment, -2, DA_TIES_TO_AWAY));
+  puts(" (monthly payment of a loan of 200000 at 4.5% a year over 30"
+       " years)");
+  puts("\nlog10(1 + x) next to 0:");
+  da tiny = strtoda("1e-20", NULL);
+  da_print(da_log10(da_add(one, tiny)));
+  puts(" (log10(1 + 1e-20), 1 + 1e-20 rounded first)");
+  da_print(da_log10p1(tiny));puts(" (log10p1(1e-20))");
   puts("\nComparison:");
   printf("%d (compare(1, 2))\n", da_compare(one, two));
   printf("%d (compare(2, 1))\n", da_compare(two, one));

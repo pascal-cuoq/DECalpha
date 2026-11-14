@@ -208,7 +208,7 @@ static int reduce(uint64_t pos, uint64_t *pm, int *pe) {
     e = -15;
     // below 4.0032 degrees, back to a significand and its exponent
     if (m < DECADE_LO)
-      e = split(da_from_integer_and_biased_exp(m, 127).r, &m);
+      e = split(da_of_uint64_and_biased_exp(m, 127).r, &m);
   }
   *pm = m;
   *pe = e;
@@ -293,6 +293,8 @@ static da_pair trig(da dx, int op) {
     if (op >= TAN) { // the other of the sine and the cosine
       uint64_t b = turn(sc[!co], sc[co], s, v, !co);
       if (tangent) {
+        // no X86_64_DIVQ: the cotangent, up to 14.3, takes 68 bits,
+        // and a split into two divq is what __udivti3 does
         n = (ulll)a * E15Q14 / b << 50;
         exp = 127;
       } else {
@@ -304,7 +306,15 @@ static da_pair trig(da dx, int op) {
   } else {
     ulll c = ((ulll)E16 << 64) - ((ulll)v * E16 >> 8); // cos θ
     uint64_t k = K69 - ((ulll)K69 * gu >> 73); // K sin θ/θ, Q69
-    if (tangent) k = ((ulll)k << 63) / (HALF - (v >> 9));
+    // divided by cos θ, above 0.997: the quotient stays below 2^64
+    if (tangent) {
+#ifdef X86_64_DIVQ
+      uint64_t rem;
+      X86_64_DIVQ(k, rem, k >> 1, k << 63, HALF - (v >> 9));
+#else
+      k = ((ulll)k << 63) / (HALF - (v >> 9));
+#endif
+    }
     n = (ulll)m * k >> 5;
     exp = e + 142;
     n2 = c;
@@ -319,6 +329,8 @@ static da_pair trig(da dx, int op) {
       n = (ulll)DECADE_LO << 64; // the infinity of 90 degrees
       exp = 255;
       if (m) {
+        // no X86_64_DIVQ: b below 2^63.3 makes the quotient 65 to
+        // 68 bits, which __udivti3 splits into two divq
         n = (ulll)E15Q14 * E15Q14 / b << 50;
         exp = 112 - e;
       }
@@ -356,5 +368,5 @@ da_pair da_sincos(da x) {
    inexact flag, which happens to match how exactly the da returned by
    the function is x*180/π. */
 da da_degrees_of_radians(da x) {
-  return da_mult_integer(x, 5729577951308232088, -17);
+  return da_mul_int64(x, 5729577951308232088, -17);
 }

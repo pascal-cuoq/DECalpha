@@ -180,6 +180,119 @@ static int o_log10(mpfr_t y, da x) {
   return inexact;
 }
 
+/* log10(1 + x), from log1p, which needs no rounding of 1 + x: rational
+   when 1 + x is a power of ten only. A zero keeps its sign, which
+   fr_of drops. */
+static int o_log10p1(mpfr_t y, da x) {
+  int inexact = 0;
+  if (mag(x.r) - 1 < INF - 1 && x.r < (SIGN | DA_ONE.r)) {
+    mpq_t q; /* 1 + x, nonzero and finite */
+    mpq_init(q);
+    q_of(q, mag(x.r));
+    if (x.r & SIGN) mpq_neg(q, q);
+    mpz_add(mpq_numref(q), mpq_numref(q), mpq_denref(q));
+    mpz_remove(mpq_numref(q), mpq_numref(q), pow10z[1]);
+    mpz_remove(mpq_denref(q), mpq_denref(q), pow10z[1]);
+    inexact = mpz_cmp_ui(mpq_numref(q), 1) | mpz_cmp_ui(mpq_denref(q), 1);
+    mpq_clear(q);
+  }
+  mpfr_t ln10;
+  mpfr_init2(ln10, PREC);
+  mpfr_log_ui(ln10, 10, MPFR_RNDN);
+  fr_of(y, x);
+  mpfr_log1p(y, y, MPFR_RNDN);
+  mpfr_div(y, y, ln10, MPFR_RNDN);
+  if (mpfr_zero_p(y)) mpfr_setsign(y, y, x.r >> 63, MPFR_RNDN);
+  mpfr_clear(ln10);
+  return inexact != 0;
+}
+
+/* Whether the positive rational v is a DEC alpha value: v is S 10^J
+   for an S without trailing zeros, which must then fit in a decade,
+   J being at least -142 and v at most the largest finite value. */
+static int representable(const mpq_t v) {
+  mpz_t d, s;
+  mpz_inits(d, s, NULL);
+  mpz_set_ui(s, 2);
+  long t = (long)mpz_remove(d, mpq_denref(v), s);
+  mpz_set_ui(s, 5);
+  long t5 = (long)mpz_remove(d, d, s);
+  if (t5 > t) t = t5;
+  int ok = !mpz_cmp_ui(d, 1); /* the denominator divides 10^t */
+  if (ok) {
+    mpz_ui_pow_ui(s, 10, t);
+    mpz_mul(s, s, mpq_numref(v));
+    mpz_divexact(s, s, mpq_denref(v));
+    long j = (long)mpz_remove(s, s, pow10z[1]) - t;
+    if (j > 112) { /* v is S 10^(j-112) units of 10^112 */
+      mpz_ui_pow_ui(d, 10, j - 112);
+      mpz_mul(s, s, d);
+    }
+    set_u64(d, HI);
+    ok = mpz_cmp(s, d) <= 0 && j >= -BIAS;
+  }
+  mpz_clears(d, s, NULL);
+  return ok;
+}
+
+/* (1 + x)^n, from exp(n log1p(x)), but for the exact results. For
+   |n| up to 64 the power is computed as a rational, which tells; for
+   a larger |n|, no power of an integer other than 1 fits in 17
+   digits, nor its inverse, and the result is exact only when 1 + x
+   is a power of ten. */
+static int o_compound(mpfr_t y, da x, int32_t n) {
+  uint64_t r = x.r;
+  if (n == 0 || mag(r) == 0) {
+    mpfr_set_ui(y, 1, MPFR_RNDN);
+    return 0;
+  }
+  if (is_nan(r) || r > (SIGN | DA_ONE.r)) { /* NaN below -1 */
+    mpfr_set_nan(y);
+    return 0;
+  }
+  if (r == (SIGN | DA_ONE.r) || r == INF) {
+    if ((n > 0) == (r == INF)) mpfr_set_inf(y, 1);
+    else mpfr_set_zero(y, 1);
+    return 0;
+  }
+  mpq_t q;
+  mpq_init(q);
+  q_of(q, mag(r));
+  if (r & SIGN) mpq_neg(q, q);
+  mpz_add(mpq_numref(q), mpq_numref(q), mpq_denref(q));
+  int exact;
+  unsigned long an = n < 0 ? -(long)n : n;
+  if (an <= 64) {
+    mpz_pow_ui(mpq_numref(q), mpq_numref(q), an);
+    mpz_pow_ui(mpq_denref(q), mpq_denref(q), an);
+    if (n < 0) mpq_inv(q, q);
+    exact = representable(q);
+  } else {
+    mpz_t a, b;
+    mpz_inits(a, b, NULL);
+    long j = (long)mpz_remove(a, mpq_numref(q), pow10z[1])
+           - (long)mpz_remove(b, mpq_denref(q), pow10z[1]);
+    exact = !mpz_cmp_ui(a, 1) && !mpz_cmp_ui(b, 1)
+            && j * n >= -BIAS && j * n <= 128;
+    if (exact) { /* 10^(j n) */
+      long e = j * n;
+      mpq_set_ui(q, 1, 1);
+      if (e >= 0) mpz_set(mpq_numref(q), pow10z[e]);
+      else mpz_set(mpq_denref(q), pow10z[-e]);
+    }
+    mpz_clears(a, b, NULL);
+  }
+  if (exact) mpfr_set_q(y, q, MPFR_RNDN);
+  else {
+    fr_of(y, x);
+    mpfr_log1p(y, y, MPFR_RNDN);
+    mpfr_mul_si(y, y, n, MPFR_RNDN);
+    mpfr_exp(y, y, MPFR_RNDN);
+  }
+  mpq_clear(q);
+  return !exact;
+}
+
 /* x radians in degrees, x times 180 / pi, irrational for a finite x
    other than zero, which keeps its sign: fr_of drops it. */
 static int o_degrees(mpfr_t y, da x) {
@@ -201,7 +314,7 @@ static da either_sign(da x) { return (da){x.r | rnd() & SIGN}; }
 
 /* v 10^-15, rounded when v has more than 17 digits */
 static da femto(uint64_t v) {
-  return da_from_integer_and_biased_exp(v, BIAS - 15);
+  return da_of_uint64_and_exp(v, -15);
 }
 
 /* an argument for any function */
@@ -213,7 +326,7 @@ static da any(void) {
   case 2: return either_sign((da){s[below(7)]});
   default: /* 1 to 3 digits */
     return either_sign(
-      da_from_integer_and_biased_exp(below(1000), exp_rand()));
+      da_of_uint64_and_exp(below(1000), exp_rand() - BIAS));
   }
 }
 
@@ -221,8 +334,8 @@ static da arg_trig(void) {
   switch (below(5)) {
   case 0: return any();
   case 1: /* a multiple of 15 degrees, where the exact results are */
-    return either_sign(da_from_integer_and_biased_exp(
-      15 * below(1 << 26), BIAS + (int)below(3)));
+    return either_sign(
+      da_of_uint64_and_exp(15 * below(1 << 26), (int)below(3)));
   case 2: /* next to a multiple of 45 degrees: the folds, the poles */
     return either_sign(
       femto(45 * E15 * (1 + below(255)) + below(2001) - 1000));
@@ -237,7 +350,7 @@ static da arg_exp10(void) {
   switch (below(5)) {
   case 0: return any();
   case 1: /* an integer, where the result is exact or out of range */
-    return either_sign(da_from_integer(below(150)));
+    return either_sign(da_of_uint64(below(150)));
   case 2: /* below 0.04, down to 4e-27 */
     return either_sign(enc(sd_rand(), between(BIAS - 42, BIAS - 18)));
   case 3: { /* next to the thresholds of overflow and of underflow */
@@ -265,6 +378,64 @@ static da arg_log10(void) {
   }
 }
 
+static da arg_log10p1(void) {
+  switch (below(6)) {
+  case 0: return any();
+  case 1: { /* 10^j - 1, where the result is exact, or next to it */
+    da t = da_sub(da_of_uint64_and_exp(1, between(-16, 16)), DA_ONE);
+    return (da){t.r + below(5) - 2};
+  }
+  case 2: /* next to 0, down to the subnormals */
+    return either_sign((da){below(enc(LO, BIAS - 16).r)});
+  case 3: { /* next to the ends of the zone around 1 */
+    da t = strtoda(coin() ? "0.125899906842624" : "-0.0992800745259008",
+                   NULL);
+    return (da){t.r + below(2001) - 1000};
+  }
+  case 4: /* next to -1, from -0.9999999999999999 to -0.4 */
+    return (da){enc(E16 - 1 - below(6 * E15), BIAS - 16).r | SIGN};
+  default: return (da){below(INF + 1)}; /* positive */
+  }
+}
+
+/* an x and an n for compound */
+static void arg_compound(da *x, int32_t *n) {
+  switch (below(6)) {
+  case 0: /* anything */
+    *x = any();
+    *n = (int32_t)rnd();
+    return;
+  case 1: /* a rate up to 20 %, with 6 decimals, for up to 1200
+             periods, or the discount over as many */
+    *x = da_of_uint64_and_exp(below(200001), -6);
+    *n = between(-1200, 1200);
+    return;
+  case 2: /* a short decimal, where most exact results are */
+    *x = either_sign(da_of_uint64_and_exp(below(1000), -between(0, 4)));
+    *n = between(-60, 60);
+    return;
+  case 3: { /* a result next to overflow, to underflow, or to 1e16 */
+    *x = arg_log10p1();
+    mpfr_t l;
+    mpfr_init2(l, 64);
+    o_log10p1(l, *x);
+    static const double ys[] = {128.6024, -142.301, 16, -16};
+    double m = ys[below(4)] / mpfr_get_d(l, MPFR_RNDN);
+    mpfr_clear(l);
+    if (!(fabs(m) < 2e9)) m = 1;
+    *n = (int32_t)m + between(-2, 2);
+    return;
+  }
+  case 4: /* x next to 0, n anything */
+    *x = either_sign((da){below(enc(LO, BIAS - 16).r)});
+    *n = (int32_t)rnd() >> between(0, 31);
+    return;
+  default:
+    *x = arg_log10p1();
+    *n = between(-100, 100);
+  }
+}
+
 static da arg_degrees(void) {
   switch (below(4)) {
   case 0: return any();
@@ -280,7 +451,7 @@ static da arg_degrees(void) {
 
 /* ---- the tests ---- */
 
-/* whether da_sincos.c, da_log.c and dec-alpha.c, whose da_mult_integer
+/* whether da_sincos.c, da_log.c and dec-alpha.c, whose da_mul_int64
    rounds for da_degrees_of_radians, were built with the inexact flag:
    main probes the library. */
 static int inexact_sincos, inexact_log, inexact_arith;
@@ -301,16 +472,21 @@ static const struct fn {
   {"tan", da_tan, NULL, arg_trig, 0.519, &inexact_sincos},
   {"exp10", da_exp10, o_exp10, arg_exp10, 0.531, &inexact_log},
   {"log10", da_log10, o_log10, arg_log10, 0.511, &inexact_log},
+  {"log10p1", da_log10p1, o_log10p1, arg_log10p1, 0.501, &inexact_log},
   {"degrees", da_degrees_of_radians, o_degrees, arg_degrees, 0.503,
    &inexact_arith},
 };
+
+/* the n of the call of da_compound being checked */
+static int32_t compound_n;
 
 /* the largest error of a section and the argument that produced it */
 struct worst { double err; da at; };
 
 /* Checks got, returned for x with the inexact flag left at flag, as
    the result of f, whose exact value y and inexactness the oracle has
-   given: a NaN must be returned as it is, a NaN from another argument
+   given: a NaN must be returned as it is, unless the exact result is
+   a number, as da_compound(NaN, 0) is 1, a NaN from another argument
    must be DA_NAN, and any other result must have the sign of the exact
    one and be within the bound. */
 static void check(const struct fn *f, da x, da got, int flag,
@@ -318,7 +494,7 @@ static void check(const struct fn *f, da x, da got, int flag,
   const char *why = 0;
   double err = 0;
   checks++;
-  if (is_nan(x.r)) {
+  if (is_nan(x.r) && mpfr_nan_p(y)) {
     if (got.r != x.r) why = "a NaN argument must be returned";
   } else {
     if (mpfr_nan_p(y)) {
@@ -336,6 +512,7 @@ static void check(const struct fn *f, da x, da got, int flag,
   if (unlikely(why)) {
     failure(f->name, why);
     show("x", x);
+    if (f->f == NULL) printf("      n = %" PRId32 "\n", compound_n);
     show("got", got);
     mpfr_printf("  exact = %.25Rg, error %.5f, bound %.3f\n", y, err,
                 f->bound);
@@ -346,7 +523,7 @@ static void check(const struct fn *f, da x, da got, int flag,
 
 static void report(const char *name, long n, double bound,
                    struct worst w) {
-  printf("%-7s %7ld checks, bound %.3f, worst %.5f at 0x%016" PRIx64
+  printf("%-8s %7ld checks, bound %.3f, worst %.5f at 0x%016" PRIx64
          " = ", name, n, bound, w.err, w.at.r);
   da_print(w.at);
   puts("");
@@ -415,10 +592,36 @@ static void section_trig(long n) {
     report(fns[op].name, n, fns[op].bound, w[op]);
 }
 
+/* n random arguments for da_compound, checked and reported as above,
+   with the n of the largest error */
+static void section_compound(long count) {
+  static const struct fn f = {"compound", NULL, NULL, NULL, 0.535,
+                              &inexact_log};
+  struct worst w = {0, DA_ZERO};
+  int32_t wn = 0;
+  mpfr_t y;
+  mpfr_init2(y, PREC);
+  for (long i = 0; i < count; i++) {
+    da x;
+    arg_compound(&x, &compound_n);
+    da_inexact = 0;
+    da got = da_compound(x, compound_n);
+    int flag = da_inexact;
+    double before = w.err;
+    check(&f, x, got, flag, y, o_compound(y, x, compound_n), &w);
+    if (w.err > before) wn = compound_n;
+  }
+  mpfr_clear(y);
+  report(f.name, count, f.bound, w);
+  printf("         with n = %" PRId32 "\n", wn);
+}
+
 int main(int argc, char **argv) {
   long n = setup(argc, argv);
+  mpfr_set_emin(mpfr_get_emin_min());
+  mpfr_set_emax(mpfr_get_emax_max());
   /* a probe of each file: the sine and the logarithm of 2 */
-  da two = da_from_integer(2);
+  da two = da_of_uint64(2);
   da_inexact = 0;
   da_sin(two);
   inexact_sincos = da_inexact;
@@ -426,7 +629,7 @@ int main(int argc, char **argv) {
   da_log10(two);
   inexact_log = da_inexact;
   da_inexact = 0;
-  da_div(two, da_from_integer(3));
+  da_div(two, da_of_uint64(3));
   inexact_arith = da_inexact;
   printf("seed %" PRIu64 ", inexact flag %s in da_sincos.c, %s in "
          "da_log.c, %s in dec-alpha.c\n", seed,
@@ -435,6 +638,7 @@ int main(int argc, char **argv) {
   section_trig(n);
   for (size_t i = TAN + 1; i < sizeof fns / sizeof *fns; i++)
     section(&fns[i], n);
+  section_compound(n);
   printf("math: %ld checks, all passed\n", checks);
   return 0;
 }

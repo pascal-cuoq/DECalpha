@@ -35,6 +35,23 @@ static inline int bit_width(uint64_t x) {
 }
 #endif
 
+/* X86_64_DIVQ(q, r, hi, lo, d) sets q and r to the quotient and the
+   remainder of hi * 2^64 + lo by d, all of 64 bits, with x86-64's divq,
+   which requires hi to be below d for the quotient to fit in 64 bits. C
+   cannot express that condition: dividing a ulll compiles to a call to
+   __udivti3, which tests the operands before reaching the same
+   instruction. X86_64_DIVQ exists only where GCC's extended asm, which
+   Clang accepts too, targets x86-64, and the divisions are in C
+   elsewhere. The divisor is in a register: given "rm", Clang stores it
+   to the stack and divides by memory, adding a store and a load to the
+   latency, where GCC always picks the register anyway. */
+#if defined(__GNUC__) && defined(__x86_64__)
+#define X86_64_DIVQ(q, r, hi, lo, d) \
+  __asm__("divq %4" : "=a"(q), "=d"(r) \
+          : "0"((uint64_t)(lo)), "1"((uint64_t)(hi)), \
+            "r"((uint64_t)(d)))
+#endif
+
 #define DECADE_LO DA_DECADE_LO
 #define DECADE_HI DA_DECADE_HI
 
@@ -67,6 +84,13 @@ static inline int bit_width(uint64_t x) {
 /* 10^n for n up to 19, the largest that fits in 64 bits, defined in
    dec-alpha.c: */
 extern const uint64_t da_powers[20];
+
+/* The closest DEC α value to i * 10^(exp-142), exp being the
+   exponent of the representation, defined in dec-alpha.c: the fast
+   path of da_of_uint64, and the normalization of a small integer after
+   a cancellation. */
+/*@ requires 0 <= exp < EXP_INFNAN; */
+da da_of_uint64_and_biased_exp(uint64_t i, int exp);
 
 /* The inexact flag, raised where results are rounded when the file
    is compiled with DA_INEXACT defined, and untouched otherwise: */

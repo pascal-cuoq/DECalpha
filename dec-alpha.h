@@ -1,29 +1,165 @@
 #ifndef DEC_ALPHA_H
 #define DEC_ALPHA_H
 
+/* DEC α, a 64-bit decimal floating-point format. Its values have 16 or
+   17 significant digits, from 10^-142, the smallest subnormal, to about
+   4.0032E128, with the signed zeros, the infinities and the NaNs of
+   IEEE 754. The operations and the conversions return the value
+   nearest to the exact result, ties to even, unless they take a
+   rounding mode; the functions of da_sincos.c and da_log.c are within
+   the bounds given with them. An operation with NaN operands returns
+   the first unchanged. Values are passed and returned by value, the
+   only state is the inexact flag at the end, and only da_asprintf
+   allocates. */
+
 #include <stddef.h>
 #include <stdint.h>
 
 /* A DEC α value. The representation r is public: the next value after a
-   non-negative d is (da){d.r + 1}. */
-typedef struct { uint64_t r;} da;
+   non-negative x is (da){x.r + 1}. */
+typedef struct { uint64_t r; } da;
 
-// Decades range from DA_DECADE_LO to DA_DECADE_HI
+/* The significands of each decade run from DA_DECADE_LO to
+   DA_DECADE_HI: */
 #define DA_DECADE_LO UINT64_C(4003199668773775)
 #define DA_DECADE_HI UINT64_C(40031996687737742)
 
 #define DA_ZERO ((da){0})
+/* 10^16 * 10^-16: */
+#define DA_ONE \
+  ((da){UINT64_C(0x3f00000000000000) + UINT64_C(10000000000000000)})
+/* 10^-142, DA_DECADE_LO * 10^-142 and DA_DECADE_HI * 10^112: the
+   smallest subnormal, the smallest normal and the largest finite
+   value, named after DBL_TRUE_MIN, DBL_MIN and DBL_MAX: */
+#define DA_TRUE_MIN ((da){1})
+#define DA_MIN ((da){DA_DECADE_LO})
+#define DA_MAX ((da){UINT64_C(0x7f00000000000000) + DA_DECADE_HI})
 #define DA_INFINITY ((da){UINT64_C(0x7f80000000000000) + DA_DECADE_LO})
 #define DA_MINUS_INFINITY \
   ((da){UINT64_C(0xff80000000000000) + DA_DECADE_LO})
+/* The NaN of the invalid operations: */
 #define DA_NAN ((da){UINT64_C(0x7f80000000000000) + DA_DECADE_LO + 1})
 
-/* The exact value of d as text, in the style of C's %g with 17 significant
-   digits: 0.1, 1000, 1.5E+20, -0, inf, NaN. buf receives at most
-   DA_STRING_SIZE - 1 characters and a terminator; the length is
+/* The closest DEC α value to i, +0 for 0. */
+da da_of_uint64(uint64_t i);
+da da_of_int64(int64_t i);
+
+/* The closest DEC α value to m * 10^e, +0 when m is 0, and otherwise
+   zero or infinite when out of range. e must be between -30000 and
+   30000. */
+/*@ requires -30000 <= e <= 30000; */
+da da_of_uint64_and_exp(uint64_t m, int e);
+
+/* Converts the initial portion of nptr to the nearest DEC α value, as
+   strtod does for doubles in the C locale, whatever the current locale:
+   optional whitespace and sign, then decimal digits with an optional
+   point and an optional exponent, or inf, infinity or nan, all
+   case-insensitive. Unlike strtod, it accepts no hexadecimal form and
+   never sets errno. If endptr is not null, it receives the address of
+   the first unconsumed character, or nptr when there is nothing to
+   convert, in which case the result is +0. */
+da strtoda(const char *nptr, char **endptr);
+
+/* -x, |x| and x with the sign of y, IEEE 754's negate, abs and
+   copySign: they change only the sign bit, of NaNs too. */
+da da_neg(da x);
+da da_abs(da x);
+da da_copysign(da x, da y);
+
+/* x + y, x - y, x * y, x / y and the square root of x, with the special
+   cases of IEEE 754. A sum that is exactly zero is +0, except that
+   (-0) + (-0) is -0, and x - y is x + -y, a NaN y excepted. A zero
+   product or quotient has the exclusive-or of the signs of the
+   operands, and so does x / 0, infinite for a nonzero x. inf - inf,
+   0 * inf, 0 / 0, inf / inf and the square root of a negative x are
+   NaN, but the square root of -0 is -0. */
+da da_add(da x, da y);
+da da_sub(da x, da y);
+da da_mul(da x, da y);
+da da_div(da x, da y);
+da da_sqrt(da x);
+
+/* x * y + z with a single rounding, as IEEE 754's fusedMultiplyAdd. */
+da da_fma(da x, da y, da z);
+
+/* x - n * y for the integer n nearest x / y, ties to even, as IEEE
+   754's remainder. The result is exact, never raising the inexact flag,
+   and at most |y| / 2 in magnitude; when zero, it has the sign of x. A
+   finite x is returned unchanged when y is infinite, NaN when x is
+   infinite or y is zero. The time grows with the difference of the
+   exponents of x and y: one division per 19 decades, from 1 to 15. */
+da da_remainder(da x, da y);
+
+/* x * y * 10^e with a single rounding. Zeros, infinities and NaN are
+   those of da_mul, y behaving like +0 when it is 0.
+   e must be between -30000 and 30000.
+   This provides a needlessly slow implementation of IEEE 754's scaleB
+   when setting y to 1, convenient in the absence of an efficient one
+   in this minimalistic library. */
+/*@ requires -30000 <= e <= 30000; */
+da da_mul_int64(da x, int64_t y, int e);
+
+/* x rounded to a multiple of 10^e in the rounding mode given, one of the
+   constants below, or infinite when that exceeds the largest finite value.
+   This is IEEE 754's quantize, without the restriction on the number of
+   digits of the result, and with the rounding direction as an argument.
+   NaN and infinities are unchanged, and the sign of x is kept when the
+   result is zero. The modes are IEEE 754's roundTiesToEven,
+   roundTiesToAway, roundTowardZero, roundTowardPositive and
+   roundTowardNegative, and rounding away from zero, which IEEE 754 lacks
+   and which the encoding of the others gives for free. e is between
+   -30000 and 30000. */
+#define DA_TIES_TO_EVEN 0
+#define DA_TIES_TO_AWAY 1
+#define DA_TOWARD_ZERO 4
+#define DA_TOWARD_POSITIVE 5
+#define DA_TOWARD_NEGATIVE 6
+#define DA_AWAY_FROM_ZERO 7
+/*@ requires -30000 <= e <= 30000; */
+da da_quantize(da x, int e, int mode);
+
+/* x / 10^e rounded to an integer in the rounding mode given, one of
+   those of da_quantize: the number of units of 10^e in x, such as
+   int64_of_da(x, -2, DA_TIES_TO_AWAY) for the cents of an amount, with
+   a single rounding. Beyond the range of int64_t, infinities included,
+   the result saturates to INT64_MIN or INT64_MAX, as in Java and Rust,
+   and NaN gives -INT64_MAX. No other x gives these three values, every
+   integer of that size that x can reach being a multiple of 1000, and
+   DA_INT64_EXCEPTIONAL(n) tells in one comparison whether n is one of
+   them. IEEE 754 leaves these results unspecified and signals them as
+   invalid, for which the inexact flag stands here. e is between -30000
+   and 30000. */
+/*@ requires -30000 <= e <= 30000; */
+int64_t int64_of_da(da x, int e, int mode);
+#define DA_INT64_EXCEPTIONAL(n) \
+  ((uint64_t)(n) - (uint64_t)INT64_MAX <= 2)
+
+/* -1, 0 or 1 as x is less than, equal to or greater than y, or
+   DA_UNORDERED when either is NaN. Zeros of both signs are equal.
+   Comparing the result to 0 with <, <=, == or != gives IEEE 754's quiet
+   predicate of the same name; for > and >=, swap the arguments instead,
+   DA_UNORDERED being positive. */
+#define DA_UNORDERED 2
+int da_compare(da x, da y);
+
+/* -1, 0 or 1 following IEEE 754's totalOrder: negative NaNs, then -inf up
+   to -0, then +0 up to +inf, then positive NaNs, NaNs of the same sign
+   being ordered by their representation. Suitable for sorting. */
+int da_total_order(da x, da y);
+
+/* The next value toward +inf and toward -inf, as IEEE 754's nextUp and
+   nextDown. The successor of both zeros is the smallest positive
+   subnormal, and that of the smallest negative subnormal is -0. NaN is
+   returned unchanged, and so are +inf by da_succ and -inf by da_pred. */
+da da_succ(da x);
+da da_pred(da x);
+
+/* The exact value of x as text, in the style of C's %g with 17
+   significant digits: 0.1, 1000, 1.5E+20, -0, inf, NaN. buf receives at
+   most DA_STRING_SIZE - 1 characters and a terminator; the length is
    returned. */
 #define DA_STRING_SIZE 25
-int da_to_string(char buf[DA_STRING_SIZE], da d);
+int da_to_string(char buf[DA_STRING_SIZE], da x);
 
 /* Formatting as printf does with its conversions f, e and g: fmt is what
    stands between the % and the conversion letter of a printf conversion
@@ -36,42 +172,12 @@ int da_to_string(char buf[DA_STRING_SIZE], da d);
    *strp. Both return -1, with errno set to EINVAL on a fmt that is not
    such a specification, and to EOVERFLOW when the output would be longer
    than INT_MAX. */
-int da_snprintf(char *buf, size_t size, const char *fmt, da d);
-int da_asprintf(char **strp, const char *fmt, da d);
+int da_snprintf(char *buf, size_t size, const char *fmt, da x);
+int da_asprintf(char **strp, const char *fmt, da x);
 
 /* da_to_string to stdout. Returns what fputs returns: a nonnegative
    value on success, EOF on a write error. */
-int da_print(da d);
-
-// Returns the closest DEC alpha representation of i * 10^(exp-142)
-/*@ requires 0 <= exp < 255; */
-da da_from_integer_and_biased_exp(uint64_t i, int exp);
-da da_from_integer(uint64_t i);
-
-/* Converts the initial portion of nptr to the nearest DEC alpha value, as
-   strtod does for doubles in the C locale, whatever the current locale:
-   optional whitespace and sign, then decimal digits with an optional
-   point and an optional exponent, or inf, infinity or nan, all
-   case-insensitive. Unlike strtod, it accepts no hexadecimal form and
-   never sets errno. If endptr is not null, it receives the address of
-   the first unconsumed character, or nptr when there is nothing to
-   convert, in which case the result is +0. */
-da strtoda(const char *nptr, char **endptr);
-
-da da_neg(da x);
-da da_add(da dx, da dy);
-da da_mult(da dx, da dy);
-da da_div(da dx, da dy);
-da da_sqrt(da dx);
-
-/* x * y * 10^z with a single rounding. Zeros, infinities and NaN are
-   those of da_mult, y behaving like +0 when it is 0.
-   z must be between -30000 and 30000.
-   This provides a needlessly slow implementation of IEEE 754's scaleB
-   when setting y to 1, convenient in the absence of an efficient one
-   in this minimalistic library. */
-/*@ requires -30000 <= z <= 30000; */
-da da_mult_integer(da x, int64_t y, int z);
+int da_print(da x);
 
 /* Sine and cosine of an angle in degrees, in da_sincos.c. The argument
    is reduced exactly, so the results of the angles that are exact in
@@ -119,58 +225,27 @@ da da_degrees_of_radians(da x);
 da da_exp10(da x);
 da da_log10(da x);
 
-/* x rounded to a multiple of 10^e in the rounding mode given, one of the
-   constants below, or infinite when that exceeds the largest finite value.
-   This is IEEE 754's quantize, without the restriction on the number of
-   digits of the result, and with the rounding direction as an argument.
-   NaN and infinities are unchanged, and the sign of x is kept when the
-   result is zero. The modes are IEEE 754's roundTiesToEven,
-   roundTiesToAway, roundTowardZero, roundTowardPositive and
-   roundTowardNegative, and rounding away from zero, which IEEE 754 lacks
-   and which the encoding of the others gives for free. e is between
-   -30000 and 30000. */
-#define DA_TIES_TO_EVEN 0
-#define DA_TIES_TO_AWAY 1
-#define DA_TOWARD_ZERO 4
-#define DA_TOWARD_POSITIVE 5
-#define DA_TOWARD_NEGATIVE 6
-#define DA_AWAY_FROM_ZERO 7
-/*@ requires -30000 <= e <= 30000; */
-da da_quantize(da x, int e, int mode);
+/* log10(1 + x), IEEE 754's log10p1, in da_log.c, within 0.501 unit in
+   the last place of the exact value. 1 + x is not rounded, so that
+   the result is as precise next to 0 as elsewhere: da_log10p1(1e-20)
+   is 4.342944819032518e-21. It is exact where 1 + x is a power of ten,
+   da_log10p1(9) being 1 and da_log10p1(-0.9) -1. A zero is returned
+   unchanged, -1 gives -inf, an x below -1 NaN, and +inf +inf. The
+   inexact flag, in the build that raises it, is raised unless 1 + x
+   is a power of ten or x one of these values. */
+da da_log10p1(da x);
 
-/* x / 10^e rounded to an integer in the rounding mode given, one of
-   those of da_quantize: the number of units of 10^e in x, such as
-   int64_of_da(x, -2, DA_TIES_TO_AWAY) for the cents of an amount, with
-   a single rounding. Beyond the range of int64_t, infinities included,
-   the result saturates to INT64_MIN or INT64_MAX, and NaN gives 0, as
-   in Java and Rust: IEEE 754 leaves these unspecified and signals them
-   as invalid, for which the inexact flag stands here. e is between
-   -30000 and 30000. */
-/*@ requires -30000 <= e <= 30000; */
-int64_t int64_of_da(da x, int e, int mode);
-
-/* x * y + z with a single rounding, as IEEE 754's fusedMultiplyAdd. */
-da da_fma(da x, da y, da z);
-
-/* The next value toward +inf and toward -inf, as IEEE 754's nextUp and
-   nextDown. The successor of both zeros is the smallest positive
-   subnormal, and that of the smallest negative subnormal is -0. NaN is
-   returned unchanged, and so are +inf by da_succ and -inf by da_pred. */
-da da_succ(da x);
-da da_pred(da x);
-
-/* -1, 0 or 1 as x is less than, equal to or greater than y, or
-   DA_UNORDERED when either is NaN. Zeros of both signs are equal.
-   Comparing the result to 0 with <, <=, == or != gives IEEE 754's quiet
-   predicate of the same name; for > and >=, swap the arguments instead,
-   DA_UNORDERED being positive. */
-#define DA_UNORDERED 2
-int da_compare(da x, da y);
-
-/* -1, 0 or 1 following IEEE 754's totalOrder: negative NaNs, then -inf up
-   to -0, then +0 up to +inf, then positive NaNs, NaNs of the same sign
-   being ordered by their representation. Suitable for sorting. */
-int da_total_order(da x, da y);
+/* (1 + x)^n, IEEE 754's compound, in da_log.c, within 0.535 unit in
+   the last place of the exact value: what a unit grows to in n
+   periods at the rate x, or was -n periods before when n is
+   negative. The results that are DEC α values are exact, such as
+   da_compound(0.05, 3), 1.157625, and da_compound(0.25, -1), 0.8, and
+   the inexact flag, in the build that raises it, is raised for the
+   others, overflows and underflows included. The result is 1 when n
+   is 0 or x a zero, x being NaN included, and NaN for an x below -1.
+   For x = -1 it is +0 when n is positive and +inf when n is
+   negative, and for x = +inf the reverse. */
+da da_compound(da x, int32_t n);
 
 /* IEEE 754's inexact flag, sticky and per thread: the library raises it
    when a result differs from the exact one, the infinities of overflow

@@ -48,8 +48,18 @@ The command `make check` builds and runs three test programs:
     the hard cases: multiples of 15 degrees, where the exact results
     are, neighbors of multiples of 45 degrees, small angles, integers
     and the thresholds of overflow and underflow for `da_exp10`,
-    powers of ten and neighbors of 1 for `da_log10`, results at the
-    top of a decade for `da_degrees_of_radians`.
+    powers of ten and neighbors of 1 for `da_log10`, the x of
+    `da_log10p1` whose 1 + x is a power of ten, or next to 1 or to 0,
+    down to the subnormals, or at the ends of the zone around 1,
+    results at the top of a decade for `da_degrees_of_radians`.
+    `da_compound` has a section of its own, whose arguments are pairs:
+    rates with six decimals over up to 1200 periods, short decimals
+    with small n, where most exact results are, an n that brings
+    n log10(1 + x) next to the thresholds of overflow and underflow,
+    and x next to 0 with any n. Its oracle computes the power as a
+    rational for |n| up to 64, which tells whether the result is
+    exact; for a larger |n|, the result is exact only when 1 + x is a
+    power of ten.
 
     The error is in units in the last place of the exact result,
     which are of three kinds: 10^e inside a decade, 8 × 10^e in the
@@ -95,7 +105,7 @@ to even, handles the seven holes at the top of the decade by choosing
 between the top value and the next decade's bottom one, and lets
 `da_wrap` turn an exponent past the limit into infinity. It does no
 power-of-ten scaling. The three other functions, plus
-`da_from_integer_and_biased_exp`, end by calling it, except where they
+`da_of_uint64_and_biased_exp`, end by calling it, except where they
 settle the result on their own as exact or as zero. Square root and
 quantization do not use it: their rounding has no division to share,
 and each decides inline.
@@ -132,12 +142,14 @@ for the scaling it needs.
     whose divisor is not a power of ten, since division passes the
     divisor's significand.
 
-  - `da_round_wide` serves `strtoda`, `da_fma` and `da_mult_integer`,
-    whose exact results can land anywhere over dozens of decades: a
-    parsed 19-digit mantissa with an arbitrary exponent, a 128-bit
-    product plus addend that may have cancelled massively, or the
-    product of a significand by an integer of 1 to 19 digits, which is
-    all that `da_mult_integer` computes before it. A loop would be too
+  - `da_round_wide` serves `strtoda`, `da_fma`, `da_mul_int64` and
+    `da_of_uint64_and_exp`, whose exact results can land anywhere over
+    dozens of decades: a parsed 19-digit mantissa with an arbitrary
+    exponent, a 128-bit product plus addend that may have cancelled
+    massively, the product of a significand by an integer of 1 to 19
+    digits, which is all that `da_mul_int64` computes before it, or
+    an integer with any exponent, which `da_of_uint64_and_exp` passes
+    on unchanged. A loop would be too
     long here, so it uses the decade lookup. It also owns cases the
     others never meet: a result already exact, finished with a single
     64-bit multiply and no division, which matters for fma and for the
@@ -147,21 +159,25 @@ for the scaling it needs.
     scaled up by 10^33 to meet the product of two subnormals, then by
     10 more to make room for the sticky digit. `strtoda`, which clamps
     its decimal exponent to ±300, passes exponents down to -159, and
-    `da_mult_integer` down to -30000, but the underflow test turns
-    everything below -35 into zero before the exponent is used.
+    `da_mul_int64` and `da_of_uint64_and_exp` down to about -30000,
+    but the underflow test turns everything below -35 into zero before
+    the exponent is used.
 
-  - `da_from_integer_and_biased_exp` is effectively a fourth front-end
-    for `da_round`. It allows the user of the library to create values,
-    so it has to accept arbitrary `uint64_t` integers and a wide gamut
-    of exponents. It is also used as the last step of subtractions
-    with cancellation, a situation where no rounding is necessary but
-    the integer can be arbitrarily small and has to be lifted by many
-    powers of ten in order to create a normalized representation. The
-    power of ten needed is approximated from the bit width of the
-    integer, using 1233/4096 as an approximation of log10(2), followed
-    by an optional last multiplication by 10 if the result is still too
-    low, written so that the compiler translates it branchlessly, which
-    GCC does at `-O2`. Both steps stop at biased exponent 0, where the
-    result is subnormal. In the other direction, an integer of up to
-    20 digits can exceed the decade by up to three; three comparisons
-    count by how many, and `da_round` divides by that power of ten.
+  - `da_of_uint64_and_biased_exp`, declared in `da_internal.h`, is
+    effectively a fourth front-end for `da_round`. It is the fast path
+    of `da_of_uint64`, so it has to accept arbitrary `uint64_t`
+    integers, but only the exponents of the representation: the public
+    `da_of_uint64_and_exp`, which takes any, goes through
+    `da_round_wide` instead. It is also used as the last step of
+    subtractions with cancellation, a situation where no rounding is
+    necessary but the integer can be arbitrarily small and has to be
+    lifted by many powers of ten in order to create a normalized
+    representation. The power of ten needed is approximated from the bit
+    width of the integer, using 1233/4096 as an approximation of
+    log10(2), followed by an optional last multiplication by 10 if the
+    result is still too low, written so that the compiler translates it
+    branchlessly, which GCC does at `-O2`. Both steps stop at biased
+    exponent 0, where the result is subnormal. In the other direction,
+    an integer of up to 20 digits can exceed the decade by up to three;
+    three comparisons count by how many, and `da_round` divides by that
+    power of ten.

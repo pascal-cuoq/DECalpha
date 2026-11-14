@@ -13,6 +13,7 @@
 #define ZONES 14 // quarters of octaves from DECADE_LO to DECADE_HI
 #define ZONE_E16 5 // the zone of 10^16
 #define RAISE 2 // of the constant term of ATANH, in units of Q64
+#define NEG_POWERS_LEN 27 // 10^-17-j for j from 0 to 25, then 0
 
 static mpfr_t LN10;
 static mpfr_t C[16]; // the table being printed
@@ -30,6 +31,44 @@ static void table(const char *name, int len, int n, int sign)
   }
   puts("};");
   puts("");
+  mpz_clear(i);
+}
+
+/* v as a Q128 integer of two words, rounded to nearest; v is below 1
+   but not below 2^-64. */
+static void wide(const char *name, mpfr_srcptr v)
+{
+  mpz_t i, lo;
+  mpz_inits(i, lo, (mpz_ptr)0);
+  mpfr_t s;
+  mpfr_init(s);
+  mpfr_mul_2ui(s, v, 128, MPFR_RNDN);
+  mpfr_get_z(i, s, MPFR_RNDN);
+  assert(mpz_sizeinbase(i, 2) <= 128);
+  mpz_fdiv_r_2exp(lo, i, 64);
+  mpz_fdiv_q_2exp(i, i, 64);
+  gmp_printf("#define %s \\\n  ((ulll)UINT64_C(%Zd) << 64 \\\n"
+             "   | UINT64_C(%Zd))\n", name, i, lo);
+  mpfr_clear(s);
+  mpz_clears(i, lo, (mpz_ptr)0);
+}
+
+/* The least Q64 at or above v, whose fraction is not 0, for a
+   threshold of y: its integer part n and its fraction, as a ulll. */
+static void threshold(const char *name, mpfr_srcptr v)
+{
+  mpfr_t s;
+  mpz_t i;
+  mpfr_init(s);
+  mpz_init(i);
+  long n = mpfr_get_si(v, MPFR_RNDD);
+  mpfr_sub_si(s, v, n, MPFR_RNDN);
+  mpfr_mul_2ui(s, s, 64, MPFR_RNDN);
+  mpfr_get_z(i, s, MPFR_RNDU);
+  assert(mpz_sgn(i) > 0 && mpz_sizeinbase(i, 2) <= 64);
+  gmp_printf("#define %s ((ulll)%ld << 64 | UINT64_C(%Zd))\n", name, n,
+             i);
+  mpfr_clear(s);
   mpz_clear(i);
 }
 
@@ -126,6 +165,16 @@ int main(void)
   mpfr_log10(v, v, MPFR_RNDN);
   mpfr_add_ui(v, v, 142, MPFR_RNDN);
   printf("#define UNDER UINT64_C(%" PRIu64 ")\n", rep(v));
+  puts("// in Q64, the least y such that 10^y rounds to infinity, and");
+  puts("// the least such that 10^-y rounds to zero");
+  mpfr_set_ui(v, HI + 4, MPFR_RNDN);
+  mpfr_log10(v, v, MPFR_RNDN);
+  mpfr_add_ui(v, v, 112, MPFR_RNDN);
+  threshold("Y_OVER", v);
+  mpfr_set_ui(v, 2, MPFR_RNDN);
+  mpfr_log10(v, v, MPFR_RNDN);
+  mpfr_add_ui(v, v, 142, MPFR_RNDN);
+  threshold("Y_UNDER", v);
   puts("");
 
   puts("// 10^(i/16 - 1), Q64");
@@ -171,6 +220,18 @@ int main(void)
   table("ATANH", 6, 64, 0);
   fprintf(stderr, "atanh(z) / z: relative error %.2e\n", err);
 
+  // the same function to about 2^-73, for log10(1 + x)
+  mpfr_sqr(top, z, MPFR_RNDN);
+  err = remez(C, atanh_over, inverse, top, 7);
+  for (int k = 0; k < 7; k++)
+    assert(mpfr_sgn(C[k]) > 0);
+  puts("// the same to degree 6, its terms of degree 1 to 6 in Q65 and");
+  puts("// its constant term in Q128");
+  table("ATANH_WIDE", 6, 65, 0);
+  wide("ATANH0", C[6]);
+  puts("");
+  fprintf(stderr, "atanh(z) / z, degree 6: relative error %.2e\n", err);
+
   printf("#define ZONE_E16 %d // the zone of 10^16\n", ZONE_E16);
   puts("// log10 of the centers of the zones, Q63");
   for (int k = 0; k < ZONES; k++) {
@@ -179,5 +240,39 @@ int main(void)
     mpfr_log10(C[k], C[k], MPFR_RNDN);
   }
   table("T", ZONES, 63, 1);
+  // the rest of T to Q119, below a unit of Q56
+  puts("// the rest of T in Q119: T 2^119 - T[i] 2^56");
+  printf("static const int64_t TL[%d] = {\n", ZONES);
+  for (int k = 0; k < ZONES; k++) {
+    q(i, C[k], 63);
+    mpfr_mul_2ui(v, C[k], 119, MPFR_RNDN);
+    mpz_mul_2exp(i, i, 56);
+    mpfr_sub_z(v, v, i, MPFR_RNDN);
+    mpfr_get_z(i, v, MPFR_RNDN);
+    assert(mpz_fits_slong_p(i));
+    gmp_printf("  INT64_C(%Zd),\n", i);
+  }
+  puts("};");
+  puts("");
+
+  puts("// 10^-17-j for j from 0 to 25, Q184, then 0");
+  printf("static const uint64_t NEG_POWERS[%d][2] = {\n",
+         NEG_POWERS_LEN);
+  for (int k = 0; k < NEG_POWERS_LEN; k++) {
+    mpfr_set_si(v, k < NEG_POWERS_LEN - 1 ? -17 - k : -400, MPFR_RNDN);
+    mpfr_exp10(v, v, MPFR_RNDN);
+    mpfr_mul_2ui(v, v, 184, MPFR_RNDN);
+    mpfr_get_z(i, v, MPFR_RNDN);
+    if (k == NEG_POWERS_LEN - 1)
+      mpz_set_ui(i, 0);
+    assert(mpz_sizeinbase(i, 2) <= 128);
+    mpz_t lo;
+    mpz_init(lo);
+    mpz_fdiv_r_2exp(lo, i, 64);
+    mpz_fdiv_q_2exp(i, i, 64);
+    gmp_printf("  {UINT64_C(%Zd), UINT64_C(%Zd)},\n", i, lo);
+    mpz_clear(lo);
+  }
+  puts("};");
   return 0;
 }

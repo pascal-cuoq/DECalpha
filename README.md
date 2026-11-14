@@ -149,13 +149,13 @@ simplification.
 
 Zero is signed. A product or quotient that is zero has the exclusive-or
 of the signs of the operands. A sum that is exactly zero is +0, except
-that (−0) + (−0) is −0. A result that underflows to zero keeps the sign
-the exact result would have.
+that (−0) + (−0) is −0. A result that underflows to zero keeps the
+sign the exact result would have.
 
 Infinities behave as in IEEE 754: x / 0 is infinite with the sign of x
-for x nonzero and finite, and inf − inf, 0 × inf, 0 / 0, inf / inf and
-the square root of a negative number are NaN. The square root of −0 is
-−0.
+for x nonzero and finite, and inf − inf, 0 × inf, 0 / 0, inf / inf,
+the remainder of inf or by 0 and the square root of a negative number
+are NaN. The square root of −0 is −0.
 
 Every representation above that of infinity, in either sign, is a NaN.
 There are 32025597350190192 of them per sign, no distinction between
@@ -222,23 +222,30 @@ linked with `-lm`.
 
 The header defines the type `da`, whose representation `r` is public,
 the constants `DA_DECADE_LO` and `DA_DECADE_HI`, the values `DA_ZERO`,
-`DA_INFINITY`, `DA_MINUS_INFINITY` and `DA_NAN` as compound literals,
-and declares the functions:
+`DA_ONE`, `DA_TRUE_MIN`, `DA_MIN`, `DA_MAX`, `DA_INFINITY`,
+`DA_MINUS_INFINITY` and `DA_NAN` as compound literals, the extremes
+being named after those of `float.h`, and declares the functions:
 
-* `da_from_integer(uint64_t)` and `da_from_integer_and_biased_exp(uint64_t
-  i, int exp)`, which round `i` × 10^(`exp` − 142) to nearest;
+* `da_of_uint64(uint64_t)` and `da_of_int64(int64_t)`, which round an
+  integer to nearest, 0 giving +0, and `da_of_uint64_and_exp(uint64_t
+  m, int e)`, which rounds `m` × 10^`e` for any `e` from −30000 to
+  30000;
 * `strtoda(const char *, char **)`, which converts the initial portion of
   a string as `strtod` does in the C locale, whatever the current one,
   correctly rounded whatever the number of digits, minus the hexadecimal
   form and the setting of `errno`;
-* `da_neg`, `da_add`, `da_mult`, `da_div`, `da_sqrt` and `da_fma`,
+* `da_neg`, `da_abs` and `da_copysign(da x, da y)`, IEEE 754's
+  `negate`, `abs` and `copySign`, which change only the sign bit, of
+  NaNs too;
+* `da_add`, `da_sub`, `da_mul`, `da_div`, `da_sqrt` and `da_fma`,
   correctly rounded for all inputs, including special values;
-* `da_mult_integer(da x, int64_t y, int z)`, `x` × `y` × 10^`z` with a
+* `da_remainder(da x, da y)`, IEEE 754's `remainder`: `x` − n × `y`
+  for the integer n nearest `x` / `y`, ties to even, so that the result
+  is at most |`y`| / 2 in magnitude. It is always exact.
+  A zero result has the sign of `x`;
+* `da_mul_int64(da x, int64_t y, int e)`, `x` × `y` × 10^`e` with a
   single rounding: the product by an integer, or by a constant of 18 or
-  19 digits, more than a `da` holds. The angles of `da_sin` being in
-  degrees, `da_mult_integer(x, 5729577951308232088, -17)` converts `x`
-  from radians, which is `da_degrees_of_radians`, and
-  `da_mult_integer(x, 1745329251994329577, -20)` back;
+  19 digits, more than a `da` holds;
 * `da_quantize(da x, int e, int mode)`, `x` rounded to a multiple of
   10^e, which is IEEE 754's `quantize` without the restriction on the
   number of digits of the result: a value too large to have digits below
@@ -252,8 +259,11 @@ and declares the functions:
   integer in one of the modes of `da_quantize`, with a single rounding:
   `int64_of_da(x, -2, DA_TIES_TO_AWAY)` gives the cents of an amount.
   The result saturates to `INT64_MIN` or `INT64_MAX` beyond the range
-  of `int64_t`, infinities included, and is 0 for NaN, as in Java and
-  Rust, the inexact flag being raised in these cases;
+  of `int64_t`, infinities included, as in Java and Rust, and is
+  `-INT64_MAX` for NaN, the inexact flag being raised in these cases.
+  No other argument gives these three values, which are consecutive as
+  unsigned integers, so that `DA_INT64_EXCEPTIONAL(n)` tests for all
+  of them in one comparison;
 * `da_succ` and `da_pred`, the next value toward +inf and toward −inf,
   as IEEE 754's `nextUp` and `nextDown`;
 * `da_sin` and `da_cos`, in `da_sincos.c`, the sine and cosine of an
@@ -274,7 +284,7 @@ and declares the functions:
   reduction and the polynomials, so the pair costs about a third
   more than one of them;
 * `da_degrees_of_radians`, also in `da_sincos.c`, an angle in radians
-  converted for the functions above: one `da_mult_integer` by 180/π
+  converted for the functions above: one `da_mul_int64` by 180/π
   to 19 digits, within 0.503 unit in the last place;
 * `da_exp10` and `da_log10`, in `da_log.c`, ten to the power x and the
   logarithm in base ten, within 0.531 and 0.511 unit in the last place.
@@ -285,12 +295,27 @@ and declares the functions:
   powers and a polynomial; `da_log10` from fourteen logarithms, one
   128-bit division and a polynomial, and keeps its precision next
   to 1, where the result is small;
+* `da_log10p1`, also in `da_log.c`, log10(1 + x), IEEE 754's
+  `log10p1`, within 0.501 unit in the last place: 1 + x is never
+  rounded, so that `da_log10p1(1e-20)` is 4.342944819032518E-21 where
+  `da_log10` of 1 + 1e-20 rounded is 0;
+* `da_compound(x, n)`, also in `da_log.c`, (1 + x)^n for an `int32_t`
+  n, IEEE 754's `compound`: what a unit grows to in n periods at the
+  rate x, from which annuities and loan payments follow, within 0.535
+  unit in the last place. The results that are DEC α values are
+  exact, `da_compound(0.05, 3)` being 1.157625 and
+  `da_compound(0.25, -1)` 0.8, and `da_compound(NaN, 0)` is 1, as in
+  IEEE 754. n multiplies the error of log10(1 + x) in
+  10^(n log10(1 + x)), so the two functions share a kernel that keeps
+  the logarithm to 2^-70 of its value, a remainder correcting the
+  quotient of its one 128-bit division, and `da_compound` ends with
+  that of `da_exp10`;
 * `da_compare`, returning −1, 0, 1 or `DA_UNORDERED` (which is 2, so
   that comparing the result to 0 with `<`, `<=`, `==` or `!=` gives the
   IEEE 754 quiet predicate of that name, and `>` and `>=` are obtained by
   swapping the arguments), and `da_total_order`, the −1, 0 or 1 of the
   total order above, for sorting;
-* `da_to_string(char buf[DA_STRING_SIZE], da d)`, which writes the exact
+* `da_to_string(char buf[DA_STRING_SIZE], da x)`, which writes the exact
   value to `buf` in the style of C's `%g` with 17 significant digits:
   positional notation such as `0.1` or `1000` when the leading digit has
   a decimal exponent between −4 and 16, and `d.dddE+dd` otherwise. The
@@ -301,9 +326,9 @@ and declares the functions:
 * `da_print`, in `da_printing.c`, which writes `da_to_string` to the
   standard output and returns what `fputs` returns, nonnegative on
   success and `EOF` on a write error;
-* `da_snprintf(char *buf, size_t size, const char *fmt, da d)` and
-  `da_asprintf(char **strp, const char *fmt, da d)`, also in
-  `da_printing.c`, which format `d` as `snprintf` and `asprintf` would
+* `da_snprintf(char *buf, size_t size, const char *fmt, da x)` and
+  `da_asprintf(char **strp, const char *fmt, da x)`, also in
+  `da_printing.c`, which format `x` as `snprintf` and `asprintf` would
   with a single conversion. `fmt` is what stands between the `%` and the
   conversion letter of a `printf` conversion specification, with the
   letter included: `".2f"`, `"+12.5e"`, `"#G"`. The flags `-`, `+`,

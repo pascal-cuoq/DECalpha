@@ -38,6 +38,18 @@ static void expect(const char *what, da got, da want) {
   show("want", want);
 }
 
+/* ---- the constants of dec-alpha.h against their values ---- */
+
+static void test_constants(void) {
+  expect("DA_ONE", DA_ONE, strtoda("1", NULL));
+  expect("DA_TRUE_MIN", DA_TRUE_MIN, strtoda("1e-142", NULL));
+  expect("DA_MIN", DA_MIN, strtoda("4003199668773775e-142", NULL));
+  expect("DA_MAX", DA_MAX, strtoda("40031996687737742e112", NULL));
+  expect("succ DA_MAX", da_succ(DA_MAX), DA_INFINITY);
+  expect("pred DA_MIN", da_pred(DA_MIN),
+         strtoda("4003199668773774e-142", NULL));
+}
+
 /* ---- strtoda: syntax, special values, endptr, and rounding of long
    numerals. The expected value is m * 10^(e-142), or the representation m
    itself when e is -1. ---- */
@@ -90,7 +102,7 @@ static void test_numerals(void) {
     char *end;
     da got = strtoda(numerals[i].in, &end);
     da want = numerals[i].e < 0 ? (da){numerals[i].m}
-      : da_from_integer_and_biased_exp(numerals[i].m, numerals[i].e);
+      : da_of_uint64_and_exp(numerals[i].m, numerals[i].e - BIAS);
     expect(numerals[i].in, got, want);
     checks++;
     if (end - numerals[i].in != numerals[i].end) {
@@ -109,6 +121,14 @@ static da val(const char *s) { return strtoda(s, NULL); }
 
 static const struct { const char *op, *x, *y, *z, *want; } cases[] = {
   {"+", "1", "-1", NULL, "0"},
+  {"-", "1", "1", NULL, "0"},
+  {"-", "-0", "0", NULL, "-0"},
+  {"-", "0", "0", NULL, "0"},
+  {"-", "-0", "-0", NULL, "0"},
+  {"-", "inf", "inf", NULL, "nan"},
+  {"-", "1", "-inf", NULL, "inf"},
+  {"-", "1", "5e-17", NULL, "1"},
+  {"-", "1", "6e-17", NULL, "0.9999999999999999"},
   {"+", "-0", "-0", NULL, "-0"},
   {"+", "-0", "0", NULL, "0"},
   {"+", "0", "-0", NULL, "0"},
@@ -234,6 +254,16 @@ static const struct { const char *op, *x, *y, *z, *want; } cases[] = {
   {"pred", "-nan", NULL, NULL, "-nan"},
   {"neg", "0", NULL, NULL, "-0"},
   {"neg", "nan", NULL, NULL, "-nan"},
+  {"abs", "-0", NULL, NULL, "0"}, {"abs", "-1.5", NULL, NULL, "1.5"},
+  {"abs", "2", NULL, NULL, "2"}, {"abs", "-inf", NULL, NULL, "inf"},
+  {"abs", "-nan", NULL, NULL, "nan"},
+  {"copysign", "1", "-0", NULL, "-1"},
+  {"copysign", "-1", "0", NULL, "1"},
+  {"copysign", "-inf", "1", NULL, "inf"},
+  {"copysign", "0", "-inf", NULL, "-0"},
+  {"copysign", "nan", "-1", NULL, "-nan"},
+  {"copysign", "-2", "nan", NULL, "2"},
+  {"copysign", "2", "-nan", NULL, "-2"},
   /* sine and cosine: exact angles, signs of zero results as sinPi and
      cosPi, special values, underflow, and 1e128, a multiple of 40
      degrees like every value of magnitude 4e18 or more: 280 here */
@@ -334,6 +364,95 @@ static const struct { const char *op, *x, *y, *z, *want; } cases[] = {
   {"log10", "-inf", NULL, NULL, "nan"},
   {"log10", "nan", NULL, NULL, "nan"},
   {"log10", "-nan", NULL, NULL, "-nan"},
+  /* log10(1 + x): exact where 1 + x is a power of ten, 1e16 being the
+     last, precise next to 0 down to the subnormals, at both ends of
+     the zone around 1, and the special values */
+  {"log10p1", "9", NULL, NULL, "1"}, {"log10p1", "99", NULL, NULL, "2"},
+  {"log10p1", "9999999999999999", NULL, NULL, "16"},
+  {"log10p1", "-0.9", NULL, NULL, "-1"},
+  {"log10p1", "-0.9999999999999999", NULL, NULL, "-16"},
+  {"log10p1", "1e-20", NULL, NULL, "4.342944819032518e-21"},
+  {"log10p1", "1e-16", NULL, NULL, "4.342944819032518e-17"},
+  {"log10p1", "0.0001", NULL, NULL, "4.342727686266964e-5"},
+  {"log10p1", "0.05", NULL, NULL, "0.021189299069938073"},
+  {"log10p1", "-0.05", NULL, NULL, "-0.022276394711152234"},
+  {"log10p1", "2", NULL, NULL, "0.4771212547196624"},
+  {"log10p1", "3e-142", NULL, NULL, "1e-142"},
+  {"log10p1", "-3e-142", NULL, NULL, "-1e-142"},
+  {"log10p1", "1e-142", NULL, NULL, "0"},
+  {"log10p1", "0.12589990684262399", NULL, NULL, "0.05149978319905976"},
+  {"log10p1", "0.125899906842624", NULL, NULL, "0.05149978319905976"},
+  {"log10p1", "-0.0992800745259008", NULL, NULL, "-0.04541022980899665"},
+  {"log10p1", "-0.0992800745259009", NULL, NULL, "-0.0454102298089967"},
+  {"log10p1", "1e128", NULL, NULL, "128"},
+  {"log10p1", "40031996687737742e112", NULL, NULL, "128.60240725207964"},
+  {"log10p1", "0", NULL, NULL, "0"}, {"log10p1", "-0", NULL, NULL, "-0"},
+  {"log10p1", "-1", NULL, NULL, "-inf"},
+  {"log10p1", "-1.5", NULL, NULL, "nan"},
+  {"log10p1", "-inf", NULL, NULL, "nan"},
+  {"log10p1", "inf", NULL, NULL, "inf"},
+  {"log10p1", "nan", NULL, NULL, "nan"},
+  {"log10p1", "-nan", NULL, NULL, "-nan"},
+  /* (1 + x)^n, n as the second operand: exact results, of positive
+     and negative n, overflow, underflow, the largest n, x next to 0
+     and to -1, and the special values, n = 0 and x = 0 first */
+  {"compound", "0.05", "3", NULL, "1.157625"},
+  {"compound", "0.05", "8", NULL, "1.4774554437890625"},
+  {"compound", "0.00005", "2", NULL, "1.0001000025"},
+  {"compound", "9", "3", NULL, "1000"},
+  {"compound", "1", "-10", NULL, "0.0009765625"},
+  {"compound", "1", "-23", NULL, "1.1920928955078125e-7"},
+  {"compound", "-0.5", "-3", NULL, "8"},
+  {"compound", "0.25", "-1", NULL, "0.8"},
+  {"compound", "0.024", "-1", NULL, "0.9765625"},
+  {"compound", "-0.9", "142", NULL, "1e-142"},
+  {"compound", "-0.9", "143", NULL, "0"},
+  {"compound", "-0.9999999999999999", "8", NULL, "1e-128"},
+  {"compound", "0.05", "9", NULL, "1.5513282159785156"},
+  {"compound", "0.05", "360", NULL, "42476396.40868002"},
+  {"compound", "0.004166666666666667", "360", NULL, "4.467744314006133"},
+  {"compound", "1e-20", "1000000000", NULL, "1.00000000001"},
+  {"compound", "1e-27", "2147483647", NULL, "1"},
+  {"compound", "0.01", "-2147483648", NULL, "0"},
+  {"compound", "1e128", "1", NULL, "1e128"},
+  {"compound", "1e128", "2", NULL, "inf"},
+  {"compound", "1e-16", "-1", NULL, "0.9999999999999999"},
+  {"compound", "nan", "0", NULL, "1"},
+  {"compound", "nan", "1", NULL, "nan"},
+  {"compound", "-nan", "-1", NULL, "-nan"},
+  {"compound", "0", "5", NULL, "1"}, {"compound", "-0", "-5", NULL, "1"},
+  {"compound", "-2", "0", NULL, "1"},
+  {"compound", "-1", "3", NULL, "0"},
+  {"compound", "-1", "-3", NULL, "inf"},
+  {"compound", "inf", "2", NULL, "inf"},
+  {"compound", "inf", "-2", NULL, "0"},
+  {"compound", "-2", "2", NULL, "nan"},
+  {"compound", "-inf", "1", NULL, "nan"},
+  /* remainder: ties to even, signs, money, the four ways of an
+     exponent gap (two decades lower, one lower, equal, higher), gaps
+     over the whole range with subnormal divisors, special values */
+  {"rem", "5", "2", NULL, "1"}, {"rem", "7", "2", NULL, "-1"},
+  {"rem", "-7", "2", NULL, "1"}, {"rem", "7", "-2", NULL, "-1"},
+  {"rem", "6", "2", NULL, "0"}, {"rem", "-6", "2", NULL, "-0"},
+  {"rem", "2.5", "1", NULL, "0.5"}, {"rem", "3.5", "1", NULL, "-0.5"},
+  {"rem", "12.35", "0.05", NULL, "0"},
+  {"rem", "12.37", "0.05", NULL, "0.02"},
+  {"rem", "12.38", "0.05", NULL, "-0.02"},
+  {"rem", "0.1", "0.03", NULL, "0.01"},
+  {"rem", "1", "300", NULL, "1"}, {"rem", "3.9", "4.1", NULL, "-0.2"},
+  {"rem", "1", "3", NULL, "1"}, {"rem", "2", "3", NULL, "-1"},
+  {"rem", "180", "360", NULL, "180"},
+  {"rem", "540", "360", NULL, "-180"},
+  {"rem", "-540", "360", NULL, "180"},
+  {"rem", "1e128", "360", NULL, "-80"},
+  {"rem", "1e128", "7e-142", NULL, "1e-142"},
+  {"rem", "40031996687737742e112", "3e-142", NULL, "-1e-142"},
+  {"rem", "1", "3e-142", NULL, "1e-142"},
+  {"rem", "1e-142", "2e-142", NULL, "1e-142"},
+  {"rem", "3e-142", "2e-142", NULL, "-1e-142"},
+  {"rem", "-0", "3", NULL, "-0"}, {"rem", "0", "0", NULL, "nan"},
+  {"rem", "1", "0", NULL, "nan"}, {"rem", "inf", "1", NULL, "nan"},
+  {"rem", "-1", "inf", NULL, "-1"}, {"rem", "inf", "inf", NULL, "nan"},
   /* results next to a midpoint: the exact value of each is within
      0.033 unit in the last place of the middle of two values. A
      directed search found them as the results the furthest from
@@ -346,20 +465,32 @@ static const struct { const char *op, *x, *y, *z, *want; } cases[] = {
   {"tan", "88.56894477291725", NULL, NULL, "40.029108327406578"},
   {"exp10", "1.5987025164455447", NULL, NULL, "39.69195738858039"},
   {"log10", "1.0000092103453737", NULL, NULL, "3.9999837516334096e-6"},
+  /* the furthest found of log10(1 + x) and of (1 + x)^n, 0.500007 and
+     0.533 unit in the last place off: the exact values are 0.0000068
+     and 0.033 above the midpoint */
+  {"log10p1", "-0.0766207474649391", NULL, NULL, "-0.034619887864544777"},
+  {"compound", "0.14137206964754852", "-2114", NULL,
+   "3.9702054456360775e-122"},
 };
 
 static da apply(const char *op, da x, da y, da z) {
   switch (op[0]) {
   case '+': return da_add(x, y);
-  case '*': return da_mult(x, y);
+  case '-': return da_sub(x, y);
+  case '*': return da_mul(x, y);
   case '/': return da_div(x, y);
   case 'f': return da_fma(x, y, z);
-  case 'c': return da_cos(x);
+  case 'a': return da_abs(x);
+  case 'c': return op[2] == 'p' ? da_copysign(x, y)
+                 : op[2] == 'm' ? da_compound(x, (int32_t)int64_of_da(
+                                    y, 0, DA_TIES_TO_EVEN))
+                 : da_cos(x);
   case 'd': return da_degrees_of_radians(x);
   case 'e': return da_exp10(x);
-  case 'l': return da_log10(x);
+  case 'l': return op[5] == 'p' ? da_log10p1(x) : da_log10(x);
   case 'n': return da_neg(x);
   case 'p': return da_pred(x);
+  case 'r': return da_remainder(x, y);
   case 't': return da_tan(x);
   default: return op[1] == 'q' ? da_sqrt(x) : op[1] == 'i' ? da_sin(x)
                                                            : da_succ(x);
@@ -513,7 +644,7 @@ static const struct {
   {"1e20", 0, EVEN, INT64_MAX, 1},
   /* zeros and special values */
   {"0", 0, EVEN, 0, 0}, {"-0", -5, AWAY, 0, 0}, {"0", -30000, AWAY, 0, 0},
-  {"nan", 0, EVEN, 0, 1}, {"-nan", 3, AWAY, 0, 1},
+  {"nan", 0, EVEN, -INT64_MAX, 1}, {"-nan", 3, AWAY, -INT64_MAX, 1},
   {"inf", 0, EVEN, INT64_MAX, 1}, {"-inf", 0, EVEN, INT64_MIN, 1},
 };
 
@@ -533,16 +664,25 @@ static void test_int64_of_da(int arith) {
            ", inexact flag %d, want %d\n", what, got, converted[i].want,
            da_inexact, flag);
   }
+  /* the three exceptional results, then their neighbors and 0 */
+  static const int64_t ns[] = {INT64_MAX, INT64_MIN, -INT64_MAX,
+                               INT64_MAX - 1, INT64_MIN + 2, 0};
+  for (unsigned i = 0; i < sizeof ns / sizeof *ns; i++) {
+    checks++;
+    if (DA_INT64_EXCEPTIONAL(ns[i]) == (i < 3)) continue;
+    failures++;
+    printf("FAIL DA_INT64_EXCEPTIONAL(%" PRId64 ")\n", ns[i]);
+  }
 }
 
-/* ---- mult_integer: x * y * 10^z, with the inexact flag of each case: the
+/* ---- mul_int64: x * y * 10^e, with the inexact flag of each case: the
    product by an integer, the signs of zero, y being a positive zero when
    0, the special values, ties inside a decade and at its top, the
    conversions between radians and degrees, the ends of y, overflow,
    subnormal results and underflow ---- */
 
 static const struct {
-  const char *x; int64_t y; int z; const char *want; int inexact;
+  const char *x; int64_t y; int e; const char *want; int inexact;
 } multiplied[] = {
   {"1", 3, 0, "3", 0}, {"0.1", 3, 0, "0.3", 0},
   {"-1.5", 7, 2, "-1050", 0}, {"1.5", -7, -2, "-0.105", 0},
@@ -577,13 +717,13 @@ static const struct {
   {"1e128", -1, -30000, "-0", 1},
 };
 
-static void test_mult_integer(void) {
+static void test_mul_int64(void) {
   char what[100];
   for (unsigned i = 0; i < sizeof multiplied / sizeof *multiplied; i++) {
-    snprintf(what, sizeof what, "mult_integer %s %" PRId64 " %d",
-             multiplied[i].x, multiplied[i].y, multiplied[i].z);
-    expect(what, da_mult_integer(val(multiplied[i].x), multiplied[i].y,
-                                 multiplied[i].z),
+    snprintf(what, sizeof what, "mul_int64 %s %" PRId64 " %d",
+             multiplied[i].x, multiplied[i].y, multiplied[i].e);
+    expect(what, da_mul_int64(val(multiplied[i].x), multiplied[i].y,
+                              multiplied[i].e),
            val(multiplied[i].want));
   }
 }
@@ -634,8 +774,12 @@ static void test_nan(void) {
   expect("add nan first", da_add(a, b), a);
   expect("add nan second", da_add(b, a), b);
   expect("add nan with number", da_add(one, b), b);
-  expect("mult nan first", da_mult(a, b), a);
-  expect("mult nan second", da_mult(b, a), b);
+  expect("sub nan first", da_sub(a, b), a);
+  expect("sub nan second", da_sub(b, a), b);
+  expect("sub nan with number", da_sub(one, b), b);
+  expect("sub number with nan", da_sub(b, one), b);
+  expect("mul nan first", da_mul(a, b), a);
+  expect("mul nan second", da_mul(b, a), b);
   expect("div nan first", da_div(a, b), a);
   expect("div nan second", da_div(one, b), b);
   expect("sqrt nan", da_sqrt(b), b);
@@ -644,11 +788,18 @@ static void test_nan(void) {
   expect("fma nan z", da_fma(one, one, b), b);
   expect("fma inf*0 before nan z", da_fma(DA_INFINITY, DA_ZERO, b),
          DA_NAN);
+  expect("remainder nan first", da_remainder(a, b), a);
+  expect("remainder nan second", da_remainder(one, b), b);
+  expect("remainder nan by 0", da_remainder(b, DA_ZERO), b);
+  expect("remainder inf by nan", da_remainder(DA_INFINITY, b), b);
   expect("quantize nan", da_quantize(b, 3, AWAY), b);
-  expect("mult_integer nan", da_mult_integer(b, -3, 2), b);
-  expect("mult_integer nan by 0", da_mult_integer(a, 0, 0), a);
+  expect("mul_int64 nan", da_mul_int64(b, -3, 2), b);
+  expect("mul_int64 nan by 0", da_mul_int64(a, 0, 0), a);
   expect("succ nan", da_succ(b), b);
   expect("neg nan", da_neg(b), (da){b.r ^ SIGN});
+  expect("abs nan", da_abs(b), (da){b.r ^ SIGN});
+  expect("copysign nan", da_copysign(a, b), (da){a.r | SIGN});
+  expect("copysign to nan", da_copysign(b, a), (da){b.r ^ SIGN});
 }
 
 /* ---- da_snprintf and da_asprintf: the conversions of printf on exact
@@ -893,11 +1044,33 @@ static const struct {
   {"log10", "1000", NULL, NULL, 0}, {"log10", "2", NULL, NULL, 1},
   {"log10", "0", NULL, NULL, 0}, {"log10", "-1", NULL, NULL, 0},
   {"log10", "inf", NULL, NULL, 0},
+  {"log10p1", "9", NULL, NULL, 0}, {"log10p1", "-0.9", NULL, NULL, 0},
+  {"log10p1", "9999999999999999", NULL, NULL, 0},
+  {"log10p1", "1", NULL, NULL, 1}, {"log10p1", "0.05", NULL, NULL, 1},
+  {"log10p1", "1e-142", NULL, NULL, 1}, {"log10p1", "1e34", NULL, NULL, 1},
+  {"log10p1", "0", NULL, NULL, 0}, {"log10p1", "-1", NULL, NULL, 0},
+  {"log10p1", "inf", NULL, NULL, 0}, {"log10p1", "nan", NULL, NULL, 0},
+  {"compound", "0.05", "3", NULL, 0}, {"compound", "0.05", "9", NULL, 1},
+  {"compound", "0.00005", "2", NULL, 0},
+  {"compound", "9", "3", NULL, 0}, {"compound", "4", "-1", NULL, 0},
+  {"compound", "1", "-10", NULL, 0}, {"compound", "1", "-23", NULL, 0},
+  {"compound", "1", "-24", NULL, 1}, {"compound", "-0.5", "-3", NULL, 0},
+  {"compound", "0.25", "-1", NULL, 0}, {"compound", "0.25", "-2", NULL, 0},
+  {"compound", "-0.9", "142", NULL, 0},
+  {"compound", "-0.9", "143", NULL, 1},
+  {"compound", "1e128", "1", NULL, 1}, {"compound", "1e128", "2", NULL, 1},
+  {"compound", "1e-27", "2147483647", NULL, 1},
+  {"compound", "0.5", "-1", NULL, 1}, {"compound", "1", "56", NULL, 1},
+  {"compound", "1", "55", NULL, 0},
+  {"compound", "nan", "0", NULL, 0}, {"compound", "0", "7", NULL, 0},
+  {"compound", "-1", "-3", NULL, 0}, {"compound", "inf", "-2", NULL, 0},
   {"degrees", "0", NULL, NULL, 0}, {"degrees", "-inf", NULL, NULL, 0},
   {"degrees", "nan", NULL, NULL, 0}, {"degrees", "1", NULL, NULL, 1},
   {"degrees", "3.1415926535897932", NULL, NULL, 1},
   {"degrees", "1e-142", NULL, NULL, 1},
   {"degrees", "1e128", NULL, NULL, 1},
+  {"rem", "1e128", "7e-142", NULL, 0}, {"rem", "1", "3", NULL, 0},
+  {"rem", "1", "0", NULL, 0},
 };
 
 static const struct {
@@ -964,10 +1137,10 @@ static void test_inexact(void) {
   test_int64_of_da(arith);
   for (size_t i = 0; i < sizeof multiplied / sizeof *multiplied; i++) {
     da x = val(multiplied[i].x);
-    snprintf(what, sizeof what, "mult_integer %s %" PRId64 " %d",
-             multiplied[i].x, multiplied[i].y, multiplied[i].z);
+    snprintf(what, sizeof what, "mul_int64 %s %" PRId64 " %d",
+             multiplied[i].x, multiplied[i].y, multiplied[i].e);
     da_inexact = 0;
-    da_mult_integer(x, multiplied[i].y, multiplied[i].z);
+    da_mul_int64(x, multiplied[i].y, multiplied[i].e);
     expect_flag(what, arith && multiplied[i].inexact);
   }
   for (size_t i = 0; i < sizeof flagged_n / sizeof *flagged_n; i++) {
@@ -1007,10 +1180,11 @@ int main(int argc, char **argv) {
     puts("constants out of sync with dec-alpha.h");
     return 1;
   }
+  test_constants();
   test_numerals();
   test_cases();
   test_quantize();
-  test_mult_integer();
+  test_mul_int64();
   test_ordering();
   test_nan();
   test_printing();

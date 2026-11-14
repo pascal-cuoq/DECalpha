@@ -2,48 +2,14 @@
 #include <string.h>
 #include "da_internal.h"
 
-/* X86_64_DIVQ(q, r, hi, lo, d) sets q and r to the quotient and the
-   remainder of hi * 2^64 + lo by d, all of 64 bits, with x86-64's divq,
-   which requires hi to be below d for the quotient to fit in 64 bits. C
-   cannot express that condition: dividing a ulll compiles to a call to
-   __udivti3, which tests the operands before reaching the same
-   instruction. X86_64_DIVQ exists only where GCC's extended asm, which
-   Clang accepts too, targets x86-64, and the divisions are in C
-   elsewhere. The divisor is in a register: given "rm", Clang stores it
-   to the stack and divides by memory, adding a store and a load to the
-   latency, where GCC always picks the register anyway. */
-#if defined(__GNUC__) && defined(__x86_64__)
-#define X86_64_DIVQ(q, r, hi, lo, d) \
-  __asm__("divq %4" : "=a"(q), "=d"(r) \
-          : "0"((uint64_t)(lo)), "1"((uint64_t)(hi)), \
-            "r"((uint64_t)(d)))
-#endif
-
 /* The inexact flag, which the INEXACT of da_internal.h raises: */
 _Thread_local int da_inexact;
 
 /* 10^n for n up to 19, the largest that fits in 64 bits: */
 const uint64_t da_powers[20]= {
-  1,
-  10,
-  1e2,
-  1e3,
-  1e4,
-  1e5,
-  1e6,
-  1e7,
-  1e8,
-  1e9,
-  1e10,
-  1e11,
-  1e12,
-  1e13,
-  1e14,
-  1e15,
-  1e16,
-  1e17,
-  1e18,
-  1e19,
+  1,    10,   1e2,  1e3,  1e4,  1e5,  1e6,
+  1e7,  1e8,  1e9,  1e10, 1e11, 1e12, 1e13,
+  1e14, 1e15, 1e16, 1e17, 1e18, 1e19,
 };
 
 /* The decade of m: the j such that m * 10^-j is in a decade. Each bit
@@ -260,9 +226,11 @@ static da da_round_any_exp(ulll m, uint64_t p, int exp) {
    result being infinite or zero when out of range. fma passes exp down
    to -34, and strtoda, clamping its decimal exponent, down to -159: m
    has at most 20 digits, so any exp below -35 underflows to zero.
-   da_mult_integer passes the exponent it is given, from -30000 to
+   da_mul_int64 passes the exponent it is given, from -30000 to
    30254: the decade of its m is 19 at most and -16 at least, so any exp
-   below -35 underflows as well, and any above 270 overflows. */
+   below -35 underflows as well, and any above 270 overflows.
+   da_of_uint64_and_exp passes e + 142, within the same range, with m
+   below 2^64. */
 /*@ requires 0 < m < DECADE_LO * 10^20; */
 static da da_round_wide(ulll m, int exp) {
   // the power of ten that brings m into a decade, or exp up to 0 for a
@@ -315,7 +283,7 @@ static da da_round_narrow(ulll m, int j, int exp) {
 }
 
 /*@ requires 0 <= exp < EXP_INFNAN; */
-da da_from_integer_and_biased_exp(uint64_t i, int exp) {
+da da_of_uint64_and_biased_exp(uint64_t i, int exp) {
   if (i == 0) return DA_ZERO;
   if (i < DECADE_LO) {
     // The largest power of ten that keeps every integer of the bit
@@ -344,8 +312,20 @@ da da_from_integer_and_biased_exp(uint64_t i, int exp) {
   return da_round(i, da_powers[j], exp + j);
 }
 
-da da_from_integer(uint64_t i) {
-  return da_from_integer_and_biased_exp(i, 142);
+da da_of_uint64(uint64_t i) {
+  return da_of_uint64_and_biased_exp(i, 142);
+}
+
+da da_of_int64(int64_t i) {
+  uint64_t sign = i & SIGN_MASK;
+  da magnitude = da_of_uint64(i < 0 ? -(uint64_t)i : (uint64_t)i);
+  return (da){magnitude.r | sign};
+}
+
+/*@ requires -30000 <= e <= 30000; */
+da da_of_uint64_and_exp(uint64_t m, int e) {
+  if (m == 0) return DA_ZERO;
+  return da_round_wide(m, e + 142);
 }
 
 /* Does s start with word, ignoring case? word is lowercase. */
@@ -478,8 +458,8 @@ static da da_sub_pos_pos(da dx, da dy) {
   // the exact difference fits in 64 bits, and may need normalizing after
   // cancellation
   if (d <= 1)
-    return da_from_integer_and_biased_exp(xp.sd * da_powers[d] - yp.sd,
-                                          yp.exp);
+    return da_of_uint64_and_biased_exp(xp.sd * da_powers[d] - yp.sd,
+                                       yp.exp);
   // no cancellation: the exact difference, in units of 10^(yp.exp-142),
   // is in x's decade or the one below
   ulll m = (ulll)xp.sd * da_powers[d] - yp.sd;
@@ -488,6 +468,14 @@ static da da_sub_pos_pos(da dx, da dy) {
 
 da da_neg(da x) {
   return (da){x.r ^ UINT64_C(0x8000000000000000)};
+}
+
+da da_abs(da x) {
+  return (da){x.r & ~SIGN_MASK};
+}
+
+da da_copysign(da x, da y) {
+  return (da){x.r & ~SIGN_MASK | y.r & SIGN_MASK};
 }
 
 da da_add(da dx, da dy) {
@@ -515,12 +503,20 @@ da da_add(da dx, da dy) {
   if (x != y) return DA_NAN;
   return dy;
 }
+
+/* x + -y, except that a NaN y is returned unchanged, as by the other
+   operations */
+da da_sub(da x, da y) {
+  if ((y.r & ~SIGN_MASK) <= DA_INFINITY.r) y = da_neg(y);
+  return da_add(x, y);
+}
+
 /* multiply two positive normal, subnormal or zero das */
 /*@
   requires 0 <= dx.r < DA_INFINITY.r;
   requires 0 <= dy.r < DA_INFINITY.r;
 */
-static da da_mult_pos_pos(da dx, da dy) {
+static da da_mul_pos_pos(da dx, da dy) {
   da_parts xp = da_split(dx.r), yp = da_split(dy.r);
   int exp = xp.exp + yp.exp - 125;
   ulll m = (ulll)xp.sd * yp.sd;
@@ -531,14 +527,14 @@ static da da_mult_pos_pos(da dx, da dy) {
 }
 
 /* multiply two das */
-da da_mult(da dx, da dy) {
+da da_mul(da dx, da dy) {
   uint64_t x = dx.r, y = dy.r;
   uint64_t sx = x & SIGN_MASK, sy = y & SIGN_MASK;
   uint64_t posx = x & ~SIGN_MASK, posy = y & ~SIGN_MASK;
   uint64_t s = sx ^ sy;
   uint64_t pos;
   if (posx < DA_INFINITY.r && posy < DA_INFINITY.r)
-    pos = da_mult_pos_pos((da){posx}, (da){posy}).r;
+    pos = da_mul_pos_pos((da){posx}, (da){posy}).r;
   else {
     if (posx > DA_INFINITY.r) return dx;
     if (posy > DA_INFINITY.r) return dy;
@@ -552,13 +548,13 @@ da da_mult(da dx, da dy) {
   return (da){pos | s};
 }
 
-/* x * y * 10^z with a single rounding. The product of the significand
+/* x * y * 10^e with a single rounding. The product of the significand
    by the magnitude of y is exact in 128 bits and may be in any decade
    from 1 to DECADE_HI * 2^63, which is below DECADE_LO * 10^20: one
    lookup of its decade, then at most one multiplication or one division
    by a power of ten, as in fma. y is a positive zero when it is 0. */
-/*@ requires -30000 <= z <= 30000; */
-da da_mult_integer(da dx, int64_t y, int z) {
+/*@ requires -30000 <= e <= 30000; */
+da da_mul_int64(da dx, int64_t y, int e) {
   uint64_t x = dx.r, posx = x & ~SIGN_MASK;
   uint64_t s = (x ^ (uint64_t)y) & SIGN_MASK;
   if (posx >= DA_INFINITY.r) {
@@ -570,7 +566,7 @@ da da_mult_integer(da dx, int64_t y, int z) {
   da_parts xp = da_split(posx);
   ulll m = (ulll)xp.sd * (y < 0 ? -(uint64_t)y : (uint64_t)y);
   if (m == 0) return (da){s};
-  return (da){s | da_round_wide(m, xp.exp + z).r};
+  return (da){s | da_round_wide(m, xp.exp + e).r};
 }
 
 /* divide two positive normal or subnormal das, neither of which is zero */
@@ -614,6 +610,60 @@ da da_div(da dx, da dy) {
     pos = posx > posy ? DA_INFINITY.r : 0;
   }
   return (da){pos | s};
+}
+
+/* x - n y for the integer n nearest x / y, ties to even. The result is
+   at most |y| / 2 and a multiple of the unit of the finer of x and y,
+   which makes it exact: in that unit, p being y and r the remainder of
+   x by it, the result is r, or p - r when 2 r exceeds p, at most r
+   either way, and r is at most DECADE_HI.
+
+   x is below y when its exponent is the lower one, and below y / 2
+   when two decades lower. One decade lower, p is ten times the
+   significand of y, and n is 0 or 1. Otherwise r is the significand of
+   x times 10^k modulo p, k being the difference of the exponents,
+   reduced j decades at a time, each step a division by p whose
+   quotient q fits in 64 bits: with r below p, j is up to 19, 10^19
+   being below 2^64; at the first step, the significand of x is below
+   10 p when y is normal, and j up to 18, and otherwise j is 0. The
+   parity of n is that of the last q, the earlier ones having been
+   multiplied by a positive power of ten. */
+da da_remainder(da dx, da dy) {
+  uint64_t x = dx.r, y = dy.r, sx = x & SIGN_MASK;
+  uint64_t posx = x & ~SIGN_MASK, posy = y & ~SIGN_MASK;
+  if (posx - 1 >= DA_INFINITY.r - 1 || posy - 1 >= DA_INFINITY.r - 1) {
+    // a zero, infinite or NaN operand
+    if (posx > DA_INFINITY.r) return dx;
+    if (posy > DA_INFINITY.r) return dy;
+    if (posx == DA_INFINITY.r || posy == 0) return DA_NAN;
+    return dx; // x zero, or y infinite
+  }
+  da_parts xp = da_split(posx), yp = da_split(posy);
+  int k = xp.exp - yp.exp, e = yp.exp;
+  uint64_t r = xp.sd, p = yp.sd, q = 0;
+  if (k < 0) {
+    if (k < -1) return dx;
+    p *= 10;
+    e = xp.exp;
+  }
+  else {
+    int most = p < DECADE_LO ? 0 : 18;
+    do {
+      int j = k < most ? k : most;
+      ulll m = (ulll)r * da_powers[j];
+#ifdef X86_64_DIVQ
+      X86_64_DIVQ(q, r, m >> 64, m, p);
+#else
+      q = m / p;
+      r = m - (ulll)q * p;
+#endif
+      k -= j;
+      most = 19;
+    } while (k > 0);
+  }
+  int up = 2 * r + (q & 1) > p; // ties to even, without a branch
+  uint64_t s = sx ^ (uint64_t)up << 63;
+  return (da){s | da_of_uint64_and_biased_exp(up ? p - r : r, e).r};
 }
 
 /* square root of a positive normal or subnormal da, not zero */
@@ -762,7 +812,7 @@ int64_t int64_of_da(da dx, int e, int mode) {
   }
   else if (pos != DA_INFINITY.r) { // zero or NaN
     INEXACT(pos != 0);
-    return 0;
+    return pos ? -INT64_MAX : 0;
   }
   INEXACT(1);
   return s ? INT64_MIN : INT64_MAX;
@@ -775,7 +825,7 @@ da da_fma(da dx, da dy, da dz) {
   // with an infinite or NaN x or y, neither operation rounds, and with
   // an infinite or NaN z alone, the result is z whatever the product
   if (posx >= DA_INFINITY.r || posy >= DA_INFINITY.r)
-    return da_add(da_mult(dx, dy), dz);
+    return da_add(da_mul(dx, dy), dz);
   if (posz >= DA_INFINITY.r) return dz;
   da_parts xp = da_split(posx), yp = da_split(posy), zp = da_split(posz);
   /* The product a * 10^ea, exact in 128 bits, and the addend b * 10^eb.

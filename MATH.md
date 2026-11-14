@@ -40,6 +40,16 @@ fit:
     its relative error. The bound on z is not a constant: the program
     computes it from the ends of the zones.
 
+  - The same function to degree 6, for `da_log10p1` and
+    `da_compound`, which need the logarithm to 2^-70 of its value:
+    the fit is within 5.4e-23, and its constant term is kept in Q128.
+
+For these two functions, `gen_log.c` also gives the table of 10^-k
+for k from 17 to 42 in Q184, a second word to the logarithms of `T`
+that takes them to Q119, and the least values of n log10(1 + x) in
+Q64 whose powers of ten round to infinity and to zero, rounded up as
+the thresholds of `da_exp10` are.
+
 The kernels truncate their products, so the error of a result before
 its rounding is not centred on zero, and a constant moved by a
 fraction of its unit centres it where it counts most, in the lowest
@@ -75,6 +85,12 @@ The tangent has no constant of its own. Its largest error found,
 0.5181, is that of the inverse of a small tangent, where the
 truncations of the divisor all go the same way.
 
+Nor are the constants of `da_log10p1` and `da_compound` moved: the
+first is within 0.00001 unit of the correct rounding. In the second,
+the truncations of the logarithm and of its product by n make
+|n log10(1 + x)| smaller, by 2.2 units of Q64 at most, and the code
+adds a unit to the product instead, which takes 0.004 off the bound.
+
 The arguments of the largest errors found are in the next section.
 
 ## Worst cases
@@ -84,10 +100,13 @@ rounded: each documents a bound on its error, in units in the last
 place of the exact result, as `test-math-random.c` defines and
 measures it. This section records the largest errors known, as of
 2026-11-13, with the constants that the generators print on that
-date. They are the largest found, not proven maxima, but each is
-close to what the error can be at all, computed below: within
-0.00002 for the sine, 0.00004 for the cosine, 0.0004 for the
-tangent, 0.0002 for ten to the x and 0.0001 for the logarithm.
+date, and as of 2026-11-14 for `da_log10p1` and `da_compound`. They
+are the largest found, not proven maxima, but each is close to what
+the error can be at all, computed below: within 0.00002 for the
+sine, 0.00004 for the cosine, 0.0004 for the tangent, 0.0002 for ten
+to the x and 0.0001 for the logarithm. The bounds of `da_log10p1` and
+`da_compound` are not computed that way, as the end of the next
+section tells.
 
 ### The largest error known of each function
 
@@ -99,16 +118,26 @@ tangent, 0.0002 for ten to the x and 0.0001 for the logarithm.
 | `da_exp10` | 0.531 | 0.53015 | -0.4010004169845996 | 0xbf0e3f13da176cec |
 | `da_log10` | 0.511 | 0.50997 |  1.7950001983232174 | 0x3f3fc56e83ed98ae |
 
+| function      | bound | error   | x                    | n     |
+|---------------|-------|---------|----------------------|-------|
+| `da_log10p1`  | 0.501 | 0.50001 | -0.0766207474649391  |       |
+| `da_compound` | 0.535 | 0.53261 |  0.14137206964754852 | -2114 |
+
+The representations of these x are 0xbe9b389dcb81dbd6 and
+0x3eb239b6ff4019a4.
+
 `da_sincos` returns what `da_sin` and `da_cos` do. The results
 returned, each the neighbor of the nearest value:
 
-| call                            | result               |
-|---------------------------------|----------------------|
-| `da_sin(8.506801566365325)`     |  0.14792681589137195 |
-| `da_cos(81.49319846235657)`     |  0.14792681539559537 |
-| `da_tan(88.56894477291725)`     | 40.029108327406578   |
-| `da_exp10(-0.4010004169845996)` |  0.39719116810912696 |
-| `da_log10(1.7950001983232174)`  |  0.25406450089800045 |
+| call                                      | result                   |
+|-------------------------------------------|--------------------------|
+| `da_sin(8.506801566365325)`               |  0.14792681589137195     |
+| `da_cos(81.49319846235657)`               |  0.14792681539559537     |
+| `da_tan(88.56894477291725)`               | 40.029108327406578       |
+| `da_exp10(-0.4010004169845996)`           |  0.39719116810912696     |
+| `da_log10(1.7950001983232174)`            |  0.25406450089800045     |
+| `da_log10p1(-0.0766207474649391)`         | -0.034619887864544777    |
+| `da_compound(0.14137206964754852, -2114)` |  3.9702054456360775E-122 |
 
 ### The bounds
 
@@ -134,6 +163,19 @@ function, the sine and the cosine sharing theirs: in exact
 arithmetic, it gives the value that the library hands to its
 rounding, and the error of that value is between the two ends
 computed for its argument, within 0.0001 of one of them for some.
+
+The bounds of `da_log10p1` and `da_compound` follow instead from the
+analysis at the top of `da_log.c`, which bounds the error of the
+logarithm by 2^-70.9 of its value. For `da_log10p1`, that is 0.00002
+unit in the last place before the rounding, at most, next to 1, and
+less elsewhere. For `da_compound`, n log10(1 + x) in Q64 is at most
+1.2 units below its value and 1.4 above, and each unit moves the
+result by 0.005 unit in the last place at most; the kernel of ten to
+the x adds its own error for an exact argument, which was not
+computed but measured: 0.0277 at most below the value, over 20
+million fractions around 0.599, where it peaks, and 0.0252 above.
+The sum, 0.035, gives the bound. The largest errors before the
+rounding found are 0.000008 and 0.0326.
 
 ### Where they are
 
@@ -161,6 +203,14 @@ relative.
     in magnitude, in a zone whose entry of the table `T`, a Q63
     rounded to nearest, is among the furthest from its value.
 
+  - log10(1 + x): x next to 0, where the result has the relative
+    error of the polynomial, all that remains.
+
+  - (1 + x)^n: n log10(1 + x) about -121.4, its fraction next to the
+    0.599 of ten to the x, an n of a few thousands times a logarithm
+    near 0.06: |n log10(1 + x)| rounded up is then too large, which
+    makes the result smaller, as the truncations of the kernel do.
+
 ### Other peaks
 
 The largest errors found at the other places where the error before
@@ -182,11 +232,14 @@ rounding has a local maximum:
 The 64-bit haystack is too large for random testing to get close: one
 million random inputs for each function reach only the following bounds:
 ```
-sin     1000000 checks, bound 0.504, worst 0.50225 at 0x40457c5c701780fa
-cos     1000000 checks, bound 0.504, worst 0.50251 at 0x401a2bd81010df35
-tan     1000000 checks, bound 0.519, worst 0.50777 at 0xc03e3f3dbf4b107e
-exp10   1000000 checks, bound 0.531, worst 0.52382 at 0xbfc1ac17cb8a82ec
-log10   1000000 checks, bound 0.511, worst 0.50685 at 0x3f1fb6b33e9bb2a5
+sin      1000000 checks, bound 0.504, worst 0.50225 at 0x40457c5c701780fa
+cos      1000000 checks, bound 0.504, worst 0.50251 at 0x401a2bd81010df35
+tan      1000000 checks, bound 0.519, worst 0.50777 at 0xc03e3f3dbf4b107e
+exp10    1000000 checks, bound 0.531, worst 0.52382 at 0xbfc1ac17cb8a82ec
+log10    1000000 checks, bound 0.511, worst 0.50685 at 0x3f1fb6b33e9bb2a5
+log10p1  1000000 checks, bound 0.501, worst 0.50000 at 0x8a62b19a340ddc6a
+compound 1000000 checks, bound 0.535, worst 0.52588 at 0x3ea2f10ff24b8000
+         with n = -870
 ```
 
 Instead, an instrumented version of the library records the 128-bit
@@ -198,8 +251,18 @@ midpoint are checked against MPFR. The result is wrong by half a unit
 plus the distance of the exact value to the midpoint when the two are
 on different sides of it.
 
+`da_compound` has two arguments, and its error before rounding was
+mapped on random x drawn from each path of the logarithm, each with
+the n that brings n log10(1 + x) closest to a value drawn around the
+largest and the smallest of the finite results, or anywhere between:
+six million pairs. Two million consecutive representations around
+each of the six x of the largest errors so found were then tried
+with their n, against MPFR. `da_log10p1` was searched the same way,
+on x alone, with four million representations around the largest.
+
 The constants of `da_sin`, `da_exp10` and `da_log10` were then centred
 on their truncations, as the end of the previous section tells.
 Before that, the largest errors found were 0.50844, 0.50842, 0.51807,
 0.53262 and 0.51374, at the five arguments that end the table of
-`test-fixed.c`.
+`test-fixed.c` but for the last two, those of `da_log10p1` and
+`da_compound`.
