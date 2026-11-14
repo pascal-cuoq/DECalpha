@@ -1,5 +1,5 @@
 /* Ten to the x and the logarithm in base ten, in fixed point, and
-   from them log10(1 + x) and (1 + x)^n.
+   from them 10^x - 1, log10(1 + x) and (1 + x)^n.
 
    Base ten makes the reduction of the argument exact, in both
    directions. For 10^x, the integer part n of x is a shift of the
@@ -12,44 +12,61 @@
 
    The kernels work in fixed point. A Qn integer stands for its
    quotient by 2^n: sums are exact, and each product is one
-   64x64->128 multiplication, shifted down to the Q of its
-   destination. The constants are rounded to their Q and the shifts
-   truncate. The polynomials have positive coefficients and an
-   argument below one in Q64, so that a Horner step is an addition
-   and the high word of a product.
+   64x64->128 multiplication, or two for a 128-bit factor, shifted
+   down to the Q of its destination. The constants are rounded to
+   their Q and the shifts truncate. The polynomials have positive
+   coefficients and an argument below one in Q64, so that a Horner
+   step is an addition and the high word of a product.
 
-   10^x. x is m 10^e. When it is 0.04 or more, x 10^17 is the integer
-   m 10^(17+e), below 2^64 since 10^x is 0 or infinite from 143 on,
-   and a division by the constant 10^17 gives the integer part and a
-   remainder, of which F17 makes the fraction f in Q64. F17 is above
-   10^-17, by 0.96 unit of its Q120: this excess makes up for the
-   truncation of the product, half a unit of Q64 on average, when f
-   is around 0.6 and 10^f next to 4, where the errors count most,
-   and takes 0.0025 unit in the last place off the largest. Below
-   0.04, x is m 10^-17-t, and f the product of m by the high word of
-   10^-17-t in Q120, from the table of log10(1 + x) below: one
-   product, where a division by 10^t would take longer, and f below
-   2^-64, so 0, from t = 19 on, 10^x being then 1 within 1.3e-3 unit
-   in the last place. For x below 0, -x is negated as the 128-bit
-   integer n 2^64 + f: n is then the floor of x, and f is still
-   between 0 and 1.
-   With f = i/16 + d, the table has 10^(i/16 - 1), and (10^d - 1)/d
-   is a polynomial of degree 7 in d, below 1/16: 10^(f-1) is
-   V = P + P (10^d - 1), a fraction of the unit in Q64, of which
-   10^17 or 10^16 times is the result in a decade, as a product
-   whose high word is the significand and low word the fraction to
-   round on. When the result is subnormal, a lower power of ten puts
-   the same product in units of 10^-142. The errors on V are those
-   of f, below 1.4 units of Q64, or 1.6 below 0.04, where V is 0.11
-   at most, multiplied by V ln 10; of P, half a unit; of the
-   polynomial, fitted for the least error of 10^d relative to 10^d,
-   6e-19, which is that of V; of its evaluation in Q62, 1.1 units
-   before the product by d, and of the truncations of the two
-   products. When the significand is 10^17 V, V is below 0.4
-   and they are within 5.6 units of Q64 together, 0.0303 unit in the
-   last place; when it is 10^16 V, a unit of Q64 is a tenth of that. An
-   integer x has an f and a d of 0, and V is then P[0], 0.1 within
-   half a unit: the result is exact.
+   10^x. x is m 10^e, and |x| in Q119 is the high half of one
+   product: of m 10^(17+e), below 2^64 since 10^x is 0 or infinite
+   from 143 on, by 10^-17 in Q183 when x is 0.4 or more, and below,
+   of m by 10^e, from the same table of 10^-17-t, 0 from t = 26 on.
+   The product gives the integer part and the fraction at once,
+   within a unit of Q119, with no division, and the entries of the
+   table are rounded up, so that an integer x has no fraction. The
+   two's complement y of x is then n + i/16 + d, n + i/16 being y
+   rounded to a sixteenth, i from 0 to 15 and d from -1/32 to 1/32,
+   rounded to Q68. The table P has 10^(i/16 - 1) in Q127, and
+     V = 10^(i/16 - 1 + d) = P (1 + 10 d E(d))
+   where E(d) = (10^d - 1) / (10 d) is a polynomial of degree 8 in
+   u = d + 1/32, below 1/16, fitted for its relative error, 5.5e-20,
+   which 10^x - 1 needs below. Its constant term is in Q128 and the
+   others in Q65, and the product of |d| by the constant term is
+   computed while the rest is evaluated, |d| E then being in Q71.
+   V is from 0.093 to 0.94, and 10^17 or 10^16 times V is the result
+   in a decade, as a product whose high word is the significand and
+   low word the fraction to round on. When the result is subnormal, a
+   lower power of ten puts the same product in units of 10^-142. The
+   errors on V, relative, are those of d, 3.9e-21; of |d| E, whose
+   truncations make it smaller by 2.26 units of Q71 at most and which
+   is a unit above them, 5.7e-21 once multiplied by 10 P over V; and
+   of the polynomial, 4.1e-21: 1.38e-20 together, 0.00056 unit in
+   the last place of a significand at the top of a decade. Those of
+   y, of P and of the last products are below 2^-118. An integer x
+   has a d of 0, and V is P[i] within 2^-71: the result is exact.
+
+   10^x - 1. Below 1/32 in magnitude, x is sd 10^(exp-142), and
+   10^x - 1 is x 10 E(x): sd E(x) is the significand of the result,
+   with the exponent exp + 1, or 10 sd E(x), with exp, when it is
+   below the decade, a subnormal x included. u = x + 1/32 takes x in
+   binary from the table of 10^-17-t, rounded to Q68, and E is in
+   Q128, constant term included. The error relative to the result is
+   that of E: 5.5e-20 for the fit, 1.1e-20 for the truncations of its
+   evaluation, all below, and 2.1e-21 for u, 0.0028 unit in the last
+   place of a significand at the top of a decade.
+   From 1/32 on, x is n + i/16 + d as for 10^x, and the result
+   V 10^(n+1) - 1. For a positive x, 10^x is V 10^k 10^(exp-142) as
+   above, of which 1 is 10^j units, j = k - n - 1: the difference is
+   exact, and when x is 16 or more and j negative, 1 is a Q64
+   fraction, 10^j from the high word of 10^-17 and below a unit,
+   taken as one, from j = -18 on. For a negative x, from -17, where
+   the result rounds to -1, to -1/32, 1 - 10^x is 10^16 - V 10^(n+17)
+   units of 10^-16. The difference is multiplied by ten when it is
+   below the decade, as for x = 1/32, where 10^x - 1 is 0.0746. The
+   result has the absolute error of 10^x, the relative error of V
+   times 10^x, at most 0.0020 unit in the last place: next to the
+   top of a decade, the result just below 0.40032 when 10^x is 1.4.
 
    log10 x. x is sd 10^e, the sd of a subnormal x being first scaled
    to a decade, and the result is e + 16 + log10(sd / 10^16). The
@@ -94,8 +111,9 @@
    without rounding it, which log10(1 + x) needs as well next to 0.
    When 1 + x is in the zone of 10^16, x from -0.0993 to 0.1259,
    z is x / (2 + x) and the logarithm is z W alone. x is sd 10^e
-   with e at most -17, and the table of 10^e in Q184 gives x in
-   binary within 2^-122, the one conversion from decimal to binary;
+   with e at most -17, and the table of 10^e in Q183 gives x in
+   binary within 1.04 units of Q122, the one conversion from decimal
+   to binary;
    from e = -43 on, x is below 4e-27 and taken as 0. Elsewhere, 1 + x
    is (sd + phi) 10^e, sd in a decade and phi a Q64 fraction, and z
    is (sd + phi - c) / (sd + phi + c). From x = 4e16 on, sd is that
@@ -134,24 +152,22 @@
    0.4, and the unit centres it, at most 1.2 units below its value
    and 1.4 above. Past two thresholds on y, the result is the
    infinity of an overflow or the zero of an underflow; between them,
-   it is 10^y as for 10^x, from y. For an exact y, the significand is
-   within 5.1 units of Q64 on V below its value, 0.0277 unit in the
-   last place, at the f of 0.599 where 10^x has its largest error,
-   and within 0.0252 above it; an error of y adds at most 0.005 unit
-   in the last place per unit of Q64, 0.007 at most, toward a smaller
-   result when y is negative and |y| too large. Before its rounding,
-   the result is within 0.035 unit in the last place of the exact
-   value, and so exact when that is a DEC α value. The
+   it is 10^y as for 10^x, from y in Q119. For an exact y, the
+   result is within 0.00056 unit in the last place of its value
+   before its rounding; an error of y adds at most 0.005 unit in the
+   last place per unit of Q64, 0.007 at most, toward a smaller result
+   when y is negative and |y| too large. Before its rounding, the
+   result is within 0.0076 unit in the last place of the exact value,
+   and so exact when that is a DEC α value. The
    inexact flag, raised in the other cases, needs its own test, of
    1 + x as an integer times a power of ten: inexact_power.
 
-   10^x is so within 0.531 unit in the last place of the exact value,
-   log10 x within 0.511, log10(1 + x) within 0.501, and (1 + x)^n
-   within 0.535. */
+   10^x is so within 0.501 unit in the last place of the exact value,
+   10^x - 1 within 0.503, log10 x within 0.511, log10(1 + x) within
+   0.501, and (1 + x)^n within 0.508. */
 #include "da_internal.h"
 
 /* Generated by gen_log.c: do not edit. */
-#define F17 UINT64_C(13292279957849158730) // 10^-17 + 0.96 unit, Q120
 // the least x such that 10^x rounds to infinity, and the
 // least such that 10^-x rounds to zero
 #define OVER UINT64_C(4624546259152595869)
@@ -161,37 +177,43 @@
 #define Y_OVER ((ulll)128 << 64 | UINT64_C(11112452407259771794))
 #define Y_UNDER ((ulll)142 << 64 | UINT64_C(5553023288523357133))
 
-// 10^(i/16 - 1), Q64
-static const uint64_t P[16] = {
-  UINT64_C(1844674407370955162),
-  UINT64_C(2130196773249681684),
-  UINT64_C(2459912857592347133),
-  UINT64_C(2840663051853607126),
-  UINT64_C(3280346516853521691),
-  UINT64_C(3788085061201260954),
-  UINT64_C(4374412385146479779),
-  UINT64_C(5051492615969598450),
-  UINT64_C(5833372668713515885),
-  UINT64_C(6736273667810235103),
-  UINT64_C(7778927475525239208),
-  UINT64_C(8982965308942392352),
-  UINT64_C(10373366507857047692),
-  UINT64_C(11978976763854315511),
-  UINT64_C(13833106561912589467),
-  UINT64_C(15974222249986187368),
+// 10^(i/16 - 1), Q127
+static const uint64_t P[16][2] = {
+  {UINT64_C(922337203685477580), UINT64_C(14757395258967641293)},
+  {UINT64_C(1065098386624840842), UINT64_C(4342506173666667091)},
+  {UINT64_C(1229956428796173566), UINT64_C(5329369625759634183)},
+  {UINT64_C(1420331525926803562), UINT64_C(17604759961484470776)},
+  {UINT64_C(1640173258426760845), UINT64_C(10977878635469262728)},
+  {UINT64_C(1894042530600630477), UINT64_C(1151066402819965965)},
+  {UINT64_C(2187206192573239889), UINT64_C(5751575091322180400)},
+  {UINT64_C(2525746307984799224), UINT64_C(14281803169344203766)},
+  {UINT64_C(2916686334356757942), UINT64_C(7913156178957696989)},
+  {UINT64_C(3368136833905117551), UINT64_C(5711190945031119416)},
+  {UINT64_C(3889463737762619604), UINT64_C(486625072223075656)},
+  {UINT64_C(4491482654471196175), UINT64_C(16445046385581129396)},
+  {UINT64_C(5186683253928523845), UINT64_C(14840011674500267308)},
+  {UINT64_C(5989488381927157755), UINT64_C(11245065145954373414)},
+  {UINT64_C(6916553280956294733), UINT64_C(8132852912909905912)},
+  {UINT64_C(7987111124993093684), UINT64_C(4168605903224387006)},
 };
 
-// (10^d - 1) / d for d up to 1/16, Q62
+// (10^d - 1) / (10 d) in u = d + 1/32, d from -1/32 to 1/32,
+// its terms of degree 1 to 8 in Q65 and its constant term in
+// Q128
 static const uint64_t EXPM1[8] = {
-  UINT64_C(97055885781815522),
-  UINT64_C(313225474589554969),
-  UINT64_C(954648671879934482),
-  UINT64_C(2487462950108582480),
-  UINT64_C(5401461031276336551),
-  UINT64_C(9383298815643982009),
-  UINT64_C(12225344693612310234),
-  UINT64_C(10618799479599962669),
+  UINT64_C(18498731117150273),
+  UINT64_C(67687398392983593),
+  UINT64_C(235892976620908896),
+  UINT64_C(718030214571787017),
+  UINT64_C(1874250553101838531),
+  UINT64_C(4079729194619157651),
+  UINT64_C(7112959961276289770),
+  UINT64_C(9323531168871176188),
 };
+
+#define EXPM1_0 \
+  ((ulll)UINT64_C(4098303336095438927) << 64 \
+   | UINT64_C(2323746942957960825))
 
 // 2 / ln 10 atanh(z) / z in z^2, z up to 0.0592, Q64, the
 // constant term 2 units above
@@ -256,34 +278,34 @@ static const int64_t TL[14] = {
   INT64_C(24214116643888234),
 };
 
-// 10^-17-j for j from 0 to 25, Q184, then 0
+// 10^-17-j for j from 0 to 25, Q183, rounded up, then 0
 static const uint64_t NEG_POWERS[27][2] = {
-  {UINT64_C(13292279957849158729), UINT64_C(702278666647013315)},
-  {UINT64_C(1329227995784915872), UINT64_C(16672297533003297786)},
-  {UINT64_C(132922799578491587), UINT64_C(5356578568042240102)},
-  {UINT64_C(13292279957849158), UINT64_C(13448378708400910141)},
-  {UINT64_C(1329227995784915), UINT64_C(16102233129807732307)},
-  {UINT64_C(132922799578491), UINT64_C(10833595349835549039)},
-  {UINT64_C(13292279957849), UINT64_C(2928033942354510065)},
-  {UINT64_C(1329227995784), UINT64_C(16894873060574047461)},
-  {UINT64_C(132922799578), UINT64_C(9068184935541225392)},
-  {UINT64_C(13292279957), UINT64_C(15664213752521763832)},
-  {UINT64_C(1329227995), UINT64_C(14479142226848862514)},
-  {UINT64_C(132922799), UINT64_C(10671286259539662059)},
-  {UINT64_C(13292279), UINT64_C(17669198292292562660)},
-  {UINT64_C(1329227), UINT64_C(18368989495567852720)},
-  {UINT64_C(132922), UINT64_C(14749619801153471403)},
-  {UINT64_C(13292), UINT64_C(5164310794857257464)},
-  {UINT64_C(1329), UINT64_C(4205779894227636070)},
-  {UINT64_C(132), UINT64_C(17022647655761360061)},
-  {UINT64_C(13), UINT64_C(5391613580318046329)},
-  {UINT64_C(1), UINT64_C(6073184580144670118)},
-  {UINT64_C(0), UINT64_C(2451992865385422173)},
-  {UINT64_C(0), UINT64_C(245199286538542217)},
-  {UINT64_C(0), UINT64_C(24519928653854222)},
-  {UINT64_C(0), UINT64_C(2451992865385422)},
-  {UINT64_C(0), UINT64_C(245199286538542)},
-  {UINT64_C(0), UINT64_C(24519928653854)},
+  {UINT64_C(6646139978924579364), UINT64_C(9574511370178282466)},
+  {UINT64_C(664613997892457936), UINT64_C(8336148766501648893)},
+  {UINT64_C(66461399789245793), UINT64_C(11901661320875895859)},
+  {UINT64_C(6646139978924579), UINT64_C(6724189354200455071)},
+  {UINT64_C(664613997892457), UINT64_C(17274488601758641962)},
+  {UINT64_C(66461399789245), UINT64_C(14640169711772550328)},
+  {UINT64_C(6646139978924), UINT64_C(10687389008032030841)},
+  {UINT64_C(664613997892), UINT64_C(8447436530287023731)},
+  {UINT64_C(66461399789), UINT64_C(4534092467770612697)},
+  {UINT64_C(6646139978), UINT64_C(17055478913115657725)},
+  {UINT64_C(664613997), UINT64_C(16462943150279207066)},
+  {UINT64_C(66461399), UINT64_C(14559015166624606838)},
+  {UINT64_C(6646139), UINT64_C(18057971183001057139)},
+  {UINT64_C(664613), UINT64_C(18407866784638702169)},
+  {UINT64_C(66461), UINT64_C(7374809900576735702)},
+  {UINT64_C(6646), UINT64_C(2582155397428628732)},
+  {UINT64_C(664), UINT64_C(11326261983968593843)},
+  {UINT64_C(66), UINT64_C(8511323827880680031)},
+  {UINT64_C(6), UINT64_C(11919178827013798973)},
+  {UINT64_C(0), UINT64_C(12259964326927110867)},
+  {UINT64_C(0), UINT64_C(1225996432692711087)},
+  {UINT64_C(0), UINT64_C(122599643269271109)},
+  {UINT64_C(0), UINT64_C(12259964326927111)},
+  {UINT64_C(0), UINT64_C(1225996432692712)},
+  {UINT64_C(0), UINT64_C(122599643269272)},
+  {UINT64_C(0), UINT64_C(12259964326928)},
   {UINT64_C(0), UINT64_C(0)},
 };
 
@@ -295,55 +317,6 @@ static uint64_t horner(const uint64_t *r, int n, uint64_t u) {
   return p;
 }
 
-/* 10^y for y = fixed 2^-64, a two's complement whose integer part n
-   is from -143 to 128, and below the least y of an infinite result:
-   y is n + f and the result V 10^(n+1) = V 10^k 10^(exp-142), k
-   being 17 or 16 so that V 10^k is in a decade, or less when exp
-   would be negative, which leaves a k of 0 for the least n, -143,
-   where V is above 0.4999. */
-static inline da exp10_fixed(ulll fixed) {
-  int n = (int)(int64_t)(uint64_t)(fixed >> 64);
-  uint64_t f = (uint64_t)fixed;
-  uint64_t d = f << 4 >> 4, p = P[f >> 60];
-  uint64_t q = (ulll)d * horner(EXPM1, 8, d) >> 60; // 10^d - 1, Q66
-  ulll v = p + ((ulll)p * q >> 66); // up to 2^64, within the errors
-  int k = 16 + (v < VLO), exp = n + 143 - k;
-  if (exp < 0) {
-    k += exp;
-    exp = 0;
-  }
-  return nearest(v * da_powers[k], exp);
-}
-
-/* 10^x. Past the thresholds, the result is the infinity of an
-   overflow or the zero of an underflow, inexact unless x is itself
-   infinite, or x when it is NaN. Below them, x is the 128-bit fixed
-   point of exp10_fixed. */
-da da_exp10(da dx) {
-  uint64_t x = dx.r, pos = x & ~SIGN_MASK;
-  if (pos >= (x == pos ? OVER : UNDER)) {
-    INEXACT(pos < DA_INFINITY.r);
-    return pos > DA_INFINITY.r ? dx : x == pos ? DA_INFINITY : DA_ZERO;
-  }
-  uint64_t m, ip = 0;
-  int t = -17 - split(pos, &m); // x is m 10^-17 10^-t
-  if (t <= 0) {                 // 0.04 or more: t is -3 at least
-    m *= da_powers[-t];
-    ip = m / E17;
-    m -= ip * E17;
-  }
-  INEXACT(m != 0);
-  // below 0.04, the high word of 10^-17-t, Q120, 0 from t = 26 on
-  uint64_t c = t > 0 ? NEG_POWERS[t < 26 ? t : 26][0] : F17;
-  uint64_t f = (ulll)m * c >> 56;
-  ulll fixed = (ulll)ip << 64 | f;
-  if (x != pos) fixed = -fixed;
-  return exp10_fixed(fixed);
-}
-
-// the least Q56 at or above DECADE_LO / p
-#define DECADE(p) ((uint64_t)((((ulll)DECADE_LO << 56) + (p) - 1) / (p)))
-
 /* The high 128 bits of the 192 of a b. */
 static ulll high(ulll a, uint64_t b) {
   return (a >> 64) * b + ((ulll)(uint64_t)a * b >> 64);
@@ -353,6 +326,132 @@ static ulll high(ulll a, uint64_t b) {
 static ulll negate(ulll a, uint64_t minus) {
   return (a ^ -(ulll)minus) + minus;
 }
+
+/* 10^-j in Q64, truncated, for j from 1 to 17, and 1 from 18 on,
+   where it only marks a nonzero fraction. */
+static uint64_t neg_power(int j) {
+  return j < 18 ? (ulll)da_powers[17 - j] * NEG_POWERS[0][0] >> 55 : 1;
+}
+
+/* (10^d - 1) / (10 d) less its constant term, times u, in Q133, for
+   u = d + 1/32 in Q68. */
+static ulll expm1_tail(uint64_t u) {
+  return (ulll)u * horner(EXPM1, 8, u >> 4);
+}
+
+/* 10^y as V 10^(n+1), for y = s 2^-119, a two's complement from -143
+   to 129: y is n + i/16 + d, d from -1/32 to 1/32, and V, returned in
+   Q127 from 0.093 to 0.94, is P[i] (1 + 10 d E) for
+   E = (10^d - 1) / (10 d), whose constant term multiplies |d| while
+   the rest is evaluated. */
+static inline ulll exp10_fixed(ulll s, int *n) {
+  ulll g = s + ((ulll)1 << 114) + ((ulll)1 << 50); // d + 1/32 rounded
+  *n = (int)(g >> 119) - (int)(g >> 127 << 9);
+  int i = (int)(g >> 115) & 15;
+  uint64_t u = (uint64_t)(g >> 51), below = u < HALF,
+           d = below ? HALF - u : u - HALF; // |d|, Q68
+  uint64_t t = (uint64_t)(expm1_tail(u) >> 64); // Q69
+  uint64_t e = (uint64_t)(high(EXPM1_0, d) >> 61) + 1
+             + (uint64_t)((ulll)d * t >> 66); // |d| E, Q71
+  ulll p = (ulll)P[i][0] << 64 | P[i][1];
+  return p + negate(high(p + (p >> 2), e) >> 4, below);
+}
+
+/* 10^y for y = s 2^-119, as for exp10_fixed, below the least y of an
+   infinite result: V 10^(n+1) is V 10^k 10^(exp-142), k being 17 or
+   16 so that V 10^k is in a decade, or less when exp would be
+   negative, which leaves a k of 0 for the least n, -143, where V is
+   above 0.4999. */
+static inline da exp10_scaled(ulll s) {
+  int n;
+  ulll v = exp10_fixed(s, &n);
+  int k = 16 + (v < (ulll)VLO << 63), exp = n + 143 - k;
+  if (exp < 0) {
+    k += exp;
+    exp = 0;
+  }
+  return nearest(high(v, 2 * da_powers[k]), exp);
+}
+
+/* x in Q119, for a magnitude pos below 143: m 10^-17 10^-t, m
+   being below 2^64 once x is scaled to m 10^-17, and the entries of
+   NEG_POWERS rounded up, the product has no fraction for an integer
+   x. The inexact flag is raised unless x is one. */
+static inline ulll magnitude(uint64_t pos) {
+  uint64_t m;
+  int t = -17 - split(pos, &m);
+  if (t < 0) m *= da_powers[-t]; // 0.4 or more: t is -3 at least
+  const uint64_t *c = NEG_POWERS[t < 0 ? 0 : t < 26 ? t : 26];
+  ulll a = high((ulll)c[0] << 64 | c[1], m);
+  INEXACT(a << 9 != 0 | t > 25 & m != 0);
+  return a;
+}
+
+/* 10^x. Past the thresholds, the result is the infinity of an
+   overflow or the zero of an underflow, inexact unless x is itself
+   infinite, or x when it is NaN. Below them, x in Q119 gives it. */
+da da_exp10(da dx) {
+  uint64_t x = dx.r, pos = x & ~SIGN_MASK;
+  if (pos >= (x == pos ? OVER : UNDER)) {
+    INEXACT(pos < DA_INFINITY.r);
+    return pos > DA_INFINITY.r ? dx : x == pos ? DA_INFINITY : DA_ZERO;
+  }
+  ulll a = magnitude(pos);
+  return exp10_scaled(negate(a, x != pos));
+}
+
+#define MINUS_ONE (SIGN_MASK | DA_ONE.r)
+// 1/32 and 17
+#define SMALL WRAP(UINT64_C(31250000000000000), 124).r
+#define SEVENTEEN WRAP(UINT64_C(17000000000000000), 127).r
+
+/* 10^x - 1: x for a zero and NaN, +inf for +inf and -1 for -inf.
+   Below 1/32 in magnitude, x is sd 10^(exp-142) and the result
+   sd 10 E 10^(exp-142) for E = (10^x - 1) / (10 x): M 10^(exp+1-142)
+   for M = sd E, or 10 M 10^(exp-142) when M is below the decade.
+   Elsewhere it is the infinity of an overflow from the threshold of
+   10^x on, -1 from -17 down, and otherwise V 10^(n+1) - 1 as
+   exp10_fixed gives them: for a positive x, V 10^k 10^(exp-142) as
+   for 10^x, less 1, which is 10^j units for j = k - n - 1, and for a
+   negative x, 10^16 - V 10^(n+17) units of 10^-16, the difference
+   being multiplied by ten when it is below the decade. */
+da da_exp10m1(da dx) {
+  uint64_t x = dx.r, pos = x & ~SIGN_MASK, sd;
+  if (pos - 1 >= DA_INFINITY.r - 1)
+    return x == (SIGN_MASK | DA_INFINITY.r) ? (da){MINUS_ONE} : dx;
+  if (pos < SMALL) {
+    int exp = split(pos, &sd) - EXP_MIN, j = 142 - 17 - exp;
+    const uint64_t *c = NEG_POWERS[j < 26 ? j : 26];
+    ulll b = high((ulll)c[0] << 64 | c[1], sd << 7); // |x|, Q126
+    uint64_t a = (uint64_t)(b + ((ulll)1 << 57) >> 58);  // Q68
+    ulll E = EXPM1_0 + (expm1_tail(x == pos ? HALF + a : HALF - a) >> 5);
+    ulll M = high(E, sd);
+    int k = M >> 64 < DECADE_LO;
+    INEXACT(1);
+    return (da){nearest(M * da_powers[k], exp + 1 - k).r | x - pos};
+  }
+  if (pos >= (x == pos ? OVER : SEVENTEEN)) {
+    INEXACT(1);
+    return x == pos ? DA_INFINITY : (da){MINUS_ONE};
+  }
+  ulll a = magnitude(pos), v, N;
+  int n, k, exp = 126;
+  v = exp10_fixed(negate(a, x != pos), &n);
+  if (x == pos) {
+    INEXACT(n > 16);
+    k = 16 + (v < (ulll)VLO << 63);
+    exp = n + 143 - k;
+    int j = k - n - 1;
+    N = high(v, 2 * da_powers[k])
+      - (j >= 0 ? (ulll)da_powers[j] << 64 : neg_power(-j));
+  } else
+    N = ((ulll)E16 << 64) - high(v, 2 * da_powers[n + 17]);
+  k = N >> 64 < DECADE_LO;
+  return (da){nearest(N * da_powers[k], exp - k).r | x - pos};
+}
+
+// the least Q56 at or above DECADE_LO / p
+#define DECADE(p) ((uint64_t)((((ulll)DECADE_LO << 56) + (p) - 1) / (p)))
 
 /* ± M 2^-(64+q) 10^(exp-142), M being the magnitude of a logarithm,
    rounded as M 10^k 2^-q with the exponent exp - k, k from 14 to 17
@@ -413,7 +512,6 @@ da da_log10(da dx) {
    1 + x being 2^53 10^-16 and 5 2^51 10^-16 at the ends. */
 #define NEAR_HI WRAP(UINT64_C(12589990684262400), 125).r
 #define NEAR_LO (WRAP(UINT64_C(9928007452590080), 125).r + 1)
-#define MINUS_ONE (SIGN_MASK | DA_ONE.r)
 #define TENTH UINT64_C(0x199999999999999a) // 2^64 / 10, rounded up
 
 /* log10(1 + x) for a finite nonzero x above -1, in Q119, a two's
@@ -430,7 +528,7 @@ static ulll log10_1p(uint64_t x, uint64_t pos, ulll *V) {
     // binary from the table of 10^e
     int j = e > -43 ? -17 - e : 26;
     a = high((ulll)NEG_POWERS[j][0] << 64 | NEG_POWERS[j][1],
-             sd << 8) >> 6;
+             sd << 8) >> 5;
     d = ((ulll)1 << 123) + negate(a, below);
   } else {
     // 1 + x is (sd + phi 2^-64) 10^e, sd in a decade: phi is
@@ -438,7 +536,7 @@ static ulll log10_1p(uint64_t x, uint64_t pos, ulll *V) {
     // bit, and z is (sd + phi - c) / (sd + phi + c)
     uint64_t phi = 0;
     if (e > 0)
-      phi = e < 18 ? (ulll)da_powers[17 - e] * F17 >> 56 : 1;
+      phi = neg_power(e);
     else {
       uint64_t t = da_powers[-e]; // e is -17 at least
       sd = below ? t - sd : t + sd;
@@ -570,7 +668,7 @@ da da_compound(da dx, int32_t n) {
     INEXACT(1);
     return y >> 127 ? DA_ZERO : DA_INFINITY;
   }
-  da r = exp10_fixed(y);
+  da r = exp10_scaled(y << 55);
   INEXACT(inexact_power(x, pos, n, r));
   return r;
 }

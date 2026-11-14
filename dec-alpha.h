@@ -213,7 +213,7 @@ da da_tan(da x);
 da da_degrees_of_radians(da x);
 
 /* Ten to the power x and the logarithm in base ten, in da_log.c,
-   within 0.531 and 0.511 unit in the last place of the exact value. Base
+   within 0.501 and 0.511 unit in the last place of the exact value. Base
    ten makes the reduction of the argument exact, and so are the results
    that can be: da_exp10 of an integer n from -142 to 128 is 10^n,
    da_log10 of 10^n is n, and da_log10(1) is +0. da_exp10 overflows
@@ -225,6 +225,17 @@ da da_degrees_of_radians(da x);
 da da_exp10(da x);
 da da_log10(da x);
 
+/* 10^x - 1, IEEE 754's exp10m1, in da_log.c, the inverse of
+   da_log10p1, within 0.503 unit in the last place of the exact value.
+   10^x is not rounded before 1 is taken off, so that the result is as
+   precise next to 0 as elsewhere: da_exp10m1(1e-20) is
+   2.3025850929940457e-20. It is exact for an integer x from -16 to 16,
+   da_exp10m1(2) being 99 and da_exp10m1(-1) -0.9. A zero is returned
+   unchanged, -inf gives -1 and +inf +inf, and the result overflows as
+   10^x does. The inexact flag, in the build that raises it, is raised
+   unless x is one of these integers or values. */
+da da_exp10m1(da x);
+
 /* log10(1 + x), IEEE 754's log10p1, in da_log.c, within 0.501 unit in
    the last place of the exact value. 1 + x is not rounded, so that
    the result is as precise next to 0 as elsewhere: da_log10p1(1e-20)
@@ -235,7 +246,7 @@ da da_log10(da x);
    is a power of ten or x one of these values. */
 da da_log10p1(da x);
 
-/* (1 + x)^n, IEEE 754's compound, in da_log.c, within 0.535 unit in
+/* (1 + x)^n, IEEE 754's compound, in da_log.c, within 0.508 unit in
    the last place of the exact value: what a unit grows to in n
    periods at the rate x, or was -n periods before when n is
    negative. The results that are DEC α values are exact, such as

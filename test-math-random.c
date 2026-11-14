@@ -163,6 +163,29 @@ static int o_exp10(mpfr_t y, da x) {
   return !exact;
 }
 
+/* 10^x - 1, from expm1(x ln 10), which needs no rounding of 10^x: an
+   integer x from -16 to 16 gives an exact result, -1 for -inf too,
+   a larger integer one that needs more than 17 digits. A zero keeps
+   its sign, which fr_of drops. */
+static int o_exp10m1(mpfr_t y, da x) {
+  fr_of(y, x);
+  int exact = !mpfr_number_p(y) || mpfr_integer_p(y)
+              && mpfr_cmpabs_ui(y, 16) <= 0;
+  if (mpfr_integer_p(y) && mpfr_cmpabs_ui(y, 16) <= 0) {
+    mpfr_exp10(y, y, MPFR_RNDN);
+    mpfr_sub_ui(y, y, 1, MPFR_RNDN);
+  } else {
+    mpfr_t ln10;
+    mpfr_init2(ln10, PREC);
+    mpfr_log_ui(ln10, 10, MPFR_RNDN);
+    mpfr_mul(y, y, ln10, MPFR_RNDN);
+    mpfr_expm1(y, y, MPFR_RNDN);
+    mpfr_clear(ln10);
+  }
+  if (mpfr_zero_p(y)) mpfr_setsign(y, y, x.r >> 63, MPFR_RNDN);
+  return !exact;
+}
+
 /* log10 x is rational for a power of ten only. A zero, an infinity
    and a negative x have exact results or none. */
 static int o_log10(mpfr_t y, da x) {
@@ -363,6 +386,31 @@ static da arg_exp10(void) {
   }
 }
 
+static da arg_exp10m1(void) {
+  switch (below(7)) {
+  case 0: return any();
+  case 1: /* an integer, where the result is exact up to 16 */
+    return either_sign(da_of_uint64(below(20)));
+  case 2: /* next to 0, down to the subnormals */
+    return either_sign((da){below(enc(LO, BIAS - 16).r)});
+  case 3: { /* next to the ends of the interval around 0, to -17, to
+               -16.30103, where -1 + 10^x starts to round to -1, and
+               to the threshold of overflow */
+    static const char *const t[] = {"0.03125", "-0.03125", "-17",
+                                    "-16.30102999566398",
+                                    "128.6024072520796"};
+    return (da){strtoda(t[below(5)], NULL).r + below(1001) - 500};
+  }
+  case 4: /* within 1 of 0 */
+    return either_sign(femto(below(E16 / 10)));
+  case 5: /* from -17 to 17 */
+    return either_sign(femto(below(17 * E15)));
+  default: /* where the result is finite, or about */
+    return coin() ? femto(below(129 * E15))
+                  : (da){femto(below(18 * E15)).r | SIGN};
+  }
+}
+
 static da arg_log10(void) {
   switch (below(5)) {
   case 0: return any();
@@ -470,7 +518,8 @@ static const struct fn {
   {"sin", da_sin, NULL, arg_trig, 0.504, &inexact_sincos},
   {"cos", da_cos, NULL, arg_trig, 0.504, &inexact_sincos},
   {"tan", da_tan, NULL, arg_trig, 0.519, &inexact_sincos},
-  {"exp10", da_exp10, o_exp10, arg_exp10, 0.531, &inexact_log},
+  {"exp10", da_exp10, o_exp10, arg_exp10, 0.501, &inexact_log},
+  {"exp10m1", da_exp10m1, o_exp10m1, arg_exp10m1, 0.503, &inexact_log},
   {"log10", da_log10, o_log10, arg_log10, 0.511, &inexact_log},
   {"log10p1", da_log10p1, o_log10p1, arg_log10p1, 0.501, &inexact_log},
   {"degrees", da_degrees_of_radians, o_degrees, arg_degrees, 0.503,
@@ -595,7 +644,7 @@ static void section_trig(long n) {
 /* n random arguments for da_compound, checked and reported as above,
    with the n of the largest error */
 static void section_compound(long count) {
-  static const struct fn f = {"compound", NULL, NULL, NULL, 0.535,
+  static const struct fn f = {"compound", NULL, NULL, NULL, 0.508,
                               &inexact_log};
   struct worst w = {0, DA_ZERO};
   int32_t wn = 0;

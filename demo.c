@@ -215,11 +215,15 @@ int main(void)
   da_print(da_quantize(payment, -2, DA_TIES_TO_AWAY));
   puts(" (monthly payment of a loan of 200000 at 4.5% a year over 30"
        " years)");
-  puts("\nlog10(1 + x) next to 0:");
+  puts("\nlog10(1 + x) and 10^x - 1 next to 0:");
   da tiny = strtoda("1e-20", NULL);
   da_print(da_log10(da_add(one, tiny)));
   puts(" (log10(1 + 1e-20), 1 + 1e-20 rounded first)");
   da_print(da_log10p1(tiny));puts(" (log10p1(1e-20))");
+  da_print(da_exp10m1(tiny));puts(" (exp10m1(1e-20))");
+  da_print(da_exp10m1(da_div(da_log10p1(strtoda("0.045", NULL)),
+                             da_of_uint64(12))));
+  puts(" (monthly rate of 4.5% a year, exp10m1(log10p1(0.045) / 12))");
   puts("\nComparison:");
   printf("%d (compare(1, 2))\n", da_compare(one, two));
   printf("%d (compare(2, 1))\n", da_compare(two, one));

@@ -341,6 +341,41 @@ static const struct { const char *op, *x, *y, *z, *want; } cases[] = {
   {"exp10", "inf", NULL, NULL, "inf"}, {"exp10", "-inf", NULL, NULL, "0"},
   {"exp10", "nan", NULL, NULL, "nan"},
   {"exp10", "-nan", NULL, NULL, "-nan"},
+  /* ten to the x less one: exact for the integers from -16 to 16,
+     relative precision next to 0, down to the subnormals, both sides
+     of 1/32, where the kernel takes over, and of the thresholds of -1
+     and of overflow */
+  {"exp10m1", "0", NULL, NULL, "0"}, {"exp10m1", "-0", NULL, NULL, "-0"},
+  {"exp10m1", "1", NULL, NULL, "9"}, {"exp10m1", "2", NULL, NULL, "99"},
+  {"exp10m1", "16", NULL, NULL, "9999999999999999"},
+  {"exp10m1", "17", NULL, NULL, "1e17"},
+  {"exp10m1", "-1", NULL, NULL, "-0.9"},
+  {"exp10m1", "-16", NULL, NULL, "-0.9999999999999999"},
+  {"exp10m1", "-17", NULL, NULL, "-1"},
+  {"exp10m1", "1e-20", NULL, NULL, "2.3025850929940457e-20"},
+  {"exp10m1", "1e-142", NULL, NULL, "2e-142"},
+  {"exp10m1", "-4e-142", NULL, NULL, "-9e-142"},
+  {"exp10m1", "0.0001", NULL, NULL, "0.00023028502082475268"},
+  {"exp10m1", "-0.0001", NULL, NULL, "-0.00023023200184341365"},
+  {"exp10m1", "0.031249999999999999", NULL, NULL,
+   "0.07460782832131749"},
+  {"exp10m1", "0.03125", NULL, NULL, "0.0746078283213175"},
+  {"exp10m1", "-0.031249999999999999", NULL, NULL,
+   "-0.06942795907030102"},
+  {"exp10m1", "-0.03125", NULL, NULL, "-0.06942795907030102"},
+  {"exp10m1", "0.5", NULL, NULL, "2.1622776601683793"},
+  {"exp10m1", "-0.5", NULL, NULL, "-0.6837722339831621"},
+  {"exp10m1", "0.3010299956639812", NULL, NULL, "1"},
+  {"exp10m1", "3.5", NULL, NULL, "3161.2776601683793"},
+  {"exp10m1", "-3.5", NULL, NULL, "-0.9996837722339832"},
+  {"exp10m1", "-16.3", NULL, NULL, "-0.9999999999999999"},
+  {"exp10m1", "-16.31", NULL, NULL, "-1"},
+  {"exp10m1", "128.60240716181945", NULL, NULL, "4.003198836781788e128"},
+  {"exp10m1", "128.7", NULL, NULL, "inf"},
+  {"exp10m1", "inf", NULL, NULL, "inf"},
+  {"exp10m1", "-inf", NULL, NULL, "-1"},
+  {"exp10m1", "nan", NULL, NULL, "nan"},
+  {"exp10m1", "-nan", NULL, NULL, "-nan"},
   /* logarithm: exact for the powers of ten, the subnormal one
      included, next to 1 on both sides, at both ends of the zone
      around 1, and the special values */
@@ -465,12 +500,21 @@ static const struct { const char *op, *x, *y, *z, *want; } cases[] = {
   {"tan", "88.56894477291725", NULL, NULL, "40.029108327406578"},
   {"exp10", "1.5987025164455447", NULL, NULL, "39.69195738858039"},
   {"log10", "1.0000092103453737", NULL, NULL, "3.9999837516334096e-6"},
-  /* the furthest found of log10(1 + x) and of (1 + x)^n, 0.500007 and
-     0.533 unit in the last place off: the exact values are 0.0000068
-     and 0.033 above the midpoint */
+  /* the furthest found of log10(1 + x), 0.500007 unit in the last
+     place off: the exact value is 0.0000068 above the midpoint; and
+     that of (1 + x)^n, 0.533 off before ten to the x shared its
+     kernel with ten to the x less one, now the nearest */
   {"log10p1", "-0.0766207474649391", NULL, NULL, "-0.034619887864544777"},
   {"compound", "0.14137206964754852", "-2114", NULL,
-   "3.9702054456360775e-122"},
+   "3.9702054456360776e-122"},
+  /* the furthest found of ten to the x, of ten to the x less one and
+     of (1 + x)^n with their shared kernel, 0.50034, 0.50211 and
+     0.50486 unit in the last place off: the exact values are that
+     much beyond the midpoint, on the other side of the result */
+  {"exp10", "0.6024072520298856", NULL, NULL, "4.0031996683151447"},
+  {"exp10m1", "-0.016188810788167496", NULL, NULL,
+   "-0.036589912771653346"},
+  {"compound", "0.159404", "772", NULL, "3.8838393448358033e49"},
 };
 
 static da apply(const char *op, da x, da y, da z) {
@@ -486,7 +530,7 @@ static da apply(const char *op, da x, da y, da z) {
                                     y, 0, DA_TIES_TO_EVEN))
                  : da_cos(x);
   case 'd': return da_degrees_of_radians(x);
-  case 'e': return da_exp10(x);
+  case 'e': return op[5] == 'm' ? da_exp10m1(x) : da_exp10(x);
   case 'l': return op[5] == 'p' ? da_log10p1(x) : da_log10(x);
   case 'n': return da_neg(x);
   case 'p': return da_pred(x);
@@ -1040,6 +1084,13 @@ static const struct {
   {"exp10", "1e-30", NULL, NULL, 1}, {"exp10", "-143", NULL, NULL, 1},
   {"exp10", "129", NULL, NULL, 1}, {"exp10", "inf", NULL, NULL, 0},
   {"exp10", "-inf", NULL, NULL, 0}, {"exp10", "nan", NULL, NULL, 0},
+  {"exp10m1", "0", NULL, NULL, 0}, {"exp10m1", "16", NULL, NULL, 0},
+  {"exp10m1", "-16", NULL, NULL, 0}, {"exp10m1", "17", NULL, NULL, 1},
+  {"exp10m1", "-17", NULL, NULL, 1}, {"exp10m1", "0.5", NULL, NULL, 1},
+  {"exp10m1", "1e-142", NULL, NULL, 1},
+  {"exp10m1", "128.7", NULL, NULL, 1},
+  {"exp10m1", "-inf", NULL, NULL, 0}, {"exp10m1", "inf", NULL, NULL, 0},
+  {"exp10m1", "nan", NULL, NULL, 0},
   {"log10", "1", NULL, NULL, 0}, {"log10", "1e-142", NULL, NULL, 0},
   {"log10", "1000", NULL, NULL, 0}, {"log10", "2", NULL, NULL, 1},
   {"log10", "0", NULL, NULL, 0}, {"log10", "-1", NULL, NULL, 0},

@@ -287,21 +287,28 @@ being named after those of `float.h`, and declares the functions:
   converted for the functions above: one `da_mul_int64` by 180/π
   to 19 digits, within 0.503 unit in the last place;
 * `da_exp10` and `da_log10`, in `da_log.c`, ten to the power x and the
-  logarithm in base ten, within 0.531 and 0.511 unit in the last place.
+  logarithm in base ten, within 0.501 and 0.511 unit in the last place.
   The base makes the reduction of the argument exact, as degrees do for the
   angles: `da_exp10` of an integer is the power of ten, `da_log10` of
   a power of ten is the integer, and they are otherwise inexact.
-  `da_exp10` computes in 64-bit fixed point from a table of sixteen
-  powers and a polynomial; `da_log10` from fourteen logarithms, one
-  128-bit division and a polynomial, and keeps its precision next
-  to 1, where the result is small;
+  `da_exp10` computes in 128-bit fixed point from a table of sixteen
+  powers and a polynomial, with no division; `da_log10` from fourteen
+  logarithms, one 128-bit division and a polynomial, and keeps its
+  precision next to 1, where the result is small;
+* `da_exp10m1`, also in `da_log.c`, 10^x − 1, IEEE 754's `exp10m1`
+  and the inverse of `da_log10p1`, within 0.503 unit in the last
+  place: 10^x is never rounded, so that `da_exp10m1(1e-20)` is
+  2.3025850929940457E-20, and the integers from −16 to 16 give exact
+  results, `da_exp10m1(2)` being 99. It shares the table and the
+  polynomial of `da_exp10`, whose polynomial is fitted for the
+  relative error that `da_exp10m1` needs next to 0;
 * `da_log10p1`, also in `da_log.c`, log10(1 + x), IEEE 754's
   `log10p1`, within 0.501 unit in the last place: 1 + x is never
   rounded, so that `da_log10p1(1e-20)` is 4.342944819032518E-21 where
   `da_log10` of 1 + 1e-20 rounded is 0;
 * `da_compound(x, n)`, also in `da_log.c`, (1 + x)^n for an `int32_t`
   n, IEEE 754's `compound`: what a unit grows to in n periods at the
-  rate x, from which annuities and loan payments follow, within 0.535
+  rate x, from which annuities and loan payments follow, within 0.508
   unit in the last place. The results that are DEC α values are
   exact, `da_compound(0.05, 3)` being 1.157625 and
   `da_compound(0.25, -1)` 0.8, and `da_compound(NaN, 0)` is 1, as in
