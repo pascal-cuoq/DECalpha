@@ -2,6 +2,23 @@
 #include <string.h>
 #include "da_internal.h"
 
+/* X86_64_DIVQ(q, r, hi, lo, d) sets q and r to the quotient and the
+   remainder of hi * 2^64 + lo by d, all of 64 bits, with x86-64's divq,
+   which requires hi to be below d for the quotient to fit in 64 bits. C
+   cannot express that condition: dividing a ulll compiles to a call to
+   __udivti3, which tests the operands before reaching the same
+   instruction. X86_64_DIVQ exists only where GCC's extended asm, which
+   Clang accepts too, targets x86-64, and the divisions are in C
+   elsewhere. The divisor is in a register: given "rm", Clang stores it
+   to the stack and divides by memory, adding a store and a load to the
+   latency, where GCC always picks the register anyway. */
+#if defined(__GNUC__) && defined(__x86_64__)
+#define X86_64_DIVQ(q, r, hi, lo, d) \
+  __asm__("divq %4" : "=a"(q), "=d"(r) \
+          : "0"((uint64_t)(lo)), "1"((uint64_t)(hi)), \
+            "r"((uint64_t)(d)))
+#endif
+
 /* The inexact flag, which the INEXACT of da_internal.h raises: */
 _Thread_local int da_inexact;
 
@@ -179,9 +196,17 @@ static da da_wrap(uint64_t sd, int exp) {
   requires DECADE_LO <= m / p < 10 * DECADE_LO
         || exp == 0 && m / p < DECADE_LO;
 */
-static da da_round(ulll m, ulll p, int exp) {
-  uint64_t sd = m / p;
-  ulll rem = m - (ulll)sd * p;
+static da da_round(ulll m, uint64_t p, int exp) {
+  uint64_t sd;
+  ulll rem;
+#ifdef X86_64_DIVQ
+  uint64_t r;
+  X86_64_DIVQ(sd, r, m >> 64, m, p);
+  rem = r;
+#else
+  sd = m / p;
+  rem = m - (ulll)sd * p;
+#endif
   INEXACT(rem != 0);
   if (sd >= DECADE_HI) {
     // the only candidates are DECADE_HI and the DECADE_LO of the next
@@ -203,18 +228,29 @@ static da da_round(ulll m, ulll p, int exp) {
 /* Same as da_round, but m / p may be below DECADE_LO, m being then
    multiplied by 10 until it is not, and exp may be negative, denoting a
    subnormal or zero result. */
-/*@
-  requires 0 < m; requires m / p < 10 * DECADE_LO;
-  requires exp < 0 ==> p * 10^-exp < 2^128;
-*/
-static da da_round_any_exp(ulll m, ulll p, int exp) {
+/*@ requires 0 < m; requires m / p < 10 * DECADE_LO; */
+static da da_round_any_exp(ulll m, uint64_t p, int exp) {
   for (ulll t = (ulll)DECADE_LO * p; m < t; m *= 10) exp--;
   if (exp < 0) {
     if (exp < -16) {
       INEXACT(1); // underflow to zero
       return DA_ZERO;
     }
-    p *= da_powers[-exp];
+    // The divisor is p * 10^-exp, which may exceed 64 bits: m is
+    // divided by p first, into a quotient below 10 * DECADE_LO, then
+    // by 10^-exp, the remainder of the first division, if any, adding
+    // a tenth to the dividend of the second. That tenth keeps the
+    // remainder on the same side of the midpoint, which is a whole
+    // number of units of the first quotient, 10^-exp being even.
+    uint64_t q, r;
+#ifdef X86_64_DIVQ
+    X86_64_DIVQ(q, r, m >> 64, m, p);
+#else
+    q = m / p;
+    r = m - (ulll)q * p;
+#endif
+    m = (ulll)q * 10 + (r != 0);
+    p = da_powers[1 - exp];
     exp = 0;
   }
   return da_round(m, p, exp);
@@ -247,9 +283,24 @@ static da da_round_wide(ulll m, int exp) {
     uint64_t sd = (uint64_t)m * da_powers[-j];
     if (sd <= DECADE_HI) return da_wrap(sd, exp + j);
   }
-  // 10^j, beyond 64 bits only for a subnormal result
-  ulll p = j < 20 ? da_powers[j] : (ulll)da_powers[j - 17] * da_powers[17];
-  return da_round(m, p, exp + j);
+  // 10^j exceeds 64 bits only for a subnormal result, j being then up
+  // to 35: m is divided by 10^17 first, into a quotient that fits in 64
+  // bits, m being below 10^17 * 2^64, then by 10^(j-17). As in
+  // da_round_any_exp, a nonzero remainder of the first division adds a
+  // tenth to the dividend of the second, 10^(j-17) being even.
+  if (j > 19) {
+    uint64_t q, r;
+#ifdef X86_64_DIVQ
+    X86_64_DIVQ(q, r, m >> 64, m, da_powers[17]);
+#else
+    q = m / da_powers[17];
+    r = m - (ulll)q * da_powers[17];
+#endif
+    m = (ulll)q * 10 + (r != 0);
+    j -= 16;
+    exp += 16;
+  }
+  return da_round(m, da_powers[j], exp + j);
 }
 
 /* Round m * 10^(exp-142) to the nearest da, m being in decade j or the
@@ -476,7 +527,7 @@ static da da_mult_pos_pos(da dx, da dy) {
 
   if (m == 0)
     return DA_ZERO;
-  return da_round_any_exp(m, (ulll)1e17, exp);
+  return da_round_any_exp(m, da_powers[17], exp);
 }
 
 /* multiply two das */
@@ -587,7 +638,14 @@ static da da_sqrt_pos(da dx) {
   // Newton step lands on floor(sqrt(M)), or one above it when M is
   // within a million of the next perfect square
   uint64_t r = (int64_t)sqrt((double)(int64_t)(M >> 56) * 0x1p56);
-  r = (r + (uint64_t)(M / r)) / 2;
+  uint64_t q;
+#ifdef X86_64_DIVQ
+  uint64_t rem; // M / r, close to sqrt(M), is below 2^57
+  X86_64_DIVQ(q, rem, M >> 64, M, r);
+#else
+  q = M / r;
+#endif
+  r = (r + q) / 2;
   // the nearest integer n to sqrt(M) is such that n(n-1) < M <= n(n+1). It
   // is never a tie, as that would require M = n^2 + n + 1/4. r is never
   // above n: it exceeds floor(sqrt(M)) only when sqrt(M) is within 2e-10
@@ -768,7 +826,19 @@ da da_fma(da dx, da dy, da dz) {
        DECADE_HI^2 / 10^17, 1.6 * 10^16. */
     int d = ea - eb;
     uint64_t q = da_powers[d < 17 ? d : 17];
+#ifdef X86_64_DIVQ
+    /* bq may exceed 64 bits, b being up to DECADE_HI^2 and q as low as
+       10: the high half of b is divided first, as __udivti3 does, and
+       its remainder, below q, starts the dividend of the second. The
+       first is a divq too, Clang preceding a C division of 64 bits with
+       a test of whether both operands fit in 32 bits. */
+    uint64_t bh, hr, bl, r;
+    X86_64_DIVQ(bh, hr, 0, b >> 64, q);
+    X86_64_DIVQ(bl, r, hr, b, q);
+    ulll bq = (ulll)bh << 64 | bl, sticky = r != 0;
+#else
     ulll bq = b / q, sticky = b != bq * q;
+#endif
     m = sa == sb ? 10 * (a + bq) + sticky : 10 * (a - bq) - sticky;
     ea--;
   }

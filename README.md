@@ -208,9 +208,10 @@ processor's 128/64→64 division, which faults when the quotient exceeds
 64 bits: compilers cannot prove that it does not, and call the 128-bit
 division of their runtime library instead, `__udivti3` in libgcc and
 in compiler-rt. That routine reaches the same instruction when the
-divisor fits in 64 bits, as it does in the rounding of every result
-but the subnormal ones, and the call costs a few cycles over the
-instruction alone.
+divisor fits in 64 bits, as every divisor of the library does, a
+subnormal result being divided in two steps when its power of ten
+exceeds 64 bits, and the call costs a few cycles over the instruction
+alone.
 
 The command `make` builds the demonstration with the project's warning
 flags and with `-fno-math-errno`, which lets compilers inline `sqrt` as
