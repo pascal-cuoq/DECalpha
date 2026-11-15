@@ -69,8 +69,11 @@ typedef struct { int64_t m; int e; } da_int64_and_exp;
    have e = 113: m is ±DA_DECADE_LO for an infinity, m * 10^e being
    then the value one step past DA_MAX, to which da_of_int64_and_exp
    gives back the infinity, and m is above DA_DECADE_LO in magnitude
-   for a NaN, the excess being the payload. */
+   for a NaN, the excess being the payload.
+   DA_INT64_AND_EXP_EXCEPTIONAL(p) tells whether p, a result of this
+   function, is that of an infinity or NaN. */
 da_int64_and_exp int64_and_exp_of_da(da x);
+#define DA_INT64_AND_EXP_EXCEPTIONAL(p) ((p).e > 112)
 
 /* floor(log10 |x|), the exponent of x in scientific notation, as IEEE
    754's logB with an integer result: da_ilogb(1) is 0, da_ilogb(999)
@@ -260,11 +263,11 @@ da da_atan2(da y, da x);
 da da_asin(da x);
 da da_acos(da x);
 
-/* x radians in degrees, for the functions above, and x degrees in
-   radians, for their results, in da_sincos.c, within 0.503 and 0.502
-   unit in the last place of the exact value. The inexact flag is
-   raised unless x is a zero, an infinity or NaN, π being irrational,
-   when dec-alpha.c is built to raise it. */
+/* x radians in degrees, for the functions above and small angles,
+   and x degrees in radians, for their results, in da_sincos.c, within
+   0.503 and 0.502 unit in the last place of the exact value. The
+   inexact flag is raised unless x is a zero, an infinity or NaN, π
+   being irrational, when dec-alpha.c is built to raise it. */
 da da_degrees_of_radians(da x);
 da da_radians_of_degrees(da x);
 
@@ -301,6 +304,16 @@ da da_exp10m1(da x);
    inexact flag, in the build that raises it, is raised unless 1 + x
    is a power of ten or x one of these values. */
 da da_log10p1(da x);
+
+/* x times ln 10, in da_log.c, within 0.501 unit in the last place of
+   the exact value: for a logarithm x in base ten, the natural one.
+   da_ln_of_log10(da_log10(x)) is ln x within 1.68 units in the last
+   place, and da_ln_of_log10(da_log10p1(x)) ln(1 + x) within 1.66:
+   the second rounding adds 0.5, and the error of the first, counted
+   in units in the last place, grows by up to ln 10 when the product
+   stays in the decade of x. The inexact flag is raised unless x is a
+   zero, an infinity or NaN, when dec-alpha.c is built to raise it. */
+da da_ln_of_log10(da x);
 
 /* (1 + x)^n, IEEE 754's compound, in da_log.c, within 0.508 unit in
    the last place of the exact value: what a unit grows to in n

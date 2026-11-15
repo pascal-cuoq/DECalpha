@@ -1,5 +1,14 @@
 # The math functions
 
+Fun fact: the library avoids including a long expansion of π for
+argument reduction in its trigonometric functions by making them take
+degrees, but it also contains several π-adjacent constants that it
+needs to implement the kernels of the trigonometric functions,
+**because they are in degrees**: π/180 in `K69`, by which the sine of
+a small angle is its argument times `K69` sin θ/θ, and in the table
+`T`, which converts that angle to radians θ for the polynomials, and
+180/π in `R14` and `R15`, which convert the arctangent back.
+
 ## Code generation
 
 The constants and tables of `da_sincos.c` and `da_log.c` are generated

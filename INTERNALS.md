@@ -53,8 +53,9 @@ The command `make check` builds and runs three test programs:
     powers of ten and neighbors of 1 for `da_log10`, the x of
     `da_log10p1` whose 1 + x is a power of ten, or next to 1 or to 0,
     down to the subnormals, or at the ends of the zone around 1,
-    results at the top of a decade for `da_degrees_of_radians` and
-    `da_radians_of_degrees`, and subnormal ones for the latter,
+    results at the top of a decade for `da_degrees_of_radians`,
+    `da_radians_of_degrees` and `da_ln_of_log10`, and subnormal ones
+    for the second,
     neighbors of ±1, ±0.5 and 1/√2 for `da_asin` and `da_acos`, and of
     the x where the table of the arctangent takes over.
     `da_compound` has a section of its own, whose arguments are pairs:

@@ -666,6 +666,15 @@ da da_log10p1(da dx) {
   return round_log(negate(L, minus), 55, minus, 142);
 }
 
+/* x times ln 10: the constant is 2.302585092994045684, 7.8e-21 below
+   ln 10 in relative terms, 0.0003 ULP of a result at the top of a
+   decade and less elsewhere. It is also 4 times an integer above
+   DECADE_HI with no factor 2 or 5, so the product by any nonzero
+   finite da conveniently raises the inexact flag. */
+da da_ln_of_log10(da x) {
+  return da_mul_int64(x, 2302585092994045684, -18);
+}
+
 #ifdef DA_INEXACT
 #define POW5_27 UINT64_C(7450580596923828125) // the largest in 64 bits
 

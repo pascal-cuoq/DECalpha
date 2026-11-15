@@ -394,6 +394,26 @@ static const struct { const char *op, *x, *y, *z, *want; } cases[] = {
   {"radians", "2.2936644556890634", NULL, NULL,
    "0.040031996687737741"},
   {"radians", "2.293664455689064", NULL, NULL, "0.04003199668773775"},
+  /* base ten to natural logarithms: the special values unchanged,
+     ln 10, ln 100 and ln 2 from their logarithms in base ten, the
+     subnormals, results at the top of a decade and in its gap, and
+     the largest value next to the overflow */
+  {"ln", "0", NULL, NULL, "0"}, {"ln", "-0", NULL, NULL, "-0"},
+  {"ln", "inf", NULL, NULL, "inf"}, {"ln", "-inf", NULL, NULL, "-inf"},
+  {"ln", "nan", NULL, NULL, "nan"}, {"ln", "-nan", NULL, NULL, "-nan"},
+  {"ln", "1", NULL, NULL, "2.3025850929940457"},
+  {"ln", "-1", NULL, NULL, "-2.3025850929940457"},
+  {"ln", "2", NULL, NULL, "4.605170185988091"},
+  {"ln", "0.3010299956639812", NULL, NULL, "0.6931471805599453"},
+  {"ln", "-142", NULL, NULL, "-326.96708320515449"},
+  {"ln", "1e-142", NULL, NULL, "2e-142"},
+  {"ln", "-3e-142", NULL, NULL, "-7e-142"},
+  {"ln", "1.7385675261053755", NULL, NULL, "4.003199668773774"},
+  {"ln", "1.7385675261053757", NULL, NULL, "4.0031996687737742"},
+  {"ln", "1.7385675261053758", NULL, NULL, "4.003199668773775"},
+  {"ln", "1.7385675261053757e128", NULL, NULL,
+   "4.0031996687737742e128"},
+  {"ln", "1.7385675261053758e128", NULL, NULL, "inf"},
   /* ten to the x: exact for the integers, overflow and underflow at
      their thresholds, subnormal results, and arguments too small to
      move the result from 1 */
@@ -678,7 +698,8 @@ static da apply(const char *op, da x, da y, da z) {
                  : da_cos(x);
   case 'd': return da_degrees_of_radians(x);
   case 'e': return op[5] == 'm' ? da_exp10m1(x) : da_exp10(x);
-  case 'l': return op[5] == 'p' ? da_log10p1(x) : da_log10(x);
+  case 'l': return op[1] == 'n' ? da_ln_of_log10(x)
+                 : op[5] == 'p' ? da_log10p1(x) : da_log10(x);
   case 'n': return da_neg(x);
   case 'p': return op[1] == 'o' ? da_powr(x, y) : da_pred(x);
   case 'r': return op[1] == 'a' ? da_radians_of_degrees(x)
@@ -931,6 +952,11 @@ static void test_int64_and_exp(int arith) {
              decomposed[i].logb, logb_flag);
     }
     uint64_t pos = x.r & ~SIGN;
+    checks++;
+    if (DA_INT64_AND_EXP_EXCEPTIONAL(p) != (pos >= INF)) {
+      failures++;
+      printf("FAIL DA_INT64_AND_EXP_EXCEPTIONAL of %s\n", s);
+    }
     da back = pos == 0 ? DA_ZERO
             : pos > INF ? (da){INF | (x.r & SIGN)} : x;
     snprintf(what, sizeof what, "da_of_int64_and_exp back to %s", s);

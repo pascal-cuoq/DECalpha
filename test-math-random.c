@@ -405,6 +405,20 @@ static int o_radians(mpfr_t y, da x) {
   return inexact;
 }
 
+/* x times ln 10, irrational for a finite x other than zero, which
+   keeps its sign */
+static int o_ln(mpfr_t y, da x) {
+  mpfr_t ln10;
+  mpfr_init2(ln10, PREC);
+  mpfr_set_ui(ln10, 10, MPFR_RNDN);
+  mpfr_log(ln10, ln10, MPFR_RNDN);
+  fr_signed(y, x);
+  int inexact = mpfr_regular_p(y) != 0;
+  mpfr_mul(y, y, ln10, MPFR_RNDN);
+  mpfr_clear(ln10);
+  return inexact;
+}
+
 /* the arcsine and the arccosine in degrees: by Niven's theorem,
    rational for x 0, ±0.5 and ±1 only, and the NaN of the others
    beyond ±1 is exact */
@@ -618,6 +632,19 @@ static da arg_radians(void) {
   }
 }
 
+static da arg_ln(void) {
+  switch (below(4)) {
+  case 0: return any();
+  case 1: /* 0 or subnormal */
+    return either_sign((da){below(LO)});
+  case 2: /* a result next to the top of a decade, where the error of
+             the constant weighs the most, or to the largest value */
+    return either_sign((da){enc(UINT64_C(17385675261053757),
+                                exp_rand()).r - (rnd() >> 24)});
+  default: return either_sign(enc(sd_rand(), exp_rand()));
+  }
+}
+
 /* the representation of the value of the numeral s plus k */
 static da near(const char *s, int k) {
   return (da){strtoda(s, NULL).r + (uint64_t)(int64_t)k};
@@ -798,6 +825,7 @@ static const struct fn {
    &inexact_arith},
   {"radians", da_radians_of_degrees, o_radians, arg_radians, 0.502,
    &inexact_arith},
+  {"ln", da_ln_of_log10, o_ln, arg_ln, 0.501, &inexact_arith},
   {"asin", da_asin, o_asin, arg_arcsine, 0.507, &inexact_sincos},
   {"acos", da_acos, o_acos, arg_arcsine, 0.507, &inexact_sincos},
 };

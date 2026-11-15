@@ -235,20 +235,25 @@ the constants `DA_DECADE_LO` and `DA_DECADE_HI`, the values `DA_ZERO`,
 being named after those of `float.h`, and declares the functions:
 
 * `da_of_uint64(uint64_t)` and `da_of_int64(int64_t)`, which round an
-  integer to nearest, 0 giving +0, and `da_of_uint64_and_exp(uint64_t
-  m, int e)` and `da_of_int64_and_exp(int64_t m, int e)`, which round
-  `m` × 10^`e` for any `e` from −30000 to 30000;
+  integer to nearest, 0 giving +0;
+* `da_of_uint64_and_exp(uint64_t m, int e)` and
+  `da_of_int64_and_exp(int64_t m, int e)`, which round `m` × 10^`e` for
+  any `e` from −30000 to 30000;
 * `int64_and_exp_of_da(da x)`, the inverse of `da_of_int64_and_exp`,
   which returns the significand `m` of the representation with the
   sign of `x`, and its exponent `e`, in a struct `da_int64_and_exp`:
   `x` is exactly `m` × 10^`e`, every finite `x` but −0 comes back from
   `da_of_int64_and_exp(m, e)`, and `m` keeps its trailing zeros, 1
   being 10^16 × 10^−16. Infinities and NaNs have `e` = 113, beyond
-  the 112 of the largest finite value;
+  the 112 of the largest finite value, which the macro
+  `DA_INT64_AND_EXP_EXCEPTIONAL(p)` tests;
 * `da_ilogb(da x)`, ⌊log10 |`x`|⌋, the exponent of `x` in scientific
   notation, as IEEE 754's `logB` with an integer result, which is not
-  the `e` above: the decades of the format start at `DA_DECADE_LO`
-  rather than at a power of ten, so that it is `e` + 15 or `e` + 16.
+  a straight offset of the `e` above because of subnormals, and
+  because decades start and end around the leading digit 4. For a
+  normal `x` it is `e` + 16 when the leading digit is 1 to 3 and
+  `e` + 15 when it is 5 to 9, the decades changing at `DA_DECADE_LO`,
+  between 4 and 4.01.
   Zeros give `INT_MIN`, infinities `INT_MAX` and NaN `-INT_MAX`, the
   inexact flag being raised for them;
 * `strtoda(const char *, char **)`, which converts the initial portion of
@@ -292,71 +297,53 @@ being named after those of `float.h`, and declares the functions:
   value. The reduction of the argument is exact, so the angles that
   are exact in degrees give the expected results, `da_cos(90)` being
   0 and `da_sin(30)` 0.5, and a zero result has the sign that IEEE
-  754's `sinPi` and `cosPi` give it. The kernels work in 64-bit fixed
-  point, with a table of sines and cosines 4.5 degrees apart,
-  and round to decimal once, at the end;
+  754's `sinPi` and `cosPi` give it;
 * `da_tan`, the tangent of an angle in degrees, within 0.519 unit in
-  the last place: the quotient of the fixed-point sine and cosine,
-  by one 128-bit division, with no table or polynomial of its own.
-  `da_tan(45)` is 1, and the zeros and infinities have the signs of
-  IEEE 754's `tanPi`, `da_tan(90)` being +inf and `da_tan(180)` −0;
+  the last place. `da_tan(45)` is 1, and the zeros and infinities have
+  the signs of IEEE 754's `tanPi`, `da_tan(90)` being +inf and
+  `da_tan(180)` −0;
 * `da_sincos`, the sine and the cosine of one angle, as a `da_pair`
-  of the values `da_sin` and `da_cos` return: they share the
-  reduction and the polynomials, so the pair costs about a third
-  more than one of them;
+  of the values `da_sin` and `da_cos` return, which costs about a
+  third more than one of them;
 * `da_atan2`, `da_asin` and `da_acos`, the inverse functions in
   degrees, IEEE 754's `atan2Pi`, `asinPi` and `acosPi` times 180,
-  within 0.505, 0.507 and 0.507 unit in the last place. `da_atan2`
-  turns the point by the nearest angle of the sine and cosine table,
-  so that a polynomial takes what is left, from one 128-bit division
-  of its two coordinates and a second one for the quotient that
-  turn leaves; `da_asin` and `da_acos` are `da_atan2` of x and
-  √(1 − x²), whose integer root costs a third division. Their exact
-  results are the multiples of 45 and of 30 that Niven's theorem
-  allows, with the signed zeros and the limits at the infinities of
-  `atan2Pi`;
+  within 0.505, 0.507 and 0.507 unit in the last place. Their exact
+  results are the multiples of 45 and of 30, with the signed zeros
+  and the limits at the infinities of `atan2Pi`;
 * `da_degrees_of_radians` and `da_radians_of_degrees`, also in
-  `da_sincos.c`, an angle in radians converted for the functions
-  above, and one in degrees for the radians their results may be
-  wanted in: one `da_mul_int64` by 180/π or π/180 to 19 digits,
+  `da_sincos.c`, a small angle in radians converted for the
+  functions above, and one in degrees for the radians their results
+  may be wanted in: one `da_mul_int64` by 180/π or π/180 to 19 digits,
   within 0.503 and 0.502 unit in the last place;
 * `da_exp10` and `da_log10`, in `da_log.c`, ten to the power x and the
   logarithm in base ten, within 0.501 and 0.511 unit in the last place.
   The base makes the reduction of the argument exact, as degrees do for the
   angles: `da_exp10` of an integer is the power of ten, `da_log10` of
-  a power of ten is the integer, and they are otherwise inexact.
-  `da_exp10` computes in 128-bit fixed point from a table of sixteen
-  powers and a polynomial, with no division; `da_log10` from fourteen
-  logarithms, one 128-bit division and a polynomial, and keeps its
-  precision next to 1, where the result is small;
+  a power of ten is the integer, and they are otherwise inexact;
 * `da_exp10m1`, also in `da_log.c`, 10^x − 1, IEEE 754's `exp10m1`
   and the inverse of `da_log10p1`, within 0.503 unit in the last
   place: 10^x is never rounded, so that `da_exp10m1(1e-20)` is
   2.3025850929940457E-20, and the integers from −16 to 16 give exact
-  results, `da_exp10m1(2)` being 99. It shares the table and the
-  polynomial of `da_exp10`, whose polynomial is fitted for the
-  relative error that `da_exp10m1` needs next to 0;
+  results, `da_exp10m1(2)` being 99;
 * `da_log10p1`, also in `da_log.c`, log10(1 + x), IEEE 754's
   `log10p1`, within 0.501 unit in the last place: 1 + x is never
   rounded, so that `da_log10p1(1e-20)` is 4.342944819032518E-21 where
   `da_log10` of 1 + 1e-20 rounded is 0;
+* `da_ln_of_log10`, also in `da_log.c`, a logarithm in base ten
+  converted to the natural one: one `da_mul_int64` by ln 10 to 19
+  digits, within 0.501 unit in the last place. Applied to `da_log10`
+  and `da_log10p1`, it gives ln x and ln(1 + x) within 1.68 and 1.66
+  units in the last place;
 * `da_compound(x, n)`, also in `da_log.c`, (1 + x)^n for an `int32_t`
   n, IEEE 754's `compound`: what a unit grows to in n periods at the
   rate x, from which annuities and loan payments follow, within 0.508
   unit in the last place. The results that are DEC α values are
   exact, `da_compound(0.05, 3)` being 1.157625 and
   `da_compound(0.25, -1)` 0.8, and `da_compound(NaN, 0)` is 1, as in
-  IEEE 754. n multiplies the error of log10(1 + x) in
-  10^(n log10(1 + x)), so the two functions share a kernel that keeps
-  the logarithm to 2^-70 of its value, a remainder correcting the
-  quotient of its one 128-bit division, and `da_compound` ends with
-  that of `da_exp10`;
+  IEEE 754;
 * `da_powr(x, y)`, also in `da_log.c`, x^y for x ≥ 0, IEEE 754's `powr`,
-  within 0.507 unit in the last place: ten to the power y log10 x, with
-  the same kernels and no rounding between them, where
-  `da_exp10(da_mul(y, da_log10(x)))` is 266.5 units off for
-  1.0696208865976358 to the power 3647.0030250603213. The results that
-  are representable in DEC α are exact, `da_powr(6.25, 1.5)` being 15.625.
+  within 0.507 unit in the last place. The results that
+  are representable in DEC α are exact, `da_powr(6.25, 1.5)` being 15.625;
 * `da_compare`, returning −1, 0, 1 or `DA_UNORDERED` (which is 2, so
   that comparing the result to 0 with `<`, `<=`, `==` or `!=` gives the
   IEEE 754 quiet predicate of that name, and `>` and `>=` are obtained by
@@ -479,25 +466,25 @@ https://stackoverflow.com/a/20302431/139746
 ### Conversion to or from IEEE 754 decimal floating-point
 
 If you are already using IEEE 754 decimal floating-point, why not use
-it throughout? Neither format's values are a subset of the other's, so
-a conversion rounds or overflows in both directions. Keeping that in
-mind, you can always go through printing in ASCII as a workaround.
+it throughout? Neither DEC α's values nor decimal64's are a subset of
+the other's, so a conversion between them rounds or overflows in both
+directions. decimal32 converts exactly to DEC α, and DEC α exactly to
+decimal128. Keeping that in mind, you can always go through printing
+in ASCII as a workaround.
 
-### exp, ln and hyperbolic functions
+### exp and ln
 
 Honestly, if you need these functions at some point of your
 computation, you might be better off doing the entire computation in
 binary floating-point. See the opening paragraph of this README about
-e being irrational. An exception was made for π in the form of
-functions to and from radians in order to use the trigonometric
-functions in degrees. That is a bit different, because one might want
-the properties of sine in radians, for instance sin x ≈ x for small x,
-without ever talking about π. (Fun fact: the library avoids including
-an extended representation of the digits of π for argument reduction
-in its trigonometric functions by making them take degrees, but it
-also contains several π-adjacent constants that it needs to implement
-the kernels of the trigonometric functions, **because they are in
-degrees**.)
+constants not chosen by humans, such as e. If you only need `ln`,
+`da_ln_of_log10` converts the result of `da_log10` or `da_log10p1`: a
+conversion after the function costs one more rounding. No such
+conversion is provided for exp, because it would come before the
+function and result in very large relative error for arguments away
+from 0. The conversion to degrees for the trigonometric functions
+is provided because users are expected to use it for small angles
+only.
 
 ### Other rounding modes
 
