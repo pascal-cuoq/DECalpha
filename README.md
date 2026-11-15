@@ -382,8 +382,6 @@ being named after those of `float.h`, and declares the functions:
   value is the length of the complete output, or −1 when `fmt` is not
   such a specification.
 
-There is no conversion from or to binary floating-point.
-
 ## The inexact flag
 
 `da_inexact` is IEEE 754's inexact flag as a sticky thread-local
@@ -433,6 +431,10 @@ double double_of_da(da x) {
 }
 ```
 
+This works in the default C locale, and if the locale is not C in your
+program, it means you already know how to make `strtod` work in the C
+locale for this conversion.
+
 `da_to_string` is exact and its cost will probably not stand out
 compared to the inherent difficulty of finding the nearest double to a
 number of the form n × 10^e for e not close to 0, whatever the method
@@ -442,13 +444,103 @@ Conversion from binary floating-point raises many questions that you
 had better answer explicitly by choosing the exact formatter you pass
 to `snprintf` to print your floating-point value into a buffer, which
 can then be converted, losslessly or not depending on choices you'll
-have made, to da. For instance:
+have made, to da.
 
-- If you have `0.1f`, do you want the da 0.1 or 0.1000000014901?
-  Both are correct results depending on what you intended.
+If you have `0.1f`, do you want the da 0.1 or 0.10000000149011612?
+Both are correct results depending on what you intended.
 
+If you print your doubles with `%.16e`, the classic round-trip
+formatter, be aware that some of them will be rounded upon conversion
+to da, and that some of those will not round-trip back to the same
+double. This path also rounds twice: the nearest da to every double
+is only guaranteed from `%.34e`. The double `0x1.b6c57169b81e7p-419`
+is exactly
 
-how you print your floating-point
+1.265989274452397850000000000000000353…E-126
+
+and printed with between 18 and 34 significant digits, it ends in 5,
+which `strtoda` rounds to the even 1.2659892744523978E-126, when the
+nearest da is 1.2659892744523979E-126. No double has a longer run of
+zeros or nines after the last digit that da keeps. On why such a bound
+exists, see this fascinating answer by Mark Dickinson to a more
+general question of mine on Stack Overflow, about runs of 0 or 9
+anywhere in the decimal expansion of a double:
+https://stackoverflow.com/a/20302431/139746
+
+### Conversion to or from IEEE 754 decimal floating-point
+
+If you are already using IEEE 754 decimal floating-point, why not use
+it throughout? Neither format's values are a subset of the other's, so
+a conversion rounds or overflows in both directions. Keeping that in
+mind, you can always go through printing in ASCII as a workaround.
+
+### exp, ln and hyperbolic functions
+
+Honestly, if you need these functions at some point of your
+computation, you might be better off doing the entire computation in
+binary floating-point. See the opening paragraph of this README about
+e being irrational. An exception was made for π in the form of
+functions to and from radians in order to use the trigonometric
+functions in degrees. That is a bit different, because one might want
+the properties of sine in radians, for instance sin x ≈ x for small x,
+without ever talking about π. (Fun fact: the library avoids including
+an extended representation of the digits of π for argument reduction
+in its trigonometric functions by making them take degrees, but it
+also contains several π-adjacent constants that it needs to implement
+the kernels of the trigonometric functions, **because they are in
+degrees**.)
+
+### Other rounding modes
+
+The operations round to nearest, ties to even, and nothing else. This
+is the one known and deliberate gap that could be revisited if there
+were signs that this library has users and that it could be even more
+useful to them. Note that `da_quantize` and `int64_of_da` take a
+rounding mode, and that the format is wide enough for this to go a
+long way: if you have an amount in euros, such as 5.11 or 1512365.00,
+you can already compute how many French francs it represents by
+multiplying it by 6.55957, losslessly as the inexact flag tells you,
+and round once to the centime using the official rounding mode for
+that conversion, which is ties away from zero, `DA_TIES_TO_AWAY`
+(Council Regulation (EC) No 1103/97, article 5). This gives 33.52 and
+9920464.08 francs, and the product remains exact for amounts with
+cents up to 610 million euros, or amounts in whole euros up to
+61 billion.
+
+### Remainder with integer quotient
+
+There is no truncated division, the one that returns the full integer
+quotient together with a remainder of the sign of `x`, as C's `fmod`
+paired with `trunc(x / y)`. C's `remquo` is not that function, and is
+not missing: its remainder is the one `da_remainder` returns, and of
+the quotient it gives only the sign and the low three bits or more,
+which serves the reduction of arguments in trigonometry and nothing
+else.
+
+The two halves are not equally missing. The "remainder of the sign of
+`x`" follows from `da_remainder`, by adding `y` with the sign of `x`
+back when the result has the sign opposite to that of `x`, and that
+addition is exact:
+
+```
+da da_fmod(da x, da y) {
+  da r = da_remainder(x, y);
+  if ((r.r ^ x.r) >> 63)
+    r = da_add(r, da_copysign(y, x));
+  return r;
+}
+```
+
+The quotient does not follow from anything: `da_div` followed by
+`da_quantize` with `DA_TOWARD_ZERO` rounds twice, so that a quotient
+just below an integer can come out as that integer.
+
+The reason to want it would be money, splitting an amount into n
+parts, and that is better done in integers:
+`int64_of_da(x, -2, mode)` gives the cents, C's `/` and `%` split
+them, and `da_of_int64_and_exp(q, -2)` brings each part back. The gap
+is only felt when the quotient does not fit in an `int64_t` or when
+the divisor is not an integer.
 
 ## Use of AI
 
