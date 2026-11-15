@@ -45,10 +45,41 @@ da da_of_uint64(uint64_t i);
 da da_of_int64(int64_t i);
 
 /* The closest DEC α value to m * 10^e, +0 when m is 0, and otherwise
-   zero or infinite when out of range. e must be between -30000 and
-   30000. */
+   zero or infinite with the sign of m when out of range. e must be
+   between -30000 and 30000. */
 /*@ requires -30000 <= e <= 30000; */
 da da_of_uint64_and_exp(uint64_t m, int e);
+/*@ requires -30000 <= e <= 30000; */
+da da_of_int64_and_exp(int64_t m, int e);
+
+typedef struct { int64_t m; int e; } da_int64_and_exp;
+
+/* The m and e of the representation, x being m * 10^e exactly, with
+   the sign of x on m, exact and never raising the inexact flag. For
+   a normal x, |m| is from DA_DECADE_LO to DA_DECADE_HI and e from
+   -142 to 112, and for a subnormal x or a zero, |m| is below
+   DA_DECADE_LO and e is -142, so that da_of_int64_and_exp(m, e) gives
+   x back for every finite x but -0, which gives m = 0. m keeps its
+   trailing zeros: 1 is 10^16 * 10^-16 and 5 is 5 * 10^15 * 10^-15.
+   m is above 2^53 in most of each decade, where (double)m rounds it
+   unless it is even, a multiple of 4 above 2^54, or of 8 above 2^55.
+   e is not the exponent of x in scientific notation, the decades
+   starting at DA_DECADE_LO rather than at a power of ten: that is
+   da_ilogb(x), e + 15 or e + 16 for a normal x. Infinities and NaNs
+   have e = 113: m is ±DA_DECADE_LO for an infinity, m * 10^e being
+   then the value one step past DA_MAX, to which da_of_int64_and_exp
+   gives back the infinity, and m is above DA_DECADE_LO in magnitude
+   for a NaN, the excess being the payload. */
+da_int64_and_exp int64_and_exp_of_da(da x);
+
+/* floor(log10 |x|), the exponent of x in scientific notation, as IEEE
+   754's logB with an integer result: da_ilogb(1) is 0, da_ilogb(999)
+   is 2 and da_ilogb(0.001) is -3, from -142 for DA_TRUE_MIN to 128 for
+   DA_MAX. IEEE 754 leaves the result unspecified for zeros,
+   infinities and NaN and signals them as invalid, for which the
+   inexact flag stands here, as in int64_of_da: zeros give INT_MIN,
+   infinities INT_MAX and NaN -INT_MAX. */
+int da_ilogb(da x);
 
 /* Converts the initial portion of nptr to the nearest DEC α value, as
    strtod does for doubles in the C locale, whatever the current locale:
@@ -276,6 +307,19 @@ da da_log10p1(da x);
    For x = -1 it is +0 when n is positive and +inf when n is
    negative, and for x = +inf the reverse. */
 da da_compound(da x, int32_t n);
+
+/* x^y for x >= 0, IEEE 754's powr, in da_log.c, the power of ten of
+   y log10 x, within 0.507 unit in the last place of the exact value.
+   The results that are DEC α values are exact, such as
+   da_powr(6.25, 1.5), 15.625, and da_powr(0.0016, -0.25), 5, and the
+   inexact flag, in the build that raises it, is raised for the
+   others, overflows and underflows included. The special cases are
+   those of the product: a negative x gives NaN, and so do a zero y
+   with a zero or infinite x, and an infinite y with x = 1, where the
+   logarithm is infinite and zero; otherwise the result is 1 when y
+   is a zero, and +inf or +0 when x is a zero or +inf or y is
+   infinite, as the sign of y log10 x tells. -0 is a zero like +0. */
+da da_powr(da x, da y);
 
 /* IEEE 754's inexact flag, sticky and per thread: the library raises it
    when a result differs from the exact one, the infinities of overflow

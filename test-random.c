@@ -510,17 +510,83 @@ static void test_of_uint64(long n) {
     if (i % 4 == 0)
       ROUNDING(check1("of_uint64", (da){v}, da_of_uint64(v),
                       mk(v, BIAS)));
-    if (i % 4 == 1) {
-      /* the same values with a sign, and the ends of int64_t */
-      static const int64_t ends[] = {0, 1, -1, INT64_MIN, INT64_MAX};
-      int64_t w = (int64_t)(v > INT64_MAX ? v >> 1 : v);
-      if (coin()) w = -w;
-      if (i % 32 == 1) w = ends[below(5)];
-      uint64_t a = w < 0 ? -(uint64_t)w : (uint64_t)w;
+    /* the same values with a sign, and the ends of int64_t */
+    static const int64_t ends[] = {0, 1, -1, INT64_MIN, INT64_MAX};
+    int64_t w = (int64_t)(v > INT64_MAX ? v >> 1 : v);
+    if (coin()) w = -w;
+    if (i % 32 == 1) w = ends[below(5)];
+    uint64_t a = w < 0 ? -(uint64_t)w : (uint64_t)w;
+    ROUNDING(check2("of_int64_and_exp", (da){(uint64_t)w},
+                    (da){(uint64_t)(int64_t)f},
+                    da_of_int64_and_exp(w, f),
+                    signed_da(mk(a, fo + BIAS).r, w < 0)));
+    if (i % 4 == 1)
       ROUNDING(check1("of_int64", (da){(uint64_t)w}, da_of_int64(w),
                       signed_da(mk(a, BIAS).r, w < 0)));
+  }
+}
+
+/* int64_and_exp_of_da gives the significand and the exponent of the
+   representation, signed, which da_of_int64_and_exp turns back into
+   x, -0 giving +0, and da_ilogb the k with 10^k <= |x| < 10^(k+1).
+   Neither raises the inexact flag, but da_ilogb does on its three
+   special results. One x in four is a power of ten or a neighbor. */
+static void test_int64_and_exp(long n) {
+  mpz_t z, w;
+  mpz_inits(z, w, NULL);
+  for (long i = 0; i < n; i++) {
+    da x = da_rand();
+    if (i % 4 == 0)
+      x = signed_da(mk(1, between(0, 270)).r + between(-1, 1), coin());
+    uint64_t r = mag(x.r);
+    da_inexact = 0;
+    da_int64_and_exp p = int64_and_exp_of_da(x);
+    int flag = da_inexact;
+    da_inexact = 0;
+    int k = da_ilogb(x), k_flag = da_inexact;
+    da_inexact = 0;
+    da back = da_of_int64_and_exp(p.m, p.e);
+    int back_flag = da_inexact;
+    uint64_t am = p.m < 0 ? -(uint64_t)p.m : (uint64_t)p.m;
+    int ok = !flag && (p.m < 0) == (r != 0 && x.r >> 63);
+    int want_k;
+    if (r >= INF) {
+      ok &= p.e == 113 && am == r - INF + LO;
+      want_k = r == INF ? INT_MAX : -INT_MAX;
+      ok &= back.r == (INF | x.r & SIGN)
+            && back_flag == inexact_arith;
+    }
+    else {
+      /* the value, and the one representation of it */
+      ok &= p.e >= -BIAS && p.e <= 112 && am <= HI
+            && (p.e == -BIAS || am >= LO);
+      z_of(z, r);
+      if (ok) {
+        set_u64(w, am);
+        mpz_mul(w, w, pow10z[p.e + BIAS]);
+        ok &= mpz_cmp(z, w) == 0;
+      }
+      ok &= back.r == (r ? x.r : 0) && !back_flag;
+      want_k = INT_MIN;
+      for (int j = 0; r && j <= 270; j++)
+        if (mpz_cmp(z, pow10z[j]) >= 0) want_k = j - BIAS;
+    }
+    ok &= k == want_k
+          && k_flag == (inexact_arith && (r == 0 || r >= INF));
+    checks++;
+    if (unlikely(!ok)) {
+      failure("int64_and_exp_of_da, da_of_int64_and_exp or da_ilogb",
+              "wrong result or inexact flag");
+      show("x", x);
+      printf("  m %" PRId64 ", e %d, inexact flag %d\n"
+             "  ilogb %d, want %d, inexact flag %d\n",
+             p.m, p.e, flag, k, want_k, k_flag);
+      show("back", back);
+      printf("  inexact flag %d\n", back_flag);
+      stop();
     }
   }
+  mpz_clears(z, w, NULL);
 }
 
 static void test_add(long n) {
@@ -1238,6 +1304,7 @@ int main(int argc, char **argv) {
          inexact_printf ? "on" : "off");
   section("roundtrip", test_roundtrip, n);
   section("of_uint64", test_of_uint64, n);
+  section("int64_and_exp", test_int64_and_exp, n);
   section("add", test_add, n);
   section("mul", test_mul, n);
   section("div", test_div, n);

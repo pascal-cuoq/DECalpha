@@ -64,7 +64,18 @@ The command `make check` builds and runs three test programs:
     and x next to 0 with any n. Its oracle computes the power as a
     rational for |n| up to 64, which tells whether the result is
     exact; for a larger |n|, the result is exact only when 1 + x is a
-    power of ten. `da_atan2` has one too: pairs of any kind, with
+    power of ten. `da_powr` has one too: pairs of any kind, any
+    positive x with y within 10 of 0, a y that brings y log10 x next
+    to the thresholds of overflow and underflow, to ±16, to where
+    the result leaves 1, or anywhere between, for any x and for x
+    next to 1, powers of short decimals with multiples of the
+    inverse of their exponent, where most exact results are, y next
+    to 4003.2, and zeros, infinities, 1 and NaN. Its oracle takes
+    the zeros, the infinities and NaN from MPFR's y log10 x and its
+    power of ten, and tells an exact result from the root of x that
+    the denominator of y asks for, which must be rational, and its
+    power as for `da_compound`.
+    `da_atan2` has one too: pairs of any kind, with
     exponents a few decades apart, with ratios next to 1 and to the
     tangents where the table, its index and the decade of the result
     change, with exponents far apart, a subnormal operand, a zero or
@@ -156,14 +167,15 @@ for the scaling it needs.
     whose divisor is not a power of ten, since division passes the
     divisor's significand.
 
-  - `da_round_wide` serves `strtoda`, `da_fma`, `da_mul_int64` and
-    `da_of_uint64_and_exp`, whose exact results can land anywhere over
+  - `da_round_wide` serves `strtoda`, `da_fma`, `da_mul_int64`,
+    `da_of_uint64_and_exp` and `da_of_int64_and_exp`, whose exact
+    results can land anywhere over
     dozens of decades: a parsed 19-digit mantissa with an arbitrary
     exponent, a 128-bit product plus addend that may have cancelled
     massively, the product of a significand by an integer of 1 to 19
     digits, which is all that `da_mul_int64` computes before it, or
-    an integer with any exponent, which `da_of_uint64_and_exp` passes
-    on unchanged. A loop would be too
+    an integer with any exponent, which the two `_and_exp` conversions
+    pass on unchanged. A loop would be too
     long here, so it uses the decade lookup. It also owns cases the
     others never meet: a result already exact, finished with a single
     64-bit multiply and no division, which matters for fma and for the
@@ -173,7 +185,7 @@ for the scaling it needs.
     scaled up by 10^33 to meet the product of two subnormals, then by
     10 more to make room for the sticky digit. `strtoda`, which clamps
     its decimal exponent to ±300, passes exponents down to -159, and
-    `da_mul_int64` and `da_of_uint64_and_exp` down to about -30000,
+    `da_mul_int64` and the `_and_exp` conversions down to about -30000,
     but the underflow test turns everything below -35 into zero before
     the exponent is used.
 

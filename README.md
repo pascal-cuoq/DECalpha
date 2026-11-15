@@ -76,8 +76,8 @@ The boundary at 4.0032 × 10^k is a trade-off. The alternative could
 have been decades of 9 × 10^15 significands starting at 10^15,
 representing exactly the 16-digit decimals, with 1024 decades of
 exponent range instead of 255, at the cost of a division by a constant
-when splitting a representation. That cost was overestimated when DEC
-α was designed: on modern processors such a division compiles to a
+when splitting a representation. That cost was overestimated when
+DEC α was designed: on modern processors such a division compiles to a
 multiplication by a precomputed reciprocal, and the alternative
 remains worth exploring.
 
@@ -97,10 +97,9 @@ properties of DEC α that stand on their own are the unique
 representation and the monotone encoding, which do not depend on the
 number of significands per decade.
 
-The choice of 55 in 2^55 buys worst-case
-relative precision at the cost of range. The unit roundoff, the
-largest relative error of rounding to nearest, is half a unit divided
-by `DECADE_LO`:
+The choice of 55 in 2^55 buys worst-case relative precision at the
+cost of range. The unit roundoff, the largest relative error of
+rounding to nearest, is half a unit divided by `DECADE_LO`:
 
 | Format                 | Unit roundoff |
 |------------------------|---------------|
@@ -111,9 +110,9 @@ by `DECADE_LO`:
 DEC α is thus almost as precise as binary64 in the worst case, while
 decimal64 is four times less precise.
 
-The largest finite value is `DECADE_HI` × 10^112, about 4.0032e128. The
-smallest normal value is `DECADE_LO` × 10^-142, about 4.0032e-127, and
-the smallest subnormal is 10^-142. The range is small compared to
+The largest finite value is `DECADE_HI` × 10^112, about 4.0032e128.
+The smallest normal value is `DECADE_LO` × 10^-142, about 4.0032e-127,
+and the smallest subnormal is 10^-142. The range is small compared to
 decimal64, which extends from 10^-398 to almost 10^385. The exponent
 bias of 142 follows the IEEE 754 convention that the overflow threshold
 times the smallest normal value is about the square of the radix: the
@@ -231,8 +230,21 @@ being named after those of `float.h`, and declares the functions:
 
 * `da_of_uint64(uint64_t)` and `da_of_int64(int64_t)`, which round an
   integer to nearest, 0 giving +0, and `da_of_uint64_and_exp(uint64_t
-  m, int e)`, which rounds `m` × 10^`e` for any `e` from −30000 to
-  30000;
+  m, int e)` and `da_of_int64_and_exp(int64_t m, int e)`, which round
+  `m` × 10^`e` for any `e` from −30000 to 30000;
+* `int64_and_exp_of_da(da x)`, the inverse of `da_of_int64_and_exp`,
+  which returns the significand `m` of the representation with the
+  sign of `x`, and its exponent `e`, in a struct `da_int64_and_exp`:
+  `x` is exactly `m` × 10^`e`, every finite `x` but −0 comes back from
+  `da_of_int64_and_exp(m, e)`, and `m` keeps its trailing zeros, 1
+  being 10^16 × 10^−16. Infinities and NaNs have `e` = 113, beyond
+  the 112 of the largest finite value;
+* `da_ilogb(da x)`, ⌊log10 |`x`|⌋, the exponent of `x` in scientific
+  notation, as IEEE 754's `logB` with an integer result, which is not
+  the `e` above: the decades of the format start at `DA_DECADE_LO`
+  rather than at a power of ten, so that it is `e` + 15 or `e` + 16.
+  Zeros give `INT_MIN`, infinities `INT_MAX` and NaN `-INT_MAX`, the
+  inexact flag being raised for them;
 * `strtoda(const char *, char **)`, which converts the initial portion of
   a string as `strtod` does in the C locale, whatever the current one,
   correctly rounded whatever the number of digits, minus the hexadecimal
@@ -333,6 +345,12 @@ being named after those of `float.h`, and declares the functions:
   the logarithm to 2^-70 of its value, a remainder correcting the
   quotient of its one 128-bit division, and `da_compound` ends with
   that of `da_exp10`;
+* `da_powr(x, y)`, also in `da_log.c`, x^y for x ≥ 0, IEEE 754's `powr`,
+  within 0.507 unit in the last place: ten to the power y log10 x, with
+  the same kernels and no rounding between them, where
+  `da_exp10(da_mul(y, da_log10(x)))` is 266.5 units off for
+  1.0696208865976358 to the power 3647.0030250603213. The results that
+  are representable in DEC α are exact, `da_powr(6.25, 1.5)` being 15.625.
 * `da_compare`, returning −1, 0, 1 or `DA_UNORDERED` (which is 2, so
   that comparing the result to 0 with `<`, `<=`, `==` or `!=` gives the
   IEEE 754 quiet predicate of that name, and `>` and `>=` are obtained by
@@ -400,6 +418,37 @@ current processor.[^tls]
         thread-local variable makes this model all the more fitting:
         its four bytes take next to nothing of the static TLS space
         that a library loaded by `dlopen` draws on with this model.
+
+## Deliberate gaps
+
+### Conversion to or from binary floating-point
+
+For conversion to binary floating-point, if you need it, use:
+
+```
+double double_of_da(da x) {
+  char buf[DA_STRING_SIZE];
+  da_to_string(buf, x);
+  return strtod(buf, 0);
+}
+```
+
+`da_to_string` is exact and its cost will probably not stand out
+compared to the inherent difficulty of finding the nearest double to a
+number of the form n × 10^e for e not close to 0, whatever the method
+used.
+
+Conversion from binary floating-point raises many questions that you
+had better answer explicitly by choosing the exact formatter you pass
+to `snprintf` to print your floating-point value into a buffer, which
+can then be converted, losslessly or not depending on choices you'll
+have made, to da. For instance:
+
+- If you have `0.1f`, do you want the da 0.1 or 0.1000000014901?
+  Both are correct results depending on what you intended.
+
+
+how you print your floating-point
 
 ## Use of AI
 

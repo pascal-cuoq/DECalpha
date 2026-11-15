@@ -131,7 +131,7 @@ measures it. This section records the largest errors known, as of
 date, and as of 2026-11-14 for the functions of `da_log.c` but the
 logarithm, ten to the x having then the kernel it shares with
 `da_exp10m1` and `da_compound`, and as of 2026-11-15 for
-`da_compound`. They are the largest found, not
+`da_compound` and `da_powr`. They are the largest found, not
 proven maxima. Those of `da_sincos.c` and of the logarithm are close
 to what the error can be at all, computed below: within 0.00002 for
 the sine, 0.00004 for the cosine, 0.0004 for the tangent and 0.0001
@@ -141,12 +141,12 @@ shorter.
 
 ### The largest error known of each function
 
-| function   | bound | error   | argument            | representation     |
-|------------|-------|---------|---------------------|--------------------|
-| `da_sin`   | 0.504 | 0.50396 |  8.506801566365325  | 0x3f9e38e41589b68d |
-| `da_cos`   | 0.504 | 0.50394 | 81.49319846235657   | 0x401cf3c362988e09 |
-| `da_tan`   | 0.519 | 0.51807 | 88.56894477291725   | 0x401f774c7121d0cd |
-| `da_log10` | 0.511 | 0.50997 |  1.7950001983232174 | 0x3f3fc56e83ed98ae |
+| function   | bound | error   | argument            |
+|------------|-------|---------|---------------------|
+| `da_sin`   | 0.504 | 0.50396 |  8.506801566365325  |
+| `da_cos`   | 0.504 | 0.50394 | 81.49319846235657   |
+| `da_tan`   | 0.519 | 0.51807 | 88.56894477291725   |
+| `da_log10` | 0.511 | 0.50997 |  1.7950001983232174 |
 
 | function      | bound | error   | x                     | n     |
 |---------------|-------|---------|-----------------------|-------|
@@ -155,8 +155,9 @@ shorter.
 | `da_log10p1`  | 0.501 | 0.50001 | -0.0766207474649391   |       |
 | `da_compound` | 0.508 | 0.50693 |  0.12618549665288234  | -2391 |
 
-The representations of these x are 0x3f1566dcaeac7168,
-0xbe3983a33c5d5f48, 0xbe9b389dcb81dbd6 and 0x3eacd4810a61502a.
+| function   | bound | error   | x                  | y                   |
+|------------|-------|---------|--------------------|---------------------|
+| `da_powr`  | 0.507 | 0.50220 | 0.999999999999079  | -321517887351316.48 |
 
 `da_sincos` returns what `da_sin` and `da_cos` do. The results
 returned, each the neighbor of the nearest value:
@@ -174,12 +175,12 @@ returned, each the neighbor of the nearest value:
 
 ### The bounds
 
-The bounds are computed, not measured: half a unit for the rounding,
-plus the most that the error before the rounding can be, rounded up
-to the third decimal. For each argument, the constants are taken as
-they are, the polynomials with the error they have there, and every
-truncation of the kernel as anything from nothing to a unit of its
-place, whatever the others are, which is more freedom than the
+The following bounds are computed, not measured: half a unit for the
+rounding, plus the most that the error before the rounding can be,
+rounded up to the third decimal. For each argument, the constants are
+taken as they are, the polynomials with the error they have there, and
+every truncation of the kernel as anything from nothing to a unit of
+its place, whatever the others are, which is more freedom than the
 arguments have. The largest sum of these over the arguments of each
 function:
 
@@ -196,8 +197,8 @@ arithmetic, it gives the value that the library hands to its
 rounding, and the error of that value is between the two ends
 computed for its argument, within 0.0001 of one of them for some.
 
-The bounds of `da_exp10`, `da_exp10m1`, `da_log10p1` and
-`da_compound` follow instead from the analysis at the top of
+The bounds of `da_exp10`, `da_exp10m1`, `da_log10p1`, `da_compound`
+and `da_powr` follow instead from the analysis at the top of
 `da_log.c`, which bounds the error of the logarithm by 2^-70.9 of its
 value and that of ten to the x by 1.38e-20 of its value, before the
 rounding. For `da_exp10`, that is 0.00056 unit in the last place at
@@ -205,33 +206,64 @@ most. For `da_exp10m1`, it is the relative error of its polynomial
 next to 0, 0.0028 unit in the last place at most, and elsewhere the
 error of 10^x, from which 1 is taken exactly, 0.0020 at most. For
 `da_log10p1`, it is 0.00002 unit in the last place, at most, next to
-1, and less elsewhere. For `da_compound`, n log10(1 + x) in Q64 is
-at most 1.2 units below its value and 1.4 above, and each unit moves
+1, and less elsewhere. For `da_compound`, n log10(1 + x) in Q64 is at
+most 1.2 units below its value and 1.43 above, and each unit moves
 the result by 0.005 unit in the last place at most, to which the
-kernel of ten to the x adds 0.00056: 0.0076 in all.
+kernel of ten to the x adds 0.00056: 0.0077 in all. For `da_powr`,
+y log10 x in Q69 is from 1.33 units of Q64 below its value to 0.95
+above before it is centred: the truncations of its factors and of
+their product make it smaller, by 0.14 at most, and the logarithm,
+within 2^-70.9 of its value, is above it only by the fit of W next
+to 1, and by 0.8 of 2^-70.9 at most elsewhere, where z W may be
+subtracted from the entry of `T`. Ten units of Q69 are added, 0.31
+of Q64, which leaves it from 1.02 below to 1.26 above: 0.0069 in
+all.
+
+The error of y log10 x before rounding was mapped with an
+instrumented library, which records it, against MPFR at 320 bits:
+the relative error of the logarithm on 30 million x, by zone,
+weighted by the largest |t| each path reaches from that x, 142.3
+or less, and the error of y log10 x itself on 6 million pairs whose
+|t| is from 120 to 142.3, with x in the decade of 1 or next to 1.
+Before centring, both found it from 1.07 units below to 0.43 above:
+the logarithm 0.962 unit below its value at most, just below
+1.1259, the end of the zone of 10^16, where it is z W alone with the
+largest z, and 0.428 above at most, just above 1.1259, where z W is
+0.8 of the sum and subtracted from it. The constant is the closest
+to the middle, 0.325, that keeps the bound of the analysis at
+0.507. After centring, y log10 x is from 0.65 below to 0.68 above
+on the same 6 million pairs. Two million pairs whose result is just
+below the top of its decade were then drawn twice against MPFR,
+with x anywhere, in the decade of 1 or next to 1: the largest
+errors found, 0.50211 and 0.50207, are both next to 1 with a |y|
+above 10^15. Before centring, the first, on the same pairs, had
+found 0.50146 at x = 1.0696208865976358 and y = 3647.0030250603213,
+now correctly rounded: centring narrows the range of the error, not
+the error of each pair. Then 10 million pairs drawn by
+`test-math-random.c`, with the seed 99, found 0.50220 at the
+arguments of the table, also next to 1 with a large |y|.
 
 The bounds of `da_atan2`, `da_asin` and `da_acos` follow from the
 analysis at the end of `da_sincos.c`, which takes each truncation as
 anything from nothing to a unit and the turn of each entry of the
-table as MPFR gives it: 0.0043 unit in the last place before
-rounding for the arctangent of a small quotient, which keeps its
-relative precision, and 0.0035 in the table, to which the root of
-`da_asin` and `da_acos` adds up to 0.0022. Their errors before
-rounding were mapped on a million arguments in each of five ranges
-of the quotient, and of four of x, the largest found being 0.0042,
-0.0021 and 0.0055, at the top of a decade below 4.022 degrees. Their
-largest errors were only searched at random, over 4 million
-arguments of each, of the kinds `test-math-random.c` draws: 0.50303
-for `da_atan2`, at y = -4.608739586690449E+107 and
-x = 7.155498413165627E+110, 0.50329 for `da_asin`, at
--0.0562443509196055, and 0.50311 for `da_acos`, at
+table as MPFR gives it: 0.0043 unit in the last place before rounding
+for the arctangent of a small quotient, which keeps its relative
+precision, and 0.0035 in the table, to which the root of `da_asin` and
+`da_acos` adds up to 0.0022. Their errors before rounding were mapped
+on a million arguments in each of five ranges of the quotient, and of
+four of x, the largest found being 0.0042, 0.0021 and 0.0055, at the
+top of a decade below 4.022 degrees. Their largest errors were only
+searched at random, over 4 million arguments of each, of the kinds
+`test-math-random.c` draws: 0.50303 for `da_atan2`, at y =
+-4.608739586690449E+107 and x = 7.155498413165627E+110, 0.50329 for
+`da_asin`, at -0.0562443509196055, and 0.50311 for `da_acos`, at
 0.9982758373343064.
 
 ### Where they are
 
 The error before the rounding counts most in the lowest decade of a
-result, where a unit of the fixed point is worth the most units in
-the last place, and is largest at the top of that decade when it is
+result, where a unit of the fixed point is worth the most units in the
+last place, and is largest at the top of that decade when it is
 relative.
 
   - Sine and cosine: a reduced angle next to a point of the table,
@@ -262,9 +294,9 @@ relative.
 
   - (1 + x)^n: x from 0.1259 to 0.150, at the bottom of the zone
     that follows that of 10^16 for 1 + x, where the logarithm is up
-    to 1.4e-22 of its value too large, with an |n| from 1900 to 2500
+    to 1.6e-22 of its value too large, with an |n| from 1900 to 2500
     that leaves almost no fraction to the truncation of its product
-    by the logarithm: |y| is then up to 1.4 units of Q64 too large,
+    by the logarithm: |y| is then up to 1.43 units of Q64 too large,
     and the result is at the top of a decade, with |y| above 115.
 
 ### Other peaks
@@ -281,22 +313,30 @@ rounding has a local maximum:
 | `da_log10` | 0.50979 |  0.687000467882263  | another zone, below 1     |
 | `da_log10` | 0.50889 |  1.0000920816733632 | next to 1                 |
 
-### How they were found
+### How the known worst errors were found
 
 The 64-bit haystack is too large for random testing to get close: one
 million random inputs for each function, with the seed 20261114,
-reach only the following bounds:
+`./test-math-random 20261114 1000000`, reach only the bounds summarized
+below:
 ```
-sin      1000000 checks, bound 0.504, worst 0.50277 at 0x4045b60d28fbe6f1
-cos      1000000 checks, bound 0.504, worst 0.50262 at 0xc0247cdbc379fdf3
-tan      1000000 checks, bound 0.519, worst 0.50773 at 0xc05f613a08231cb8
-exp10    1000000 checks, bound 0.501, worst 0.50013 at 0x402db0522026e9d3
-exp10m1  1000000 checks, bound 0.503, worst 0.50109 at 0xbe6f05b59d3b202c
-log10    1000000 checks, bound 0.511, worst 0.50788 at 0x3f19e21a71f23eed
-log10p1  1000000 checks, bound 0.501, worst 0.50000 at 0x0c063bc9154b0aa0
-degrees  1000000 checks, bound 0.503, worst 0.50223 at 0x3c98d1afba998c78
-compound 1000000 checks, bound 0.508, worst 0.50453 at 0x3eacba87a2760321
-         with n = 2496
+sin      bound 0.504, worst 0.50277 at 196.21941031462641
+cos      bound 0.504, worst 0.50262 at -102.70382480817651
+tan      bound 0.519, worst 0.50773 at -268.470246600286
+exp10    bound 0.501, worst 0.50013 at 128.60240725207507
+exp10m1  bound 0.503, worst 0.50109 at -0.031250000000000044
+log10    bound 0.511, worst 0.50788 at 0.7285477626494701
+log10p1  bound 0.501, worst 0.50000 at 3.778338171093264E-103
+degrees  bound 0.503, worst 0.50223 at 6.985952121162872E-06
+radians  bound 0.502, worst 0.50175 at 2.2935820492958825E+18
+asin     bound 0.507, worst 0.50342 at -0.0690901293489457
+acos     bound 0.507, worst 0.50226 at 0.9982209069527281
+compound bound 0.508, worst 0.50478 at 0.12589990684262542
+         with n = 2497
+powr     bound 0.507, worst 0.50168 at 3.8765946334893756E-105
+         with y = -0.522892344803235
+atan2    bound 0.505, worst 0.50264 at 6.276853729780077E-67
+         with x = 9.980281111900078E-66
 ```
 
 Instead, an instrumented version of the library records the 128-bit
@@ -343,7 +383,8 @@ the fraction that the truncation of the product drops, plus |y|
 times the relative error of the logarithm. Mapped against MPFR on
 1.5 million x, the latter is largest, 1.4e-22 of its value above
 it, next to 0.1259, the end of the zone of 10^16, and from there to
-0.15, at the bottom of the next zone, and 7.4e-23 at most elsewhere.
+0.15, at the bottom of the next zone, and 7.4e-23 at most elsewhere;
+the map of `da_powr`, on 30 million x, later found 1.6e-22 there.
 Ten to the x adds 0.0005 unit at most at the top of a decade. For x
 drawn in each region, from 1.4e-7 to 10^6 and from -0.6 to
 -1.4e-7, every n that puts the result in the top 1% of a decade,

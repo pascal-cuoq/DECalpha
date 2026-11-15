@@ -204,6 +204,17 @@ int main(void)
   puts(" (180 degrees in radians)");
   da_print(da_radians_of_degrees(da_of_uint64(180)));
   puts(" (the same by da_radians_of_degrees)");
+  puts("\nSignificand and exponent:");
+  da amount = strtoda("-123.45", NULL);
+  da_int64_and_exp p = int64_and_exp_of_da(amount);
+  printf("%lld %d", (long long)p.m, p.e);
+  puts(" (-123.45 as m*10^e, m keeping its trailing zeros)");
+  printf("%d", da_ilogb(amount));
+  puts(" (logB(-123.45), floor(log10(123.45)), not e)");
+  da_print(da_of_int64_and_exp(p.m, p.e + 3));
+  puts(" (back from m and e+3)");
+  p = int64_and_exp_of_da(da_of_uint64(5));
+  printf("%lld %d", (long long)p.m, p.e);puts(" (5 as m*10^e)");
   puts("\nCompound interest:");
   da rate = strtoda("0.05", NULL);
   da_print(da_compound(rate, 3));puts(" (1.05^3, exact)");
@@ -217,6 +228,13 @@ int main(void)
   da_print(da_quantize(payment, -2, DA_TIES_TO_AWAY));
   puts(" (monthly payment of a loan of 200000 at 4.5% a year over 30"
        " years)");
+  puts("\nPowers:");
+  da_print(da_powr(strtoda("6.25", NULL), strtoda("1.5", NULL)));
+  puts(" (6.25^1.5, exact)");
+  da_print(da_powr(da_of_uint64(2), strtoda("0.5", NULL)));
+  puts(" (2^0.5)");
+  da_print(da_powr(da_compound(rate, 1), strtoda("0.25", NULL)));
+  puts(" (what a unit grows to in a quarter at 5% a year)");
   puts("\nlog10(1 + x) and 10^x - 1 next to 0:");
   da tiny = strtoda("1e-20", NULL);
   da_print(da_log10(da_add(one, tiny)));

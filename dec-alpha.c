@@ -1,3 +1,4 @@
+#include <limits.h>
 #include <math.h>
 #include <string.h>
 #include "da_internal.h"
@@ -133,10 +134,12 @@ int da_to_string(char buf[DA_STRING_SIZE], da d) {
 
 typedef struct { uint64_t sd; int exp; } da_parts;
 
-/* Split a positive finite da into significand and biased exponent, so that
-   its value is sd * 10^(exp-142). Subnormals and zero have exp 0, like
-   the first normal decade, whose scale they share. */
-/*@ requires 0 <= r < DA_INFINITY.r; */
+/* Split a positive da into significand and biased exponent, so that its
+   value is sd * 10^(exp-142) when finite. Subnormals and zero have exp 0,
+   like the first normal decade, whose scale they share. An infinity or a
+   NaN has exp EXP_INFNAN, and sd is DECADE_LO plus the payload, 0 for an
+   infinity. */
+/*@ requires 0 <= r <= INT64_MAX; */
 static da_parts da_split(uint64_t r) {
   int64_t o = (int64_t)r - (int64_t)DECADE_LO;
   if (o < 0) return (da_parts){r, 0}; // subnormal or zero
@@ -232,8 +235,8 @@ static da da_round_any_exp(ulll m, uint64_t p, int exp,
    da_mul_int64 passes the exponent it is given, from -30000 to
    30254: the decade of its m is 19 at most and -16 at least, so any exp
    below -35 underflows as well, and any above 270 overflows.
-   da_of_uint64_and_exp passes e + 142, within the same range, with m
-   below 2^64. */
+   da_of_uint64_and_exp and da_of_int64_and_exp pass e + 142, within the
+   same range, with m below 2^64. */
 /*@ requires 0 < m < DECADE_LO * 10^20; */
 static da da_round_wide(ulll m, int exp, uint64_t sign) {
   // the power of ten that brings m into a decade, or exp up to 0 for a
@@ -338,6 +341,41 @@ da da_of_int64(int64_t i) {
 da da_of_uint64_and_exp(uint64_t m, int e) {
   if (m == 0) return DA_ZERO;
   return da_round_wide(m, e + 142, 0);
+}
+
+/*@ requires -30000 <= e <= 30000; */
+da da_of_int64_and_exp(int64_t m, int e) {
+  if (m == 0) return DA_ZERO;
+  uint64_t sign = (uint64_t)m & SIGN_MASK;
+  uint64_t magnitude = m < 0 ? -(uint64_t)m : (uint64_t)m;
+  return da_round_wide(magnitude, e + 142, sign);
+}
+
+/* The significand and the exponent of the representation, which
+   da_split gives for infinities and NaNs too, the sign going onto the
+   significand without a branch: neg is all ones for a negative x, and
+   (sd ^ neg) - neg is then -sd. */
+da_int64_and_exp int64_and_exp_of_da(da dx) {
+  uint64_t x = dx.r, neg = (uint64_t)((int64_t)x >> 63);
+  da_parts xp = da_split(x & ~SIGN_MASK);
+  return (da_int64_and_exp){(int64_t)((xp.sd ^ neg) - neg),
+                            xp.exp - 142};
+}
+
+/* The exponent of the representation plus floor(log10 sd), which the
+   bit width w of sd gives within one: 2^(w-1) <= sd < 2^w, so that
+   floor(log10 sd) is t = floor(w log10(2)) or t - 1, as sd reaches 10^t
+   or not, and (1233 w) >> 12 is t for every w up to 64. One path for
+   the normals and the subnormals, whose significands span 16 decades. */
+int da_ilogb(da dx) {
+  uint64_t pos = dx.r & ~SIGN_MASK;
+  if (pos - 1 >= DA_INFINITY.r - 1) { // zero, infinite or NaN
+    INEXACT(1);
+    return pos == 0 ? INT_MIN : pos == DA_INFINITY.r ? INT_MAX : -INT_MAX;
+  }
+  da_parts xp = da_split(pos);
+  int t = 1233 * bit_width(xp.sd) >> 12;
+  return xp.exp - 142 + t - (xp.sd < da_powers[t]);
 }
 
 /* Does s start with word, ignoring case? word is lowercase. */

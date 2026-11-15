@@ -258,33 +258,14 @@ static int representable(const mpq_t v) {
   return ok;
 }
 
-/* (1 + x)^n, from exp(n log1p(x)), but for the exact results. For
-   |n| up to 64 the power is computed as a rational, which tells; for
-   a larger |n|, no power of an integer other than 1 fits in 17
-   digits, nor its inverse, and the result is exact only when 1 + x
-   is a power of ten. */
-static int o_compound(mpfr_t y, da x, int32_t n) {
-  uint64_t r = x.r;
-  if (n == 0 || mag(r) == 0) {
-    mpfr_set_ui(y, 1, MPFR_RNDN);
-    return 0;
-  }
-  if (is_nan(r) || r > (SIGN | DA_ONE.r)) { /* NaN below -1 */
-    mpfr_set_nan(y);
-    return 0;
-  }
-  if (r == (SIGN | DA_ONE.r) || r == INF) {
-    if ((n > 0) == (r == INF)) mpfr_set_inf(y, 1);
-    else mpfr_set_zero(y, 1);
-    return 0;
-  }
-  mpq_t q;
-  mpq_init(q);
-  q_of(q, mag(r));
-  if (r & SIGN) mpq_neg(q, q);
-  mpz_add(mpq_numref(q), mpq_numref(q), mpq_denref(q));
+/* Whether q^n is a DEC alpha value, q then being set to it. For |n|
+   up to 64 the power is computed as a rational, which tells; for a
+   larger |n|, no power of an integer other than 1 fits in 17 digits,
+   nor its inverse, and the result is exact only when q is a power of
+   ten. */
+static int q_power(mpq_t q, long n) {
   int exact;
-  unsigned long an = n < 0 ? -(long)n : n;
+  unsigned long an = n < 0 ? -n : n;
   if (an <= 64) {
     mpz_pow_ui(mpq_numref(q), mpq_numref(q), an);
     mpz_pow_ui(mpq_denref(q), mpq_denref(q), an);
@@ -305,6 +286,32 @@ static int o_compound(mpfr_t y, da x, int32_t n) {
     }
     mpz_clears(a, b, NULL);
   }
+  return exact;
+}
+
+/* (1 + x)^n, from exp(n log1p(x)), but for the exact results, which
+   q_power tells. */
+static int o_compound(mpfr_t y, da x, int32_t n) {
+  uint64_t r = x.r;
+  if (n == 0 || mag(r) == 0) {
+    mpfr_set_ui(y, 1, MPFR_RNDN);
+    return 0;
+  }
+  if (is_nan(r) || r > (SIGN | DA_ONE.r)) { /* NaN below -1 */
+    mpfr_set_nan(y);
+    return 0;
+  }
+  if (r == (SIGN | DA_ONE.r) || r == INF) {
+    if ((n > 0) == (r == INF)) mpfr_set_inf(y, 1);
+    else mpfr_set_zero(y, 1);
+    return 0;
+  }
+  mpq_t q;
+  mpq_init(q);
+  q_of(q, mag(r));
+  if (r & SIGN) mpq_neg(q, q);
+  mpz_add(mpq_numref(q), mpq_numref(q), mpq_denref(q));
+  int exact = q_power(q, n);
   if (exact) mpfr_set_q(y, q, MPFR_RNDN);
   else {
     fr_of(y, x);
@@ -313,6 +320,42 @@ static int o_compound(mpfr_t y, da x, int32_t n) {
     mpfr_exp(y, y, MPFR_RNDN);
   }
   mpq_clear(q);
+  return !exact;
+}
+
+/* x^y as 10^(y log10 x), whose NaNs, zeros and infinities are those
+   that MPFR gives the product and its power of ten: the logarithm is
+   -inf for a zero of either sign, NaN for a negative x, and the
+   product of a zero and an infinity is NaN. For finite operands, x
+   positive and y nonzero, y is n / d in lowest terms, and x^y is
+   rational only when x is the power d of a rational, of which it is
+   then the power n, exact as q_power tells; 1 is the only such power
+   for a d or an n too large for a long. */
+static int o_powr(mpfr_t r, da x, da y) {
+  mpfr_t t;
+  mpfr_init2(t, PREC);
+  fr_of(r, x);
+  fr_of(t, y);
+  mpfr_log10(r, r, MPFR_RNDN);
+  mpfr_mul(r, r, t, MPFR_RNDN);
+  mpfr_exp10(r, r, MPFR_RNDN);
+  mpfr_clear(t);
+  if (x.r - 1 >= INF - 1 || mag(y.r) - 1 >= INF - 1) return 0;
+  mpq_t qx, qy;
+  mpq_inits(qx, qy, NULL);
+  q_of(qx, x.r);
+  q_of(qy, mag(y.r));
+  if (y.r & SIGN) mpq_neg(qy, qy);
+  int exact = !mpq_cmp_ui(qx, 1, 1);
+  if (!exact && mpz_fits_ulong_p(mpq_denref(qy))
+      && mpz_fits_slong_p(mpq_numref(qy))) {
+    unsigned long d = mpz_get_ui(mpq_denref(qy));
+    exact = mpz_root(mpq_numref(qx), mpq_numref(qx), d)
+            && mpz_root(mpq_denref(qx), mpq_denref(qx), d)
+            && q_power(qx, mpz_get_si(mpq_numref(qy)));
+    if (exact) mpfr_set_q(r, qx, MPFR_RNDN);
+  }
+  mpq_clears(qx, qy, NULL);
   return !exact;
 }
 
@@ -602,6 +645,76 @@ static da arg_arcsine(void) {
   }
 }
 
+/* the da nearest to v */
+static da da_of_double(double v) {
+  char buf[40];
+  snprintf(buf, sizeof buf, "%.17g", v);
+  return strtoda(buf, NULL);
+}
+
+/* a pair for powr */
+static void arg_powr(da *x, da *y) {
+  /* y log10 x next to the thresholds of overflow and of underflow,
+     to 16 and -16, around which the result is exact for some, to
+     where the result leaves 1, and anywhere between */
+  static const double ts[] = {128.6024, -142.301, 16, -16, 1e-17,
+                              -1e-17};
+  /* the inverses of the roots that are short decimals */
+  static const int ds[] = {1, 2, 4, 5, 8, 10, 16, 20, 25};
+  int c = (int)below(8);
+  *x = (da){below(INF + 1)}; /* positive */
+  *y = either_sign(femto(below(E16)));
+  switch (c) {
+  case 0: /* anything */
+    *x = any();
+    *y = any();
+    return;
+  case 1: /* any positive x, and y within 10 of 0 */
+    return;
+  case 2: /* x within a few decades of 1 */
+    *x = enc(sd_rand(), BIAS + between(-20, -12));
+    return;
+  case 3: case 4: { /* y for a given y log10 x, x being anywhere or
+                       next to 1, by 1e-16 to 0.45 */
+    if (c == 4) {
+      uint64_t k = rnd() >> between(12, 63);
+      *x = enc(coin() ? E16 + k : E16 - k, BIAS - 16);
+    }
+    mpfr_t l;
+    mpfr_init2(l, 64);
+    o_log10(l, *x);
+    double t = coin() ? ts[below(6)]
+                      : (double)between(-142000, 128000) / 1000;
+    *y = da_of_double(t / mpfr_get_d(l, MPFR_RNDN));
+    mpfr_clear(l);
+    *y = (da){y->r + below(5) - 2};
+    return;
+  }
+  case 5: { /* the power d of a short decimal and a multiple of 1/d,
+               or about: most exact results are there */
+    int d = ds[below(9)], k = between(0, 3);
+    uint64_t g = 1 + below(40), p = 1;
+    for (int i = 0; i < d && p < HI; i++) p *= g;
+    *x = da_of_uint64_and_exp(p, -k * d);
+    *y = da_of_uint64_and_exp(below(25) * (10000 / d), -4);
+    if (!below(8)) *y = (da){y->r + below(3) - 1};
+    *y = either_sign(*y);
+    return;
+  }
+  case 6: /* y next to 4003.2, where it changes of scale, and x next
+             to 1 */
+    *x = enc(E16 + below(2 * E15) - E15, BIAS - 16);
+    *y = either_sign((da){enc(LO, BIAS - 12).r + below(2001) - 1000});
+    return;
+  default: { /* zeros, infinities, 1 and NaN */
+    static const uint64_t v[] = {0, SIGN, INF, SIGN | INF, NAN_R};
+    if (coin()) *x = (da){v[below(5)]};
+    else *y = (da){v[below(5)]};
+    if (coin()) *x = coin() ? DA_ONE : (da){v[below(5)]};
+  }
+  }
+}
+
 /* a pair for atan2 */
 static void arg_atan2(da *y, da *x) {
   /* ratios: 1, the start of the table, the tangents of the bottoms
@@ -689,10 +802,11 @@ static const struct fn {
   {"acos", da_acos, o_acos, arg_arcsine, 0.507, &inexact_sincos},
 };
 
-/* the n of the call of da_compound being checked, and the x of the
-   call of da_atan2, whose y is the argument of check */
+/* the n of the call of da_compound being checked, the x of the call
+   of da_atan2, whose y is the argument of check, and the y of the
+   call of da_powr */
 static int32_t compound_n;
-static da atan2_x;
+static da atan2_x, powr_y;
 
 /* the largest error of a section and the argument that produced it */
 struct worst { double err; da at; };
@@ -729,6 +843,7 @@ static void check(const struct fn *f, da x, da got, int flag,
     if (f->f == NULL && f->name[0] == 'c')
       printf("      n = %" PRId32 "\n", compound_n);
     if (f->f == NULL && f->name[0] == 'a') show("and x", atan2_x);
+    if (f->f == NULL && f->name[0] == 'p') show("y", powr_y);
     show("got", got);
     mpfr_printf("  exact = %.25Rg, error %.5f, bound %.3f\n", y, err,
                 f->bound);
@@ -861,6 +976,35 @@ static void section_atan2(long count) {
   printf(" = 0x%016" PRIx64 "\n", wx.r);
 }
 
+/* n random pairs for da_powr, checked and reported as above, with
+   the y of the largest error. A NaN argument checks as the first NaN
+   of the two, which must be returned. */
+static void section_powr(long count) {
+  static const struct fn f = {"powr", NULL, NULL, NULL, 0.507,
+                              &inexact_log};
+  struct worst w = {0, DA_ZERO};
+  da wy = DA_ZERO;
+  mpfr_t r;
+  mpfr_init2(r, PREC);
+  for (long i = 0; i < count; i++) {
+    da x;
+    arg_powr(&x, &powr_y);
+    da_inexact = 0;
+    da got = da_powr(x, powr_y);
+    int flag = da_inexact;
+    double before = w.err;
+    int inexact = o_powr(r, x, powr_y);
+    check(&f, is_nan(x.r) || !is_nan(powr_y.r) ? x : powr_y, got,
+          flag, r, inexact, &w);
+    if (w.err > before) wy = powr_y;
+  }
+  mpfr_clear(r);
+  report(f.name, count, f.bound, w);
+  printf("         with y = ");
+  da_print(wy);
+  printf(" = 0x%016" PRIx64 "\n", wy.r);
+}
+
 int main(int argc, char **argv) {
   long n = setup(argc, argv);
   mpfr_set_emin(mpfr_get_emin_min());
@@ -884,6 +1028,7 @@ int main(int argc, char **argv) {
   for (size_t i = TAN + 1; i < sizeof fns / sizeof *fns; i++)
     section(&fns[i], n);
   section_compound(n);
+  section_powr(n);
   section_atan2(n);
   printf("math: %ld checks, all passed\n", checks);
   return 0;

@@ -10,6 +10,7 @@
 
 #include <errno.h>
 #include <inttypes.h>
+#include <limits.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -36,6 +37,13 @@ static void expect(const char *what, da got, da want) {
   printf("FAIL %s\n", what);
   show("got", got);
   show("want", want);
+}
+
+static void expect_flag(const char *what, int want) {
+  checks++;
+  if (da_inexact == want) return;
+  failures++;
+  printf("FAIL %s: inexact flag %d, want %d\n", what, da_inexact, want);
 }
 
 /* ---- the constants of dec-alpha.h against their values ---- */
@@ -534,6 +542,67 @@ static const struct { const char *op, *x, *y, *z, *want; } cases[] = {
   {"compound", "inf", "-2", NULL, "0"},
   {"compound", "-2", "2", NULL, "nan"},
   {"compound", "-inf", "1", NULL, "nan"},
+  /* powr: the zeros, infinities and NaN of y log10 x, the first NaN
+     returned, then exact results, 10^(y log10 x) elsewhere, a y from
+     4003.2 on, which is finite only next to 1, and a y that leaves
+     1 as it is */
+  {"powr", "2", "0", NULL, "1"}, {"powr", "2", "-0", NULL, "1"},
+  {"powr", "1", "0", NULL, "1"}, {"powr", "1", "1e30", NULL, "1"},
+  {"powr", "1", "-1e-142", NULL, "1"},
+  {"powr", "0", "2", NULL, "0"}, {"powr", "-0", "2", NULL, "0"},
+  {"powr", "0", "-2", NULL, "inf"}, {"powr", "-0", "-2", NULL, "inf"},
+  {"powr", "0", "inf", NULL, "0"}, {"powr", "0", "-inf", NULL, "inf"},
+  {"powr", "inf", "2", NULL, "inf"}, {"powr", "inf", "-2", NULL, "0"},
+  {"powr", "inf", "inf", NULL, "inf"}, {"powr", "inf", "-inf", NULL, "0"},
+  {"powr", "2", "inf", NULL, "inf"}, {"powr", "2", "-inf", NULL, "0"},
+  {"powr", "0.5", "inf", NULL, "0"}, {"powr", "0.5", "-inf", NULL, "inf"},
+  {"powr", "0", "0", NULL, "nan"}, {"powr", "-0", "-0", NULL, "nan"},
+  {"powr", "inf", "0", NULL, "nan"}, {"powr", "1", "inf", NULL, "nan"},
+  {"powr", "1", "-inf", NULL, "nan"}, {"powr", "-1", "2", NULL, "nan"},
+  {"powr", "-1e-142", "0", NULL, "nan"},
+  {"powr", "-inf", "1", NULL, "nan"},
+  {"powr", "nan", "0", NULL, "nan"}, {"powr", "-nan", "nan", NULL, "-nan"},
+  {"powr", "1", "-nan", NULL, "-nan"}, {"powr", "-1", "nan", NULL, "nan"},
+  {"powr", "2", "3", NULL, "8"}, {"powr", "2", "-3", NULL, "0.125"},
+  {"powr", "4", "0.5", NULL, "2"}, {"powr", "6.25", "1.5", NULL, "15.625"},
+  {"powr", "0.0016", "-0.25", NULL, "5"},
+  {"powr", "1024", "0.1", NULL, "2"},
+  {"powr", "1e10", "0.3", NULL, "1000"},
+  {"powr", "3", "30", NULL, "205891132094649"},
+  {"powr", "1e-142", "0.5", NULL, "1e-71"},
+  {"powr", "1e-142", "1", NULL, "1e-142"},
+  {"powr", "4e128", "1", NULL, "4e128"},
+  {"powr", "0.1", "142", NULL, "1e-142"},
+  {"powr", "0.1", "143", NULL, "0"},
+  {"powr", "10", "128", NULL, "1e128"},
+  {"powr", "10", "128.7", NULL, "inf"},
+  {"powr", "1e128", "1.01", NULL, "inf"},
+  {"powr", "1e-142", "-1", NULL, "inf"},
+  {"powr", "2", "0.5", NULL, "1.414213562373095"},
+  {"powr", "0.3", "0.7", NULL, "0.4305116202499342"},
+  {"powr", "123456.789", "-2.5", NULL, "1.8672933780337504e-13"},
+  {"powr", "1.2", "1000", NULL, "1.517910089172302e79"},
+  {"powr", "1.2", "4004", NULL, "inf"}, {"powr", "0.5", "5000", NULL, "0"},
+  {"powr", "1.0001", "4004", NULL, "1.4923916708936241"},
+  {"powr", "1.0000000000000001", "1e16", NULL, "2.7182818284590451"},
+  {"powr", "0.9999999999999999", "1e16", NULL, "0.3678794411714423"},
+  {"powr", "1.0000000000000001", "4e18", NULL, "inf"},
+  {"powr", "0.9999999999999999", "1e30", NULL, "0"},
+  {"powr", "1.05", "1e-12", NULL, "1.0000000000000488"},
+  {"powr", "2", "1e-30", NULL, "1"},
+  /* the furthest found, 0.50220, 0.50211 and 0.50207 unit in the
+     last place off, and the two of before the centring, now the
+     nearest */
+  {"powr", "0.999999999999079", "-321517887351316.48", NULL,
+   "4.0031531875356064e128"},
+  {"powr", "1.0000000000000353", "-8049130924151877", NULL,
+   "3.9997421986501732e-124"},
+  {"powr", "0.9999999999999515", "5288743702475105", NULL,
+   "3.9966673257689738e-112"},
+  {"powr", "1.076724925591957", "4003.1996687736978", NULL,
+   "3.3250027901403303e128"},
+  {"powr", "1.0696208865976358", "3647.0030250603213", NULL,
+   "3.9943121373330571e106"},
   /* remainder: ties to even, signs, money, the four ways of an
      exponent gap (two decades lower, one lower, equal, higher), gaps
      over the whole range with subnormal divisors, special values */
@@ -611,7 +680,7 @@ static da apply(const char *op, da x, da y, da z) {
   case 'e': return op[5] == 'm' ? da_exp10m1(x) : da_exp10(x);
   case 'l': return op[5] == 'p' ? da_log10p1(x) : da_log10(x);
   case 'n': return da_neg(x);
-  case 'p': return da_pred(x);
+  case 'p': return op[1] == 'o' ? da_powr(x, y) : da_pred(x);
   case 'r': return op[1] == 'a' ? da_radians_of_degrees(x)
                                  : da_remainder(x, y);
   case 't': return da_tan(x);
@@ -795,6 +864,87 @@ static void test_int64_of_da(int arith) {
     if (DA_INT64_EXCEPTIONAL(ns[i]) == (i < 3)) continue;
     failures++;
     printf("FAIL DA_INT64_EXCEPTIONAL(%" PRId64 ")\n", ns[i]);
+  }
+}
+
+/* ---- int64_and_exp_of_da, da_ilogb and da_of_int64_and_exp: the
+   significand keeping its trailing zeros, at both ends of a decade
+   and in the subnormals, the logB of each, 15 or 16 above the exponent
+   of a normal, and the special values. da_of_int64_and_exp gives each
+   x back, but -0 as +0 and NaN as +-inf. ---- */
+
+static const struct {
+  const char *x; int64_t m; int e, logb;
+} decomposed[] = {
+  {"1", 10000000000000000, -16, 0}, {"-1", -10000000000000000, -16, 0},
+  {"5", 5000000000000000, -15, 0}, {"4", 40000000000000000, -16, 0},
+  {"999", 9990000000000000, -13, 2}, {"0.001", 10000000000000000, -19, -3},
+  {"4003199668773775", 4003199668773775, 0, 15},
+  {"9999999999999999", 9999999999999999, 0, 15},
+  {"10000000000000000", 10000000000000000, 0, 16},
+  {"40031996687737742", 40031996687737742, 0, 16},
+  {"-40031996687737742e112", -40031996687737742, 112, 128},
+  {"4003199668773775e-142", 4003199668773775, -142, -127},
+  {"4003199668773774e-142", 4003199668773774, -142, -127},
+  {"1e-142", 1, -142, -142}, {"-123e-142", -123, -142, -140},
+  {"999e-142", 999, -142, -140}, {"1000e-142", 1000, -142, -139},
+  {"0", 0, -142, INT_MIN}, {"-0", 0, -142, INT_MIN},
+  {"inf", 4003199668773775, 113, INT_MAX},
+  {"-inf", -4003199668773775, 113, INT_MAX},
+  {"nan", 4003199668773776, 113, -INT_MAX},
+  {"-nan", -4003199668773776, 113, -INT_MAX},
+};
+
+/* rounding, ties, overflow and underflow with the sign of m */
+static const struct {
+  int64_t m; int e; const char *want; int inexact;
+} composed[] = {
+  {-7, 0, "-7", 0}, {-25, -3, "-0.025", 0}, {0, 30000, "0", 0},
+  {INT64_MIN, 0, "-9223372036854776000", 1},
+  {INT64_MAX, -3, "9223372036854776", 1},
+  {-100079991719344365, 0, "-100079991719344360", 1},
+  {-100079991719344375, 0, "-100079991719344380", 1},
+  {-4, 128, "-4e128", 0}, {-5, 128, "-inf", 1}, {-1, 30000, "-inf", 1},
+  {-1, -142, "-1e-142", 0}, {-5, -143, "-0", 1}, {-6, -143, "-1e-142", 1},
+  {-15, -143, "-2e-142", 1}, {7, -30000, "0", 1},
+};
+
+static void test_int64_and_exp(int arith) {
+  char what[100];
+  for (unsigned i = 0; i < sizeof decomposed / sizeof *decomposed; i++) {
+    const char *s = decomposed[i].x;
+    da x = val(s);
+    checks++;
+    da_inexact = 0;
+    da_int64_and_exp p = int64_and_exp_of_da(x);
+    int flag = da_inexact;
+    int logb = da_ilogb(x);
+    int logb_flag = arith && (logb == INT_MIN || logb == INT_MAX
+                              || logb == -INT_MAX);
+    if (p.m != decomposed[i].m || p.e != decomposed[i].e || flag
+        || logb != decomposed[i].logb || da_inexact != logb_flag) {
+      failures++;
+      printf("FAIL int64_and_exp_of_da and da_ilogb of %s: %" PRId64
+             " %d, logb %d, inexact flags %d %d, want %" PRId64
+             " %d, logb %d, inexact flags 0 %d\n", s, p.m, p.e, logb,
+             flag, da_inexact, decomposed[i].m, decomposed[i].e,
+             decomposed[i].logb, logb_flag);
+    }
+    uint64_t pos = x.r & ~SIGN;
+    da back = pos == 0 ? DA_ZERO
+            : pos > INF ? (da){INF | (x.r & SIGN)} : x;
+    snprintf(what, sizeof what, "da_of_int64_and_exp back to %s", s);
+    da_inexact = 0;
+    expect(what, da_of_int64_and_exp(p.m, p.e), back);
+    expect_flag(what, arith && pos >= INF);
+  }
+  for (unsigned i = 0; i < sizeof composed / sizeof *composed; i++) {
+    snprintf(what, sizeof what, "da_of_int64_and_exp %" PRId64 " %d",
+             composed[i].m, composed[i].e);
+    da_inexact = 0;
+    expect(what, da_of_int64_and_exp(composed[i].m, composed[i].e),
+           val(composed[i].want));
+    expect_flag(what, arith && composed[i].inexact);
   }
 }
 
@@ -1194,6 +1344,17 @@ static const struct {
   {"compound", "1", "55", NULL, 0},
   {"compound", "nan", "0", NULL, 0}, {"compound", "0", "7", NULL, 0},
   {"compound", "-1", "-3", NULL, 0}, {"compound", "inf", "-2", NULL, 0},
+  {"powr", "2", "3", NULL, 0}, {"powr", "2", "-3", NULL, 0},
+  {"powr", "4", "0.5", NULL, 0}, {"powr", "6.25", "1.5", NULL, 0},
+  {"powr", "0.0016", "-0.25", NULL, 0}, {"powr", "1024", "0.1", NULL, 0},
+  {"powr", "1e-142", "0.5", NULL, 0}, {"powr", "3", "30", NULL, 0},
+  {"powr", "7", "20", NULL, 1}, {"powr", "3", "-1", NULL, 1},
+  {"powr", "9", "-0.5", NULL, 1}, {"powr", "2", "0.5", NULL, 1},
+  {"powr", "1", "1e30", NULL, 0}, {"powr", "2", "1e-30", NULL, 1},
+  {"powr", "10", "128", NULL, 0}, {"powr", "10", "128.7", NULL, 1},
+  {"powr", "0.1", "143", NULL, 1}, {"powr", "1.2", "4004", NULL, 1},
+  {"powr", "0", "-2", NULL, 0}, {"powr", "2", "inf", NULL, 0},
+  {"powr", "0", "0", NULL, 0}, {"powr", "nan", "1", NULL, 0},
   {"atan2", "1", "1", NULL, 0}, {"atan2", "0", "-5", NULL, 0},
   {"atan2", "-inf", "-inf", NULL, 0}, {"atan2", "1", "inf", NULL, 0},
   {"atan2", "1", "2", NULL, 1}, {"atan2", "1e-142", "1e128", NULL, 1},
@@ -1240,13 +1401,6 @@ static const struct { const char *spec, *in; int inexact; } flagged_p[] = {
   {".17g", "0.1", 0}, {"e", "nan", 0},
 };
 
-static void expect_flag(const char *what, int want) {
-  checks++;
-  if (da_inexact == want) return;
-  failures++;
-  printf("FAIL %s: inexact flag %d, want %d\n", what, da_inexact, want);
-}
-
 static void test_inexact(void) {
   char what[200], buf[32];
   da_inexact = 0;
@@ -1276,6 +1430,7 @@ static void test_inexact(void) {
     expect_flag(what, arith && flagged_q[i].inexact);
   }
   test_int64_of_da(arith);
+  test_int64_and_exp(arith);
   for (size_t i = 0; i < sizeof multiplied / sizeof *multiplied; i++) {
     da x = val(multiplied[i].x);
     snprintf(what, sizeof what, "mul_int64 %s %" PRId64 " %d",
