@@ -2,8 +2,11 @@ CC = gcc
 CFLAGS = -std=c11 -O2 -Wall -Wextra -Wno-parentheses -fno-math-errno
 
 # The library is built without and with the inexact flag (see the
-# README), and each test program is linked with both.
-LIB = dec-alpha.o da_printing.o da_sincos.o da_log.o
+# README), and each test program is linked with both. da_addsub.o
+# holds da_add and da_sub on x86-64 ELF targets, where dec-alpha.o
+# leaves them out, and nothing elsewhere; it does not raise the flag,
+# so dec-alpha-inexact.o keeps the C ones.
+LIB = dec-alpha.o da_addsub.o da_printing.o da_sincos.o da_log.o
 LIB_INEXACT = dec-alpha-inexact.o da_printing-inexact.o \
               da_sincos-inexact.o da_log-inexact.o
 TESTS = test-fixed test-fixed-inexact test-random test-random-inexact \
@@ -29,6 +32,9 @@ test-math-random: test-math-random.o $(LIB)
 
 test-math-random-inexact: test-math-random.o $(LIB_INEXACT)
 	$(CC) $(CFLAGS) -o $@ $^ -lmpfr -lgmp
+
+da_addsub.o: da_addsub.S
+	$(CC) $(CFLAGS) -c -o $@ $<
 
 dec-alpha-inexact.o: dec-alpha.c
 	$(CC) $(CFLAGS) -DDA_INEXACT -c -o $@ $<

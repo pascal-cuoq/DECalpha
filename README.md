@@ -180,7 +180,10 @@ integers the representations transformed by
 The library is the files `dec-alpha.c`, `da_printing.c`,
 `da_sincos.c` and `da_log.c`, with their interface in `dec-alpha.h`
 and what they share among themselves in `da_internal.h`, and `demo.c`
-is a program that shows it off.
+is a program that shows it off. On x86-64 ELF targets, `da_add` and
+`da_sub` come instead from `da_addsub.S`, written in assembly, unless
+`dec-alpha.c` is compiled with `DA_INEXACT` (see below), since the
+assembly does not raise the flag.
 `dec-alpha.c` holds the arithmetic, the comparisons and the conversions
 from and to strings, and depends on nothing beyond `sqrt` from
 `math.h`, whose binary floating-point root seeds `da_sqrt`.[^fenv]

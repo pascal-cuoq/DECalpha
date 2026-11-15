@@ -208,7 +208,7 @@ static int reduce(uint64_t pos, uint64_t *pm, int *pe) {
     e = -15;
     // below 4.0032 degrees, back to a significand and its exponent
     if (m < DECADE_LO)
-      e = split(da_of_uint64_and_biased_exp(m, 127).r, &m);
+      e = split(da_of_uint64_and_biased_exp(m, 127, 0).r, &m);
   }
   *pm = m;
   *pe = e;

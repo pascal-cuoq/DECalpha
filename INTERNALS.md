@@ -112,6 +112,11 @@ settle the result on their own as exact or as zero. Square root and
 quantization do not use it: their rounding has no division to share,
 and each decides inline.
 
+All of them, `da_wrap` included, also take the sign of the result,
+which they put on every value they return, zero and infinity
+included. An operation can then end with a jump to one of them
+rather than with a call followed by its own `or` of the sign.
+
 [^div]: I have not managed to make either GCC or Clang emit the
 straight processor instruction when the target processor has it. This
 and a couple of other annoyances could be fixed by making an x86-64

@@ -86,11 +86,12 @@ static inline int bit_width(uint64_t x) {
 extern const uint64_t da_powers[20];
 
 /* The closest DEC α value to i * 10^(exp-142), exp being the
-   exponent of the representation, defined in dec-alpha.c: the fast
-   path of da_of_uint64, and the normalization of a small integer after
-   a cancellation. */
+   exponent of the representation, with the sign given, 0 or the sign
+   bit, zero included: the fast path of da_of_uint64, and the
+   normalization of a small integer after a cancellation, both of
+   which can then jump to it. Defined in dec-alpha.c. */
 /*@ requires 0 <= exp < EXP_INFNAN; */
-da da_of_uint64_and_biased_exp(uint64_t i, int exp);
+da da_of_uint64_and_biased_exp(uint64_t i, int exp, uint64_t sign);
 
 /* The inexact flag, raised where results are rounded when the file
    is compiled with DA_INEXACT defined, and untouched otherwise: */

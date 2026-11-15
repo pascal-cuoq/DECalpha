@@ -499,7 +499,7 @@ da da_log10(da dx) {
   uint64_t z = (ulll)(a << (62 - w)) * inv >> 58; // Q68
   uint64_t W = horner(ATANH, 6, (ulll)z * z >> 72);
   ulll base = ((ulll)(e + 16) << 64) + 2 * (ulll)T[i];
-  if (!base) exp = split(da_of_uint64_and_biased_exp(a, 125).r, &a)
+  if (!base) exp = split(da_of_uint64_and_biased_exp(a, 125, 0).r, &a)
                  + 159;
   ulll rho = high((ulll)(a << (62 - w)) * inv, W) >> 62; // z W, Q64
   ulll r = base + negate(rho, below);
@@ -545,7 +545,7 @@ static ulll log10_1p(uint64_t x, uint64_t pos, ulll *V) {
         sd /= 10;
         e++;
       } else if (sd < DECADE_LO) // x next to -1
-        e = split(da_of_uint64_and_biased_exp(sd, e + 142).r, &sd);
+        e = split(da_of_uint64_and_biased_exp(sd, e + 142, 0).r, &sd);
     }
     int w = bit_width(sd);        // 52 to 56
     uint64_t top = sd >> (w - 3); // 4 to 7

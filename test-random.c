@@ -21,7 +21,7 @@
 
 /* internal to the library, declared in da_internal.h, whose other names
    would clash with those of the oracle */
-da da_of_uint64_and_biased_exp(uint64_t i, int exp);
+da da_of_uint64_and_biased_exp(uint64_t i, int exp, uint64_t sign);
 
 static da signed_da(uint64_t m, int neg) {
   return (da){m | (neg ? SIGN : 0)};
@@ -496,7 +496,7 @@ static void test_of_uint64(long n) {
     int e = i % 3 == 0 ? exp_rand() : between(0, 2) * 127;
     ROUNDING(check2("of_uint64_and_biased_exp", (da){v},
                     (da){(uint64_t)e},
-                    da_of_uint64_and_biased_exp(v, e), mk(v, e)));
+                    da_of_uint64_and_biased_exp(v, e, 0), mk(v, e)));
     /* the exponents of the representation, past both of its ends, and
        up to +-30000, beyond which the oracle need not go */
     int f = i % 7 == 0 ? (coin() ? between(-30000, 30000)
