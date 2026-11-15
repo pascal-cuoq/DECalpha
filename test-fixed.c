@@ -665,6 +665,15 @@ static const struct { const char *op, *x, *y, *z, *want; } cases[] = {
      that of (1 + x)^n, 0.533 off before ten to the x shared its
      kernel with ten to the x less one, now the nearest */
   {"log10p1", "-0.0766207474649391", NULL, NULL, "-0.034619887864544777"},
+  /* the same for the logarithm, next to 1 the log10(1 + x) of x - 1,
+     and the five furthest found of the logarithm, from 0.5000082 to
+     0.5000080 unit in the last place off */
+  {"log10", "0.9233792525350609", NULL, NULL, "-0.034619887864544777"},
+  {"log10", "1.0830357635006636", NULL, NULL, "0.034642797931456556"},
+  {"log10", "0.9223984931726162", NULL, NULL, "-0.035081415174927734"},
+  {"log10", "0.9230086901416068", NULL, NULL, "-0.034794210065333642"},
+  {"log10", "0.9254379570165203", NULL, NULL, "-0.033652691798773875"},
+  {"log10", "0.9268193824622153", NULL, NULL, "-0.033004892438853091"},
   {"compound", "0.14137206964754852", "-2114", NULL,
    "3.9702054456360776e-122"},
   /* the furthest found of ten to the x, of ten to the x less one and

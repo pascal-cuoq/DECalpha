@@ -316,7 +316,7 @@ being named after those of `float.h`, and declares the functions:
   may be wanted in: one `da_mul_int64` by 180/π or π/180 to 19 digits,
   within 0.503 and 0.502 unit in the last place;
 * `da_exp10` and `da_log10`, in `da_log.c`, ten to the power x and the
-  logarithm in base ten, within 0.501 and 0.511 unit in the last place.
+  logarithm in base ten, both within 0.501 unit in the last place.
   The base makes the reduction of the argument exact, as degrees do for the
   angles: `da_exp10` of an integer is the power of ten, `da_log10` of
   a power of ten is the integer, and they are otherwise inexact;
@@ -332,8 +332,8 @@ being named after those of `float.h`, and declares the functions:
 * `da_ln_of_log10`, also in `da_log.c`, a logarithm in base ten
   converted to the natural one: one `da_mul_int64` by ln 10 to 19
   digits, within 0.501 unit in the last place. Applied to `da_log10`
-  and `da_log10p1`, it gives ln x and ln(1 + x) within 1.68 and 1.66
-  units in the last place;
+  and `da_log10p1`, it gives ln x and ln(1 + x) within 1.66 units in
+  the last place;
 * `da_compound(x, n)`, also in `da_log.c`, (1 + `x`)^`n` for an
   `int32_t` `n`, IEEE 754's `compound`: what a unit grows to in `n`
   periods at the rate `x`, from which annuities and loan payments

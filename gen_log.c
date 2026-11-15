@@ -12,7 +12,6 @@
 #define HI UINT64_C(40031996687737742)
 #define ZONES 14 // quarters of octaves from DECADE_LO to DECADE_HI
 #define ZONE_E16 5 // the zone of 10^16
-#define RAISE 2 // of the constant term of ATANH, in units of Q64
 #define NEG_POWERS_LEN 27 // 10^-17-j for j from 0 to 25, then 0
 
 static mpfr_t LN10;
@@ -229,26 +228,13 @@ int main(void)
     }
   assert(mpfr_cmp_ui_2exp(z, 1, -4) < 0);
   mpfr_sqr(top, z, MPFR_RNDN);
-  err = remez(C, atanh_over, inverse, top, 6);
-  for (int k = 0; k < 6; k++)
-    assert(mpfr_sgn(C[k]) > 0);
-  // Next to 1, the truncations of the inverse and of the products
-  // all make the logarithm smaller: the constant term is that much
-  // above its fit, which halves the largest error there.
-  bias(C[5], RAISE, 64);
-  printf("// 2 / ln 10 atanh(z) / z in z^2, z up to %.4f, Q64, the\n",
-         mpfr_get_d(z, MPFR_RNDN));
-  printf("// constant term %d units above\n", RAISE);
-  table("ATANH", 6, 64, 0);
-  fprintf(stderr, "atanh(z) / z: relative error %.2e\n", err);
-
-  // the same function to about 2^-73, for log10(1 + x)
-  mpfr_sqr(top, z, MPFR_RNDN);
+  // to about 2^-73 of its value
   err = remez(C, atanh_over, inverse, top, 7);
   for (int k = 0; k < 7; k++)
     assert(mpfr_sgn(C[k]) > 0);
-  puts("// the same to degree 6, its terms of degree 1 to 6 in Q65 and");
-  puts("// its constant term in Q128");
+  printf("// 2 / ln 10 atanh(z) / z in z^2, z up to %.4f, to degree 6, "
+         "its\n", mpfr_get_d(z, MPFR_RNDN));
+  puts("// terms of degree 1 to 6 in Q65 and its constant term in Q128");
   table("ATANH_WIDE", 6, 65, 0);
   wide("ATANH0", C[6]);
   puts("");

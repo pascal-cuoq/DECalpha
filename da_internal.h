@@ -35,6 +35,15 @@ static inline int bit_width(uint64_t x) {
 }
 #endif
 
+/* NOINLINE keeps a function shared by several callers out of them:
+   Clang otherwise copies the kernel of the logarithms into each, 800
+   bytes for a call. */
+#if defined(__GNUC__)
+#define NOINLINE __attribute__((noinline))
+#else
+#define NOINLINE
+#endif
+
 /* X86_64_DIVQ(q, r, hi, lo, d) sets q and r to the quotient and the
    remainder of hi * 2^64 + lo by d, all of 64 bits, with x86-64's divq,
    which requires hi to be below d for the quotient to fit in 64 bits. C

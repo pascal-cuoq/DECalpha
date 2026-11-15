@@ -819,7 +819,7 @@ static const struct fn {
   {"tan", da_tan, NULL, arg_trig, 0.519, &inexact_sincos},
   {"exp10", da_exp10, o_exp10, arg_exp10, 0.501, &inexact_log},
   {"exp10m1", da_exp10m1, o_exp10m1, arg_exp10m1, 0.503, &inexact_log},
-  {"log10", da_log10, o_log10, arg_log10, 0.511, &inexact_log},
+  {"log10", da_log10, o_log10, arg_log10, 0.501, &inexact_log},
   {"log10p1", da_log10p1, o_log10p1, arg_log10p1, 0.501, &inexact_log},
   {"degrees", da_degrees_of_radians, o_degrees, arg_degrees, 0.503,
    &inexact_arith},

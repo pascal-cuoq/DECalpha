@@ -272,7 +272,7 @@ da da_degrees_of_radians(da x);
 da da_radians_of_degrees(da x);
 
 /* Ten to the power x and the logarithm in base ten, in da_log.c,
-   within 0.501 and 0.511 unit in the last place of the exact value. Base
+   both within 0.501 unit in the last place of the exact value. Base
    ten makes the reduction of the argument exact, and so are the results
    that can be: da_exp10 of an integer n from -142 to 128 is 10^n,
    da_log10 of 10^n is n, and da_log10(1) is +0. da_exp10 overflows
@@ -307,9 +307,9 @@ da da_log10p1(da x);
 
 /* x times ln 10, in da_log.c, within 0.501 unit in the last place of
    the exact value: for a logarithm x in base ten, the natural one.
-   da_ln_of_log10(da_log10(x)) is ln x within 1.68 units in the last
-   place, and da_ln_of_log10(da_log10p1(x)) ln(1 + x) within 1.66:
-   the second rounding adds 0.5, and the error of the first, counted
+   da_ln_of_log10(da_log10(x)) is ln x within 1.66 units in the last
+   place, and da_ln_of_log10(da_log10p1(x)) ln(1 + x) as well: the
+   second rounding adds 0.5, and the error of the first, counted
    in units in the last place, grows by up to ln 10 when the product
    stays in the decade of x. The inexact flag is raised unless x is a
    zero, an infinity or NaN, when dec-alpha.c is built to raise it. */
