@@ -30,15 +30,15 @@ formats, although the decimal formats specified in IEEE 754-2008 do
 not have these properties. These properties are also absent from
 .NET's 128-bit decimal format and Douglas Crockford's DEC64 format.
 
-Being available as a C library also distinguishes DEC α from both.
-Its only exotic requirement is a 128-bit integer type, so it should
-work with many old compilers as long as they target a 64-bit
-processor, and with many 32-bit processors given a modern compiler.
-This should include the eponymous architecture: GCC still targets
-it, and though it does not implement `_BitInt` there, it provides
-`__int128` there as on every 64-bit target, as it has since GCC 4.6
-(C11's `_Thread_local` needs GCC 4.9). `test-fixed` passes there,
-built with GCC 11 and run under QEMU.
+Being available as a C library also distinguishes DEC α from both. Its
+only exotic requirement is a 128-bit integer type, so it should work
+with many old compilers as long as they target a 64-bit processor, and
+with many 32-bit processors given a modern compiler. This should
+include the eponymous architecture, DEC Alpha: GCC still targets it,
+and though it does not implement `_BitInt` there, it provides
+`__int128` as on every 64-bit target, as it has since GCC 4.6 (C11's
+`_Thread_local` needs GCC 4.9). `test-fixed`, cross-compiled with
+GCC 11, passes under QEMU.
 
 ## Representation
 
@@ -273,9 +273,9 @@ being named after those of `float.h`, and declares the functions:
   single rounding: the product by an integer, or by a constant of 18 or
   19 digits, more than a `da` holds;
 * `da_quantize(da x, int e, int mode)`, `x` rounded to a multiple of
-  10^e, which is IEEE 754's `quantize` without the restriction on the
+  10^`e`, which is IEEE 754's `quantize` without the restriction on the
   number of digits of the result: a value too large to have digits below
-  10^e is returned unchanged. The rounding direction is an argument,
+  10^`e` is returned unchanged. The rounding direction is an argument,
   one of `DA_TIES_TO_EVEN`, `DA_TIES_TO_AWAY`, `DA_TOWARD_ZERO`,
   `DA_TOWARD_POSITIVE` and `DA_TOWARD_NEGATIVE`, the five of IEEE 754,
   or `DA_AWAY_FROM_ZERO`. Ties away from zero is the rule of the euro
@@ -334,16 +334,17 @@ being named after those of `float.h`, and declares the functions:
   digits, within 0.501 unit in the last place. Applied to `da_log10`
   and `da_log10p1`, it gives ln x and ln(1 + x) within 1.68 and 1.66
   units in the last place;
-* `da_compound(x, n)`, also in `da_log.c`, (1 + x)^n for an `int32_t`
-  n, IEEE 754's `compound`: what a unit grows to in n periods at the
-  rate x, from which annuities and loan payments follow, within 0.508
-  unit in the last place. The results that are DEC α values are
-  exact, `da_compound(0.05, 3)` being 1.157625 and
+* `da_compound(x, n)`, also in `da_log.c`, (1 + `x`)^`n` for an
+  `int32_t` `n`, IEEE 754's `compound`: what a unit grows to in `n`
+  periods at the rate `x`, from which annuities and loan payments
+  follow, within 0.508 unit in the last place. The results that are
+  DEC α values are exact, `da_compound(0.05, 3)` being 1.157625 and
   `da_compound(0.25, -1)` 0.8, and `da_compound(NaN, 0)` is 1, as in
   IEEE 754;
-* `da_powr(x, y)`, also in `da_log.c`, x^y for x ≥ 0, IEEE 754's `powr`,
-  within 0.507 unit in the last place. The results that
-  are representable in DEC α are exact, `da_powr(6.25, 1.5)` being 15.625;
+* `da_powr(x, y)`, also in `da_log.c`, `x`^`y` for `x` ≥ 0,
+  IEEE 754's `powr`, within 0.507 unit in the last place. The results
+  that are representable in DEC α are exact, `da_powr(6.25, 1.5)` being
+  15.625;
 * `da_compare`, returning −1, 0, 1 or `DA_UNORDERED` (which is 2, so
   that comparing the result to 0 with `<`, `<=`, `==` or `!=` gives the
   IEEE 754 quiet predicate of that name, and `>` and `>=` are obtained by
@@ -440,27 +441,33 @@ Conversion from binary floating-point raises many questions that you
 had better answer explicitly by choosing the exact formatter you pass
 to `snprintf` to print your floating-point value into a buffer, which
 can then be converted, losslessly or not depending on choices you'll
-have made, to da.
+have made, to `da`.
 
-If you have `0.1f`, do you want the da 0.1 or 0.10000000149011612?
+If you have `0.1f`, do you want the `da` 0.1 or 0.10000000149011612?
 Both are correct results depending on what you intended.
 
 If you print your doubles with `%.16e`, the classic round-trip
-formatter, be aware that some of them will be rounded upon conversion
-to da, and that some of those will not round-trip back to the same
-double. This path also rounds twice: the nearest da to every double
-is only guaranteed from `%.34e`. The double `0x1.b6c57169b81e7p-419`
-is exactly
+formatter, be aware that those whose 17 digits form an integer above
+40031996687737742, or that are below 4.003199668773775E-127, will be
+rounded again upon conversion to `da`, and that some of those will not
+round-trip back to the same double. Printing with any of `%.17e` to
+`%.33e` before parsing as a `da` also rounds twice
+(see https://en.wikipedia.org/wiki/Rounding#Double_rounding).
+A single print guarantees the nearest `da` to every double only from
+`%.34e`; the algorithm provided in `conversion_from_double.md`
+obtains it from fewer digits. To illustrate, the double
+`0x1.b6c57169b81e7p-419` is exactly:
 
 1.265989274452397850000000000000000353…E-126
 
-and printed with between 18 and 34 significant digits, it ends in 5,
-which `strtoda` rounds to the even 1.2659892744523978E-126, when the
-nearest da is 1.2659892744523979E-126. No double has a longer run of
-zeros or nines after the last digit that da keeps. On why such a bound
-exists, see this fascinating answer by Mark Dickinson to a more
-general question of mine on Stack Overflow, about runs of 0 or 9
-anywhere in the decimal expansion of a double:
+This double, printed with between 18 and 34 significant digits, ends
+in 5 followed only by zeros. The function `strtoda` then (correctly)
+rounds it to the even 1.2659892744523978E-126, whereas the nearest
+`da` would have been 1.2659892744523979E-126. No double has a longer
+run of zeros or nines after the last digit that `da` keeps. On why
+such a bound exists, see this fascinating answer by Mark Dickinson to
+a more general question of mine on Stack Overflow, about runs of 0 or
+9 anywhere in the decimal expansion of a double:
 https://stackoverflow.com/a/20302431/139746
 
 ### Conversion to or from IEEE 754 decimal floating-point
@@ -477,7 +484,7 @@ in ASCII as a workaround.
 Honestly, if you need these functions at some point of your
 computation, you might be better off doing the entire computation in
 binary floating-point. See the opening paragraph of this README about
-constants not chosen by humans, such as e. If you only need `ln`,
+constants not chosen by humans, such as e. If you only need ln,
 `da_ln_of_log10` converts the result of `da_log10` or `da_log10p1`: a
 conversion after the function costs one more rounding. No such
 conversion is provided for exp, because it would come before the
