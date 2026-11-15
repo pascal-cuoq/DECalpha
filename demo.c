@@ -202,6 +202,8 @@ int main(void)
   da_print(da_mul_int64(da_of_uint64(180), 1745329251994329577,
                         -20));
   puts(" (180 degrees in radians)");
+  da_print(da_radians_of_degrees(da_of_uint64(180)));
+  puts(" (the same by da_radians_of_degrees)");
   puts("\nCompound interest:");
   da rate = strtoda("0.05", NULL);
   da_print(da_compound(rate, 3));puts(" (1.05^3, exact)");

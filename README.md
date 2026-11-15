@@ -286,9 +286,22 @@ being named after those of `float.h`, and declares the functions:
   of the values `da_sin` and `da_cos` return: they share the
   reduction and the polynomials, so the pair costs about a third
   more than one of them;
-* `da_degrees_of_radians`, also in `da_sincos.c`, an angle in radians
-  converted for the functions above: one `da_mul_int64` by 180/π
-  to 19 digits, within 0.503 unit in the last place;
+* `da_atan2`, `da_asin` and `da_acos`, the inverse functions in
+  degrees, IEEE 754's `atan2Pi`, `asinPi` and `acosPi` times 180,
+  within 0.505, 0.507 and 0.507 unit in the last place. `da_atan2`
+  turns the point by the nearest angle of the sine and cosine table,
+  so that a polynomial takes what is left, from one 128-bit division
+  of its two coordinates and a second one for the quotient that
+  turn leaves; `da_asin` and `da_acos` are `da_atan2` of x and
+  √(1 − x²), whose integer root costs a third division. Their exact
+  results are the multiples of 45 and of 30 that Niven's theorem
+  allows, with the signed zeros and the limits at the infinities of
+  `atan2Pi`;
+* `da_degrees_of_radians` and `da_radians_of_degrees`, also in
+  `da_sincos.c`, an angle in radians converted for the functions
+  above, and one in degrees for the radians their results may be
+  wanted in: one `da_mul_int64` by 180/π or π/180 to 19 digits,
+  within 0.503 and 0.502 unit in the last place;
 * `da_exp10` and `da_log10`, in `da_log.c`, ten to the power x and the
   logarithm in base ten, within 0.501 and 0.511 unit in the last place.
   The base makes the reduction of the argument exact, as degrees do for the

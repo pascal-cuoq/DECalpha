@@ -331,6 +331,70 @@ static int o_degrees(mpfr_t y, da x) {
   return inexact;
 }
 
+/* y = x, to the precision of y, with the sign of a zero, which fr_of
+   drops */
+static void fr_signed(mpfr_t y, da x) {
+  fr_of(y, x);
+  if (mpfr_zero_p(y)) mpfr_setsign(y, y, x.r >> 63, MPFR_RNDN);
+}
+
+/* y radians in degrees, y times 180 / pi */
+static void in_degrees(mpfr_t y) {
+  mpfr_t pi;
+  mpfr_init2(pi, PREC);
+  mpfr_const_pi(pi, MPFR_RNDN);
+  mpfr_mul_ui(y, y, 180, MPFR_RNDN);
+  mpfr_div(y, y, pi, MPFR_RNDN);
+  mpfr_clear(pi);
+}
+
+/* x degrees in radians, x times pi / 180, irrational for a finite x
+   other than zero, which keeps its sign */
+static int o_radians(mpfr_t y, da x) {
+  mpfr_t pi;
+  mpfr_init2(pi, PREC);
+  mpfr_const_pi(pi, MPFR_RNDN);
+  fr_signed(y, x);
+  int inexact = mpfr_regular_p(y) != 0;
+  mpfr_mul(y, y, pi, MPFR_RNDN);
+  mpfr_div_ui(y, y, 180, MPFR_RNDN);
+  mpfr_clear(pi);
+  return inexact;
+}
+
+/* the arcsine and the arccosine in degrees: by Niven's theorem,
+   rational for x 0, ±0.5 and ±1 only, and the NaN of the others
+   beyond ±1 is exact */
+static int o_arcsine(mpfr_t y, da x, int cosine) {
+  fr_signed(y, x);
+  int exact = !mpfr_number_p(y) || mpfr_zero_p(y)
+              || mpfr_cmpabs_ui(y, 1) >= 0 || mpfr_cmp_d(y, 0.5) == 0
+              || mpfr_cmp_d(y, -0.5) == 0;
+  if (cosine) mpfr_acos(y, y, MPFR_RNDN);
+  else mpfr_asin(y, y, MPFR_RNDN);
+  in_degrees(y);
+  return !exact;
+}
+static int o_asin(mpfr_t y, da x) { return o_arcsine(y, x, 0); }
+static int o_acos(mpfr_t y, da x) { return o_arcsine(y, x, 1); }
+
+/* the angle of (x, y) in degrees, from mpfr_atan2, which has the
+   zeros, the limits at the infinities and the signs of IEEE 754: by
+   Niven's theorem, rational only when x or y is zero or infinite, or
+   when |x| = |y| */
+static int o_atan2(mpfr_t r, da y, da x) {
+  mpfr_t b;
+  mpfr_init2(b, PREC);
+  fr_signed(r, y);
+  fr_signed(b, x);
+  int exact = !mpfr_regular_p(r) || !mpfr_regular_p(b)
+              || mpfr_cmpabs(r, b) == 0;
+  mpfr_atan2(r, r, b, MPFR_RNDN);
+  in_degrees(r);
+  mpfr_clear(b);
+  return !exact;
+}
+
 /* ---- random arguments ---- */
 
 static da either_sign(da x) { return (da){x.r | rnd() & SIGN}; }
@@ -497,11 +561,106 @@ static da arg_degrees(void) {
   }
 }
 
+static da arg_radians(void) {
+  switch (below(4)) {
+  case 0: return any();
+  case 1: /* a subnormal or zero result, or one of the smallest
+             normal ones */
+    return either_sign((da){below(enc(LO, 2).r)});
+  case 2: /* a result next to the top of a decade, where the error of
+             the constant weighs the most */
+    return either_sign((da){enc(UINT64_C(22936644556890634),
+                                exp_rand()).r - (rnd() >> 24)});
+  default: return either_sign(enc(sd_rand(), exp_rand()));
+  }
+}
+
+/* the representation of the value of the numeral s plus k */
+static da near(const char *s, int k) {
+  return (da){strtoda(s, NULL).r + (uint64_t)(int64_t)k};
+}
+
+static da arg_arcsine(void) {
+  /* 1/sqrt(2), where s and x swap, and the x of t = 9/128 for the
+     arcsine and for the arccosine, where the table takes over */
+  static const char *const t[] = {"1", "0.5", "0.7071067811865476",
+                                  "0.07013933466922019",
+                                  "0.997537204184465"};
+  switch (below(6)) {
+  case 0: return any();
+  case 1: /* from -1 to 1 */
+    return either_sign(da_of_uint64_and_exp(below(E16 + 1), -16));
+  case 2: /* next to those */
+    return either_sign(near(t[below(5)], between(-1000, 1000)));
+  case 3: /* next to 1, by 1e-16 to 0.5 */
+    return either_sign(enc(E16 - (rnd() >> between(10, 63)),
+                           BIAS - 16));
+  case 4: /* below 0.4, down to the subnormals */
+    return either_sign((da){below(enc(LO, BIAS - 16).r)});
+  default: /* where the results are exact */
+    return either_sign(near(t[below(2)], 0));
+  }
+}
+
+/* a pair for atan2 */
+static void arg_atan2(da *y, da *x) {
+  /* ratios: 1, the start of the table, the tangents of the bottoms
+     of the decades 4.0032 and 40.032, of the points of the table and
+     where its estimated index changes */
+  static const char *const r[] = {
+    "1", "0.0703125", "0.06998292998518323", "0.8400517212957063",
+    "0.06998292998443885", "0.14957232417338134", "0.23105936832127544",
+    "0.3155674191243948", "0.4043835540164027", "0.49904363365697807",
+    "0.6014498232931555", "0.714041120746263", "0.8400517212944427",
+    "0.983919241674671", "0.08536585365853659", "0.18292682926829268",
+    "0.2804878048780488", "0.3780487804878049", "0.47560975609756095",
+    "0.573170731707317", "0.6707317073170732", "0.7682926829268293",
+    "0.8658536585365854"};
+  int e = between(20, 240);
+  *x = either_sign(enc(sd_rand(), e));
+  switch (below(7)) {
+  case 0: /* anything */
+    *y = any();
+    *x = any();
+    break;
+  case 1: /* exponents a few decades apart, the table and next to it */
+    *y = enc(sd_rand(), e + between(-3, 3));
+    break;
+  case 2: /* next to the ratios above */
+    *y = near(r[below(23)], 0);
+    *y = (da){da_mul(*x, *y).r + below(2001) - 1000};
+    break;
+  case 3: /* exponents far apart: a result next to 0, 90 or 180,
+             subnormal or zero */
+    *y = enc(sd_rand(), e - between(3, 20));
+    if (coin()) *y = enc(sd_rand(), between(0, e - 3));
+    break;
+  case 4: /* a subnormal operand */
+    *y = (da){below(LO)};
+    if (coin()) *x = enc(sd_rand(), between(0, 40));
+    break;
+  case 5: { /* a uniform angle */
+    da_pair p = da_sincos(femto(below(360 * E15)));
+    *y = da_mul_int64(p.sin, 1, e - BIAS);
+    *x = da_mul_int64(p.cos, 1, e - BIAS);
+    break;
+  }
+  default: /* a zero or an infinity */
+    *y = (da){coin() ? 0 : INF};
+  }
+  *y = either_sign(*y);
+  if (coin()) {
+    da t = *y;
+    *y = *x;
+    *x = t;
+  }
+}
+
 /* ---- the tests ---- */
 
 /* whether da_sincos.c, da_log.c and dec-alpha.c, whose da_mul_int64
-   rounds for da_degrees_of_radians, were built with the inexact flag:
-   main probes the library. */
+   rounds for da_degrees_of_radians and da_radians_of_degrees, were
+   built with the inexact flag: main probes the library. */
 static int inexact_sincos, inexact_log, inexact_arith;
 
 /* The functions, sin, cos and tan first, in the order of the bits of
@@ -524,10 +683,16 @@ static const struct fn {
   {"log10p1", da_log10p1, o_log10p1, arg_log10p1, 0.501, &inexact_log},
   {"degrees", da_degrees_of_radians, o_degrees, arg_degrees, 0.503,
    &inexact_arith},
+  {"radians", da_radians_of_degrees, o_radians, arg_radians, 0.502,
+   &inexact_arith},
+  {"asin", da_asin, o_asin, arg_arcsine, 0.507, &inexact_sincos},
+  {"acos", da_acos, o_acos, arg_arcsine, 0.507, &inexact_sincos},
 };
 
-/* the n of the call of da_compound being checked */
+/* the n of the call of da_compound being checked, and the x of the
+   call of da_atan2, whose y is the argument of check */
 static int32_t compound_n;
+static da atan2_x;
 
 /* the largest error of a section and the argument that produced it */
 struct worst { double err; da at; };
@@ -561,7 +726,9 @@ static void check(const struct fn *f, da x, da got, int flag,
   if (unlikely(why)) {
     failure(f->name, why);
     show("x", x);
-    if (f->f == NULL) printf("      n = %" PRId32 "\n", compound_n);
+    if (f->f == NULL && f->name[0] == 'c')
+      printf("      n = %" PRId32 "\n", compound_n);
+    if (f->f == NULL && f->name[0] == 'a') show("and x", atan2_x);
     show("got", got);
     mpfr_printf("  exact = %.25Rg, error %.5f, bound %.3f\n", y, err,
                 f->bound);
@@ -665,6 +832,35 @@ static void section_compound(long count) {
   printf("         with n = %" PRId32 "\n", wn);
 }
 
+/* n random pairs for da_atan2, checked and reported as above, with
+   the x of the largest error. A NaN argument checks as the first NaN
+   of the two, which must be returned. */
+static void section_atan2(long count) {
+  static const struct fn f = {"atan2", NULL, NULL, NULL, 0.505,
+                              &inexact_sincos};
+  struct worst w = {0, DA_ZERO};
+  da wx = DA_ZERO;
+  mpfr_t r;
+  mpfr_init2(r, PREC);
+  for (long i = 0; i < count; i++) {
+    da y;
+    arg_atan2(&y, &atan2_x);
+    da_inexact = 0;
+    da got = da_atan2(y, atan2_x);
+    int flag = da_inexact;
+    double before = w.err;
+    int inexact = o_atan2(r, y, atan2_x);
+    check(&f, is_nan(y.r) || !is_nan(atan2_x.r) ? y : atan2_x, got,
+          flag, r, inexact, &w);
+    if (w.err > before) wx = atan2_x;
+  }
+  mpfr_clear(r);
+  report(f.name, count, f.bound, w);
+  printf("         with x = ");
+  da_print(wx);
+  printf(" = 0x%016" PRIx64 "\n", wx.r);
+}
+
 int main(int argc, char **argv) {
   long n = setup(argc, argv);
   mpfr_set_emin(mpfr_get_emin_min());
@@ -688,6 +884,7 @@ int main(int argc, char **argv) {
   for (size_t i = TAN + 1; i < sizeof fns / sizeof *fns; i++)
     section(&fns[i], n);
   section_compound(n);
+  section_atan2(n);
   printf("math: %ld checks, all passed\n", checks);
   return 0;
 }

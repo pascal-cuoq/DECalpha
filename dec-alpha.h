@@ -206,11 +206,30 @@ da_pair da_sincos(da x);
    or infinite for an argument of the form 45*n. */
 da da_tan(da x);
 
-/* x radians in degrees, for the functions above, in da_sincos.c,
-   within 0.503 unit in the last place of the exact value. The inexact
-   flag is raised unless x is a zero, an infinity or NaN, π being
-   irrational, when dec-alpha.c is built to raise it. */
+/* The inverse functions, in degrees, in da_sincos.c: IEEE 754's
+   atan2Pi, asinPi and acosPi times 180, within 0.505, 0.507 and 0.507
+   unit in the last place of the exact value. da_atan2(y, x) is the
+   angle of the point (x, y), from -180 to 180, with the sign of y
+   even when it is zero: da_atan2(±0, x) is ±0 for x positive or +0
+   and ±180 for x negative or -0, da_atan2(y, ±0) is ±90 for a
+   nonzero y, and the infinities give ±45, ±135, ±0, ±180 and ±90 as
+   limits. da_asin is from -90 to 90 and da_acos from 0 to 180, both
+   NaN for |x| above 1, da_asin keeping the sign of a zero. The
+   inexact flag is raised unless the result is exact, which by
+   Niven's theorem happens only for multiples of 45 from da_atan2,
+   when x or y is zero or infinite or |x| = |y|, and of 30 from the
+   others, when x is 0, ±0.5 or ±1. */
+da da_atan2(da y, da x);
+da da_asin(da x);
+da da_acos(da x);
+
+/* x radians in degrees, for the functions above, and x degrees in
+   radians, for their results, in da_sincos.c, within 0.503 and 0.502
+   unit in the last place of the exact value. The inexact flag is
+   raised unless x is a zero, an infinity or NaN, π being irrational,
+   when dec-alpha.c is built to raise it. */
 da da_degrees_of_radians(da x);
+da da_radians_of_degrees(da x);
 
 /* Ten to the power x and the logarithm in base ten, in da_log.c,
    within 0.501 and 0.511 unit in the last place of the exact value. Base

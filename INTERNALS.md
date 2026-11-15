@@ -53,7 +53,10 @@ The command `make check` builds and runs three test programs:
     powers of ten and neighbors of 1 for `da_log10`, the x of
     `da_log10p1` whose 1 + x is a power of ten, or next to 1 or to 0,
     down to the subnormals, or at the ends of the zone around 1,
-    results at the top of a decade for `da_degrees_of_radians`.
+    results at the top of a decade for `da_degrees_of_radians` and
+    `da_radians_of_degrees`, and subnormal ones for the latter,
+    neighbors of ±1, ±0.5 and 1/√2 for `da_asin` and `da_acos`, and of
+    the x where the table of the arctangent takes over.
     `da_compound` has a section of its own, whose arguments are pairs:
     rates with six decimals over up to 1200 periods, short decimals
     with small n, where most exact results are, an n that brings
@@ -61,7 +64,11 @@ The command `make check` builds and runs three test programs:
     and x next to 0 with any n. Its oracle computes the power as a
     rational for |n| up to 64, which tells whether the result is
     exact; for a larger |n|, the result is exact only when 1 + x is a
-    power of ten.
+    power of ten. `da_atan2` has one too: pairs of any kind, with
+    exponents a few decades apart, with ratios next to 1 and to the
+    tangents where the table, its index and the decade of the result
+    change, with exponents far apart, a subnormal operand, a zero or
+    an infinity, or on a circle, at a uniform angle.
 
     The error is in units in the last place of the exact result,
     which are of three kinds: 10^e inside a decade, 8 × 10^e in the

@@ -299,6 +299,54 @@ static const struct { const char *op, *x, *y, *z, *want; } cases[] = {
   {"tan", "89", NULL, NULL, "57.289961630759424"},
   {"tan", "89.99999999999999", NULL, NULL, "5729577951308232"},
   {"tan", "1e128", NULL, NULL, "-5.6712818196177096"},
+  /* arctangent: the zeros and limits of atan2Pi, the first NaN
+     returned, values in the table, below it, next to 180 and 90, a
+     subnormal result and an underflow */
+  {"atan2", "0", "1", NULL, "0"}, {"atan2", "-0", "1", NULL, "-0"},
+  {"atan2", "0", "-1", NULL, "180"}, {"atan2", "-0", "-1", NULL, "-180"},
+  {"atan2", "0", "0", NULL, "0"}, {"atan2", "-0", "0", NULL, "-0"},
+  {"atan2", "0", "-0", NULL, "180"}, {"atan2", "-0", "-0", NULL, "-180"},
+  {"atan2", "1", "0", NULL, "90"}, {"atan2", "-1", "-0", NULL, "-90"},
+  {"atan2", "inf", "inf", NULL, "45"},
+  {"atan2", "inf", "-inf", NULL, "135"},
+  {"atan2", "-inf", "inf", NULL, "-45"},
+  {"atan2", "-inf", "-inf", NULL, "-135"},
+  {"atan2", "1", "inf", NULL, "0"}, {"atan2", "-1", "-inf", NULL, "-180"},
+  {"atan2", "inf", "-1", NULL, "90"}, {"atan2", "2", "2", NULL, "45"},
+  {"atan2", "-3", "3", NULL, "-45"},
+  {"atan2", "1e128", "-1e128", NULL, "135"},
+  {"atan2", "nan", "1", NULL, "nan"}, {"atan2", "1", "-nan", NULL, "-nan"},
+  {"atan2", "-nan", "nan", NULL, "-nan"},
+  {"atan2", "1", "2", NULL, "26.565051177077989"},
+  {"atan2", "2", "1", NULL, "63.43494882292201"},
+  {"atan2", "3", "-4", NULL, "143.13010235415598"},
+  {"atan2", "0.0703125", "1", NULL, "4.021990177020111"},
+  {"atan2", "1e-142", "3e-142", NULL, "18.434948822922011"},
+  {"atan2", "-1", "1e-5", NULL, "-89.99942704220489"},
+  {"atan2", "1e-5", "-1", NULL, "179.99942704220489"},
+  {"atan2", "1e-20", "-1", NULL, "180"},
+  {"atan2", "1e-130", "1e10", NULL, "5.73e-139"},
+  {"atan2", "1e-142", "1e128", NULL, "0"},
+  {"atan2", "-1e-142", "1e128", NULL, "-0"},
+  /* arcsine and arccosine: the exact results, NaN beyond 1, next to
+     1, where the root is small, and a subnormal argument */
+  {"asin", "0", NULL, NULL, "0"}, {"asin", "-0", NULL, NULL, "-0"},
+  {"asin", "0.5", NULL, NULL, "30"}, {"asin", "-0.5", NULL, NULL, "-30"},
+  {"asin", "1", NULL, NULL, "90"}, {"asin", "-1", NULL, NULL, "-90"},
+  {"asin", "1.0000000000000002", NULL, NULL, "nan"},
+  {"asin", "-inf", NULL, NULL, "nan"},
+  {"asin", "-nan", NULL, NULL, "-nan"},
+  {"asin", "0.25", NULL, NULL, "14.477512185929924"},
+  {"asin", "0.7071067811865476", NULL, NULL, "45.00000000000001"},
+  {"asin", "0.9999999999999999", NULL, NULL, "89.99999918971532"},
+  {"asin", "1e-142", NULL, NULL, "5.7e-141"},
+  {"acos", "0", NULL, NULL, "90"}, {"acos", "-0", NULL, NULL, "90"},
+  {"acos", "0.5", NULL, NULL, "60"}, {"acos", "-0.5", NULL, NULL, "120"},
+  {"acos", "1", NULL, NULL, "0"}, {"acos", "-1", NULL, NULL, "180"},
+  {"acos", "2", NULL, NULL, "nan"},
+  {"acos", "-0.3", NULL, NULL, "107.45760312372209"},
+  {"acos", "0.9999999999999999", NULL, NULL, "8.102846845413955e-7"},
+  {"acos", "1e-20", NULL, NULL, "90"},
   /* radians to degrees: the special values unchanged, pi and its
      fractions, a subnormal argument, and both sides of the threshold
      of overflow */
@@ -315,6 +363,29 @@ static const struct { const char *op, *x, *y, *z, *want; } cases[] = {
   {"degrees", "-6e-142", NULL, NULL, "-344e-142"},
   {"degrees", "6.986e126", NULL, NULL, "40026831567839309e112"},
   {"degrees", "6.987e126", NULL, NULL, "inf"},
+  /* degrees to radians: the special values unchanged, multiples of
+     15 degrees, 1 radian back, the subnormal results on either side
+     of half the smallest, the largest value and results at the top
+     of a decade and in its gap */
+  {"radians", "0", NULL, NULL, "0"}, {"radians", "-0", NULL, NULL, "-0"},
+  {"radians", "inf", NULL, NULL, "inf"},
+  {"radians", "-inf", NULL, NULL, "-inf"},
+  {"radians", "nan", NULL, NULL, "nan"},
+  {"radians", "-nan", NULL, NULL, "-nan"},
+  {"radians", "180", NULL, NULL, "3.1415926535897932"},
+  {"radians", "-90", NULL, NULL, "-1.5707963267948966"},
+  {"radians", "30", NULL, NULL, "0.5235987755982989"},
+  {"radians", "45", NULL, NULL, "0.7853981633974483"},
+  {"radians", "1", NULL, NULL, "0.017453292519943296"},
+  {"radians", "57.29577951308232", NULL, NULL, "1"},
+  {"radians", "28e-142", NULL, NULL, "0"},
+  {"radians", "29e-142", NULL, NULL, "1e-142"},
+  {"radians", "-29e-142", NULL, NULL, "-1e-142"},
+  {"radians", "4.0031996687737742e128", NULL, NULL,
+   "6.986901483484879e126"},
+  {"radians", "2.2936644556890634", NULL, NULL,
+   "0.040031996687737741"},
+  {"radians", "2.293664455689064", NULL, NULL, "0.04003199668773775"},
   /* ten to the x: exact for the integers, overflow and underflow at
      their thresholds, subnormal results, and arguments too small to
      move the result from 1 */
@@ -509,11 +580,16 @@ static const struct { const char *op, *x, *y, *z, *want; } cases[] = {
    "3.9702054456360776e-122"},
   /* the furthest found of ten to the x, of ten to the x less one and
      of (1 + x)^n with their shared kernel, 0.50034, 0.50211 and
-     0.50486 unit in the last place off: the exact values are that
+     0.50693 unit in the last place off: the exact values are that
      much beyond the midpoint, on the other side of the result */
   {"exp10", "0.6024072520298856", NULL, NULL, "4.0031996683151447"},
   {"exp10m1", "-0.016188810788167496", NULL, NULL,
    "-0.036589912771653346"},
+  {"compound", "0.12618549665288234", "-2391", NULL,
+   "3.9871006979879199e-124"},
+  /* the furthest of (1 + x)^n found before, 0.50497 and 0.50486 off */
+  {"compound", "3.1346178646754917e-6", "94467153", NULL,
+   "4.0031013872718992e128"},
   {"compound", "0.159404", "772", NULL, "3.8838393448358033e49"},
 };
 
@@ -524,7 +600,9 @@ static da apply(const char *op, da x, da y, da z) {
   case '*': return da_mul(x, y);
   case '/': return da_div(x, y);
   case 'f': return da_fma(x, y, z);
-  case 'a': return da_abs(x);
+  case 'a': return op[1] == 'b' ? da_abs(x)
+                 : op[1] == 't' ? da_atan2(x, y)
+                 : op[1] == 's' ? da_asin(x) : da_acos(x);
   case 'c': return op[2] == 'p' ? da_copysign(x, y)
                  : op[2] == 'm' ? da_compound(x, (int32_t)int64_of_da(
                                     y, 0, DA_TIES_TO_EVEN))
@@ -534,7 +612,8 @@ static da apply(const char *op, da x, da y, da z) {
   case 'l': return op[5] == 'p' ? da_log10p1(x) : da_log10(x);
   case 'n': return da_neg(x);
   case 'p': return da_pred(x);
-  case 'r': return da_remainder(x, y);
+  case 'r': return op[1] == 'a' ? da_radians_of_degrees(x)
+                                 : da_remainder(x, y);
   case 't': return da_tan(x);
   default: return op[1] == 'q' ? da_sqrt(x) : op[1] == 'i' ? da_sin(x)
                                                            : da_succ(x);
@@ -1115,11 +1194,22 @@ static const struct {
   {"compound", "1", "55", NULL, 0},
   {"compound", "nan", "0", NULL, 0}, {"compound", "0", "7", NULL, 0},
   {"compound", "-1", "-3", NULL, 0}, {"compound", "inf", "-2", NULL, 0},
+  {"atan2", "1", "1", NULL, 0}, {"atan2", "0", "-5", NULL, 0},
+  {"atan2", "-inf", "-inf", NULL, 0}, {"atan2", "1", "inf", NULL, 0},
+  {"atan2", "1", "2", NULL, 1}, {"atan2", "1e-142", "1e128", NULL, 1},
+  {"asin", "0", NULL, NULL, 0}, {"asin", "0.5", NULL, NULL, 0},
+  {"asin", "-1", NULL, NULL, 0}, {"asin", "0.25", NULL, NULL, 1},
+  {"asin", "2", NULL, NULL, 0}, {"asin", "1e-142", NULL, NULL, 1},
+  {"acos", "-0.5", NULL, NULL, 0}, {"acos", "0", NULL, NULL, 0},
+  {"acos", "0.3", NULL, NULL, 1}, {"acos", "nan", NULL, NULL, 0},
   {"degrees", "0", NULL, NULL, 0}, {"degrees", "-inf", NULL, NULL, 0},
   {"degrees", "nan", NULL, NULL, 0}, {"degrees", "1", NULL, NULL, 1},
   {"degrees", "3.1415926535897932", NULL, NULL, 1},
   {"degrees", "1e-142", NULL, NULL, 1},
   {"degrees", "1e128", NULL, NULL, 1},
+  {"radians", "-0", NULL, NULL, 0}, {"radians", "inf", NULL, NULL, 0},
+  {"radians", "nan", NULL, NULL, 0}, {"radians", "180", NULL, NULL, 1},
+  {"radians", "1e-142", NULL, NULL, 1},
   {"rem", "1e128", "7e-142", NULL, 0}, {"rem", "1", "3", NULL, 0},
   {"rem", "1", "0", NULL, 0},
 };
