@@ -907,6 +907,18 @@ static int o_compare(da x, da y) {
   return (c > 0) - (c < 0);
 }
 
+static da o_min(da x, da y) {
+  if (is_nan(x.r)) return x;
+  if (is_nan(y.r)) return y;
+  return o_total_order(x, y) <= 0 ? x : y;
+}
+
+static da o_max(da x, da y) {
+  if (is_nan(x.r)) return x;
+  if (is_nan(y.r)) return y;
+  return o_total_order(x, y) >= 0 ? x : y;
+}
+
 static void test_compare(long n) {
   for (long i = 0; i < n; i++) {
     da x = da_rand(), y;
@@ -921,6 +933,8 @@ static void test_compare(long n) {
     check2("compare", x, y, (da){da_compare(x, y)}, (da){o_compare(x, y)});
     check2("total_order", x, y, (da){da_total_order(x, y)},
            (da){o_total_order(x, y)});
+    check2("min", x, y, da_min(x, y), o_min(x, y));
+    check2("max", x, y, da_max(x, y), o_max(x, y));
   }
 }
 

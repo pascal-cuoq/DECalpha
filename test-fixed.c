@@ -1028,6 +1028,12 @@ static void test_ordering(void) {
              ordered[i].y);
     expect(what, (da){(uint64_t)da_total_order(x, y)},
            (da){(uint64_t)ordered[i].total});
+    if (ordered[i].cmp == DA_UNORDERED) continue;
+    /* without NaN, minimum and maximum follow the total order */
+    snprintf(what, sizeof what, "min %s %s", ordered[i].x, ordered[i].y);
+    expect(what, da_min(x, y), ordered[i].total < 0 ? x : y);
+    snprintf(what, sizeof what, "max %s %s", ordered[i].x, ordered[i].y);
+    expect(what, da_max(x, y), ordered[i].total < 0 ? y : x);
   }
   /* NaNs of different payloads: the total order follows the
      representation, reversed on the negative side */
@@ -1036,6 +1042,15 @@ static void test_ordering(void) {
          (da){(uint64_t)-1});
   expect("total_order -nan payloads",
          (da){(uint64_t)da_total_order(da_neg(a), da_neg(b))}, (da){1});
+  /* minimum and maximum return the first NaN operand, of either sign,
+     even against an infinity */
+  da one = val("1");
+  expect("min nan nan", da_min(a, da_neg(b)), a);
+  expect("max -nan nan", da_max(da_neg(b), a), da_neg(b));
+  expect("min -inf nan", da_min(DA_MINUS_INFINITY, b), b);
+  expect("max inf -nan", da_max(DA_INFINITY, da_neg(a)), da_neg(a));
+  expect("min nan 1", da_min(a, one), a);
+  expect("max 1 -nan", da_max(one, da_neg(b)), da_neg(b));
 }
 
 /* ---- NaN propagation: the first NaN operand is returned unchanged,

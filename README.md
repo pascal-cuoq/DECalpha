@@ -34,6 +34,11 @@ Being available as a C library also distinguishes DEC α from both.
 Its only exotic requirement is a 128-bit integer type, so it should
 work with many old compilers as long as they target a 64-bit
 processor, and with many 32-bit processors given a modern compiler.
+This should include the eponymous architecture: GCC still targets
+it, and though it does not implement `_BitInt` there, it provides
+`__int128` there as on every 64-bit target, as it has since GCC 4.6
+(C11's `_Thread_local` needs GCC 4.9). `test-fixed` passes there,
+built with GCC 11 and run under QEMU.
 
 ## Representation
 
@@ -217,10 +222,11 @@ alone.
 
 The command `make` builds the demonstration with the project's warning
 flags and with `-fno-math-errno`, which lets compilers inline `sqrt` as
-a single instruction on common 64-bit processors, so that no math
+a single instruction on processors that have one, so that no math
 library is needed at link time. Without this flag, GCC keeps a fallback
-call for a negative argument that cannot occur and the program must be
-linked with `-lm`.
+call for a negative argument that cannot occur, and the program must be
+linked with `-lm`, as it must on processors without a square root
+instruction.
 
 The header defines the type `da`, whose representation `r` is public,
 the constants `DA_DECADE_LO` and `DA_DECADE_HI`, the values `DA_ZERO`,
@@ -356,6 +362,9 @@ being named after those of `float.h`, and declares the functions:
   IEEE 754 quiet predicate of that name, and `>` and `>=` are obtained by
   swapping the arguments), and `da_total_order`, the −1, 0 or 1 of the
   total order above, for sorting;
+* `da_min` and `da_max`, IEEE 754's `minimum` and `maximum`, for which
+  −0 is less than +0 and which return their first NaN operand, as the
+  arithmetic operations do;
 * `da_to_string(char buf[DA_STRING_SIZE], da x)`, which writes the exact
   value to `buf` in the style of C's `%g` with 17 significant digits:
   positional notation such as `0.1` or `1000` when the leading digit has

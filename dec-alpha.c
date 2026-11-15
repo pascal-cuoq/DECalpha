@@ -976,3 +976,18 @@ int da_compare(da x, da y) {
   if ((posx | posy) == 0) return 0;
   return da_total_order(x, y);
 }
+
+/* The first NaN operand, if any, as for the arithmetic operations; then
+   total_key orders -0 below +0, as IEEE 754's minimum and maximum
+   require, and the other values as their numbers. */
+da da_min(da x, da y) {
+  if ((x.r & ~SIGN_MASK) > DA_INFINITY.r) return x;
+  if ((y.r & ~SIGN_MASK) > DA_INFINITY.r) return y;
+  return total_key(x.r) < total_key(y.r) ? x : y;
+}
+
+da da_max(da x, da y) {
+  if ((x.r & ~SIGN_MASK) > DA_INFINITY.r) return x;
+  if ((y.r & ~SIGN_MASK) > DA_INFINITY.r) return y;
+  return total_key(x.r) > total_key(y.r) ? x : y;
+}

@@ -178,6 +178,12 @@ int da_compare(da x, da y);
    being ordered by their representation. Suitable for sorting. */
 int da_total_order(da x, da y);
 
+/* The lesser and the greater of x and y, as IEEE 754's minimum and
+   maximum: -0 is less than +0, and the first NaN operand, if any, is
+   returned unchanged, as by the arithmetic operations. */
+da da_min(da x, da y);
+da da_max(da x, da y);
+
 /* The next value toward +inf and toward -inf, as IEEE 754's nextUp and
    nextDown. The successor of both zeros is the smallest positive
    subnormal, and that of the smallest negative subnormal is -0. NaN is
