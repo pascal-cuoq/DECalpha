@@ -236,6 +236,11 @@ int main(void)
   puts(" (2^0.5)");
   da_print(da_powr(da_compound(rate, 1), strtoda("0.25", NULL)));
   puts(" (what a unit grows to in a quarter at 5% a year)");
+  da_print(da_exp(one));
+  puts(" (e)");
+  da_print(da_exp(rate));
+  puts(" (what a unit grows to in a year at 5%, compounded"
+       " continuously)");
   puts("\nlog10(1 + x) and 10^x - 1 next to 0:");
   da tiny = strtoda("1e-20", NULL);
   da_print(da_log10(da_add(one, tiny)));

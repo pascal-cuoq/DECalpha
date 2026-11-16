@@ -48,6 +48,8 @@ The command `make check` builds and runs three test programs:
     the hard cases: multiples of 15 degrees, where the exact results
     are, neighbors of multiples of 45 degrees, small angles, integers
     and the thresholds of overflow and underflow for `da_exp10`,
+    the same thresholds and x next to ±5e-17, where the result
+    starts to round to 1, for `da_exp`,
     integers, x next to 0 and to ±1/32, where the kernel of ten to
     the x takes over, and to -17 for `da_exp10m1`,
     powers of ten and neighbors of 1 for `da_log10`, the x of

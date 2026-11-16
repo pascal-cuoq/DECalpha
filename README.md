@@ -330,6 +330,11 @@ branch of an `if` is invalid after it. It declares the functions:
   The base makes the reduction of the argument exact, as degrees do for the
   angles: `da_exp10` of an integer is the power of ten, `da_log10` of
   a power of ten is the integer, and they are otherwise inexact;
+* `da_exp`, also in `da_log.c`, e to the power x, IEEE 754's `exp`,
+  within 0.501 unit in the last place: 10^y for y = x log10 e, which
+  one product by a table of log10(e) 10^−16−t takes to 118 bits, so
+  that the reduction costs no more than that of `da_exp10`. It is
+  exact for 0 only, e^x being irrational elsewhere;
 * `da_exp10m1`, also in `da_log.c`, 10^x − 1, IEEE 754's `exp10m1`
   and the inverse of `da_log10p1`, within 0.503 unit in the last
   place: 10^x is never rounded, so that `da_exp10m1(1e-20)` is
@@ -489,19 +494,25 @@ directions. decimal32 converts exactly to DEC α, and DEC α exactly to
 decimal128. Keeping that in mind, you can always go through printing
 in ASCII as a workaround.
 
-### exp and ln
+### ln and trigonometric functions in radians
 
 Honestly, if you need these functions at some point of your
 computation, you might be better off doing the entire computation in
 binary floating-point. See the opening paragraph of this README about
-constants not chosen by humans, such as e. If you only need ln,
-`da_ln_of_log10` converts the result of `da_log10` or `da_log10p1`: a
-conversion after the function costs one more rounding. No such
-conversion is provided for exp, because it would come before the
-function and result in very large relative error for arguments away
-from 0. The conversion to degrees for the trigonometric functions
-is provided because users are expected to use it for small angles
-only.
+constants not chosen by humans, such as π and e. This said,
+`da_ln_of_log10` converts the result of `da_log10` or `da_log10p1` to
+a natural logarithm, at the cost of an additional rounding, and
+`da_degrees_of_radians` and `da_radians_of_degrees` can similarly be
+applied before the direct trigonometric functions to make them take
+radians, or after the inverse trigonometric functions to make them
+return radians. Before the direct functions, this is for small angles
+only: applied to a million radians, the conversion naturally causes a
+large error in the result.
+
+No such conversion is provided for `exp`, because it would come before
+the function and result in very large relative error for arguments
+away from 0. Instead, `da_exp` makes that conversion itself, to 118
+bits, which keeps it within 0.501 unit in the last place.
 
 ### Other rounding modes
 

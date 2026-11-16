@@ -460,6 +460,38 @@ static const struct { const char *op, *x, *y, *z, *want; } cases[] = {
   {"exp10", "inf", NULL, NULL, "inf"}, {"exp10", "-inf", NULL, NULL, "0"},
   {"exp10", "nan", NULL, NULL, "nan"},
   {"exp10", "-nan", NULL, NULL, "-nan"},
+  /* e to the x: exact for 0 only, overflow and underflow at their
+     thresholds, the least x of each first, subnormal results, and
+     arguments too small to move the result from 1, on both sides of
+     4.0032e-17, below which the table of log10(e) 10^-16-t ends */
+  {"exp", "0", NULL, NULL, "1"}, {"exp", "-0", NULL, NULL, "1"},
+  {"exp", "1", NULL, NULL, "2.7182818284590452"},
+  {"exp", "-1", NULL, NULL, "0.36787944117144232"},
+  {"exp", "0.6931471805599453", NULL, NULL, "2"},
+  {"exp", "2.302585092994046", NULL, NULL, "10.000000000000003"},
+  {"exp", "-2.302585092994046", NULL, NULL, "0.09999999999999997"},
+  {"exp", "0.001", NULL, NULL, "1.0010005001667083"},
+  {"exp", "-0.001", NULL, NULL, "0.999000499833375"},
+  {"exp", "10", NULL, NULL, "22026.465794806717"},
+  {"exp", "-10", NULL, NULL, "4.539992976248485e-5"},
+  {"exp", "100", NULL, NULL, "2.6881171418161354e43"},
+  {"exp", "1e-16", NULL, NULL, "1.0000000000000001"},
+  {"exp", "-1e-16", NULL, NULL, "0.9999999999999999"},
+  {"exp", "4.0031996687737742e-17", NULL, NULL, "1"},
+  {"exp", "-4.0031996687737742e-17", NULL, NULL, "1"},
+  {"exp", "4.003199668773775e-17", NULL, NULL, "1"},
+  {"exp", "-1e-142", NULL, NULL, "1"},
+  {"exp", "296.11798586178793", NULL, NULL, "4.0031996687737545e128"},
+  {"exp", "296.11798586178794", NULL, NULL, "inf"},
+  {"exp", "-300", NULL, NULL, "5.14820022241e-131"},
+  {"exp", "-320", NULL, NULL, "1.061e-139"},
+  {"exp", "-327.66023038571443", NULL, NULL, "1e-142"},
+  {"exp", "-327.66023038571444", NULL, NULL, "0"},
+  {"exp", "inf", NULL, NULL, "inf"}, {"exp", "-inf", NULL, NULL, "0"},
+  {"exp", "nan", NULL, NULL, "nan"}, {"exp", "-nan", NULL, NULL, "-nan"},
+  /* the furthest found, 0.50048 unit in the last place off: the
+     exact value is 0.00048 below the midpoint */
+  {"exp", "-281.84645001198941", NULL, NULL, "3.9413228917322817e-123"},
   /* ten to the x less one: exact for the integers from -16 to 16,
      relative precision next to 0, down to the subnormals, both sides
      of 1/32, where the kernel takes over, and of the thresholds of -1
@@ -726,7 +758,8 @@ static da apply(const char *op, da x, da y, da z) {
                                     y, 0, DA_TIES_TO_EVEN))
                  : da_cos(x);
   case 'd': return da_degrees_of_radians(x);
-  case 'e': return op[5] == 'm' ? da_exp10m1(x) : da_exp10(x);
+  case 'e': return !op[3] ? da_exp(x)
+                 : op[5] == 'm' ? da_exp10m1(x) : da_exp10(x);
   case 'l': return op[1] == 'n' ? da_ln_of_log10(x)
                  : op[5] == 'p' ? da_log10p1(x) : da_log10(x);
   case 'n': return da_neg(x);
@@ -1383,6 +1416,11 @@ static const struct {
   {"exp10", "1e-30", NULL, NULL, 1}, {"exp10", "-143", NULL, NULL, 1},
   {"exp10", "129", NULL, NULL, 1}, {"exp10", "inf", NULL, NULL, 0},
   {"exp10", "-inf", NULL, NULL, 0}, {"exp10", "nan", NULL, NULL, 0},
+  {"exp", "0", NULL, NULL, 0}, {"exp", "-0", NULL, NULL, 0},
+  {"exp", "1", NULL, NULL, 1}, {"exp", "1e-142", NULL, NULL, 1},
+  {"exp", "1e-30", NULL, NULL, 1}, {"exp", "296.2", NULL, NULL, 1},
+  {"exp", "-327.7", NULL, NULL, 1}, {"exp", "inf", NULL, NULL, 0},
+  {"exp", "-inf", NULL, NULL, 0}, {"exp", "nan", NULL, NULL, 0},
   {"exp10m1", "0", NULL, NULL, 0}, {"exp10m1", "16", NULL, NULL, 0},
   {"exp10m1", "-16", NULL, NULL, 0}, {"exp10m1", "17", NULL, NULL, 1},
   {"exp10m1", "-17", NULL, NULL, 1}, {"exp10m1", "0.5", NULL, NULL, 1},

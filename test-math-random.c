@@ -163,6 +163,15 @@ static int o_exp10(mpfr_t y, da x) {
   return !exact;
 }
 
+/* e^x is rational for x = 0 only; the limits at the infinities are
+   exact. */
+static int o_exp(mpfr_t y, da x) {
+  fr_of(y, x);
+  int exact = !mpfr_number_p(y) || mpfr_zero_p(y);
+  mpfr_exp(y, y, MPFR_RNDN);
+  return !exact;
+}
+
 /* 10^x - 1, from expm1(x ln 10), which needs no rounding of 10^x: an
    integer x from -16 to 16 gives an exact result, -1 for -inf too,
    a larger integer one that needs more than 17 digits. A zero keeps
@@ -507,6 +516,23 @@ static da arg_exp10(void) {
   }
 }
 
+static da arg_exp(void) {
+  switch (below(4)) {
+  case 0: return any();
+  case 1: /* below 4, down to 4e-21, where the result rounds to 1 */
+    return either_sign(enc(sd_rand(), between(BIAS - 36, BIAS - 16)));
+  case 2: { /* next to the thresholds of overflow and of underflow,
+               and to 5e-17, where the result starts to round to 1 */
+    static const char *const t[] = {"296.11798586178794",
+                                    "-327.66023038571444", "5e-17",
+                                    "-5e-17"};
+    return (da){strtoda(t[below(4)], NULL).r + below(1001) - 500};
+  }
+  default: /* where the result is finite and not 0, or about */
+    return either_sign(femto(below(330 * E15)));
+  }
+}
+
 static da arg_exp10m1(void) {
   switch (below(7)) {
   case 0: return any();
@@ -819,6 +845,7 @@ static const struct fn {
   {"cos", da_cos, NULL, arg_trig, 0.504, &inexact_sincos},
   {"tan", da_tan, NULL, arg_trig, 0.519, &inexact_sincos},
   {"exp10", da_exp10, o_exp10, arg_exp10, 0.501, &inexact_log},
+  {"exp", da_exp, o_exp, arg_exp, 0.501, &inexact_log},
   {"exp10m1", da_exp10m1, o_exp10m1, arg_exp10m1, 0.503, &inexact_log},
   {"log10", da_log10, o_log10, arg_log10, 0.501, &inexact_log},
   {"log10p1", da_log10p1, o_log10p1, arg_log10p1, 0.501, &inexact_log},

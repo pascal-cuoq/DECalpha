@@ -13,6 +13,7 @@
 #define ZONES 14 // quarters of octaves from DECADE_LO to DECADE_HI
 #define ZONE_E16 5 // the zone of 10^16
 #define NEG_POWERS_LEN 27 // 10^-17-j for j from 0 to 25, then 0
+#define LOG10E_LEN 18 // log10(e) 10^-16-t for t from 0 to 16, then 0
 
 static mpfr_t LN10;
 static mpfr_t C[NEG_POWERS_LEN]; // the table being printed
@@ -190,6 +191,17 @@ int main(void)
   mpfr_log10(v, v, MPFR_RNDN);
   mpfr_add_ui(v, v, 142, MPFR_RNDN);
   threshold("Y_UNDER", v);
+  puts("// the least x such that e^x rounds to infinity, and the");
+  puts("// least such that e^-x rounds to zero");
+  mpfr_set_ui(v, HI + 4, MPFR_RNDN);
+  mpfr_log(v, v, MPFR_RNDN);
+  mpfr_mul_ui(z, LN10, 112, MPFR_RNDN);
+  mpfr_add(v, v, z, MPFR_RNDN);
+  printf("#define OVER_E UINT64_C(%" PRIu64 ")\n", rep(v));
+  mpfr_const_log2(v, MPFR_RNDN);
+  mpfr_mul_ui(z, LN10, 142, MPFR_RNDN);
+  mpfr_add(v, v, z, MPFR_RNDN);
+  printf("#define UNDER_E UINT64_C(%" PRIu64 ")\n", rep(v));
   puts("");
 
   puts("// 10^(i/16 - 1), Q127");
@@ -272,5 +284,17 @@ int main(void)
   }
   mpfr_set_zero(C[NEG_POWERS_LEN - 1], 1);
   table2("NEG_POWERS", NEG_POWERS_LEN, 183, MPFR_RNDU);
+  puts("");
+
+  // in Q182, where the first fits in 128 bits, and rounded to
+  // nearest, e^x being exact only for x = 0
+  puts("// log10(e) 10^-16-t for t from 0 to 16, Q182, then 0");
+  for (int k = 0; k < LOG10E_LEN - 1; k++) {
+    mpfr_set_si(v, -16 - k, MPFR_RNDN);
+    mpfr_exp10(v, v, MPFR_RNDN);
+    mpfr_div(C[k], v, LN10, MPFR_RNDN);
+  }
+  mpfr_set_zero(C[LOG10E_LEN - 1], 1);
+  table2("LOG10E_POWERS", LOG10E_LEN, 182, MPFR_RNDN);
   return 0;
 }

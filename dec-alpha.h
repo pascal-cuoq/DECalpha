@@ -349,6 +349,15 @@ da da_radians_of_degrees(da x);
 da da_exp10(da x);
 da da_log10(da x);
 
+/* e to the power x, IEEE 754's exp, in da_log.c, within 0.501 unit in
+   the last place of the exact value: 10^y for y = x log10 e, which
+   takes x to 118 bits. da_exp(0) is 1, and every other result is
+   inexact, e^x being irrational for any rational x but 0. da_exp
+   overflows to +inf and underflows to the subnormals and to +0, and
+   is +inf and +0 at the infinities. The inexact flag, in the build
+   that raises it, is raised unless x is a zero, an infinity or NaN. */
+da da_exp(da x);
+
 /* 10^x - 1, IEEE 754's exp10m1, in da_log.c, the inverse of
    da_log10p1, within 0.503 unit in the last place of the exact value.
    10^x is not rounded before 1 is taken off, so that the result is as
