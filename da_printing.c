@@ -122,8 +122,8 @@ int da_snprintf(char *buf, size_t size, const char *fmt, da d) {
      exponent suffix. */
   char nb[21], eb[8] = "";
   int nd = 0, z = 0, P = 0, frac = 0, lead = 0, extra = 0;
-  if (a >= DA_INFINITY.r) {
-    special = a == DA_INFINITY.r ? (upper ? "INF" : "inf")
+  if (a >= DA_R_INFINITY) {
+    special = a == DA_R_INFINITY ? (upper ? "INF" : "inf")
                                  : (upper ? "NAN" : "nan");
     zero = 0;
   }

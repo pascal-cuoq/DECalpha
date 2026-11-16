@@ -165,8 +165,8 @@ Every representation above that of infinity, in either sign, is a NaN.
 There are 32025597350190192 of them per sign, no distinction between
 quiet and signaling, and no a priori meaning attached to the payload.
 An operation with NaN operands returns its first NaN operand unchanged.
-An invalid operation with non-NaN operands returns `DA_NAN`, the
-representation just above +inf.
+An invalid operation with non-NaN operands returns the NaN of
+representation `DA_R_NAN`, just above +inf.
 
 ## Ordering
 
@@ -185,9 +185,11 @@ The library is the files `dec-alpha.c`, `da_printing.c`,
 `da_sincos.c` and `da_log.c`, with their interface in `dec-alpha.h`
 and what they share among themselves in `da_internal.h`, and `demo.c`
 is a program that shows it off. On x86-64 ELF targets, `da_add` and
-`da_sub` come instead from `da_addsub.S`, written in assembly, unless
-`dec-alpha.c` is compiled with `DA_INEXACT` (see below), since the
-assembly does not raise the flag.
+`da_sub` come instead from `da_addsub.S`, and `da_mul_int64`,
+`da_degrees_of_radians`, `da_radians_of_degrees` and `da_ln_of_log10`
+from `da_mul_int64.S`, written in assembly, unless the C files are
+compiled with `DA_INEXACT` (see below), since the assembly does not
+raise the flag.
 `dec-alpha.c` holds the arithmetic, the comparisons and the conversions
 from and to strings, and depends on nothing beyond `sqrt` from
 `math.h`, whose binary floating-point root seeds `da_sqrt`.[^fenv]
@@ -229,10 +231,18 @@ linked with `-lm`, as it must on processors without a square root
 instruction.
 
 The header defines the type `da`, whose representation `r` is public,
-the constants `DA_DECADE_LO` and `DA_DECADE_HI`, the values `DA_ZERO`,
-`DA_ONE`, `DA_TRUE_MIN`, `DA_MIN`, `DA_MAX`, `DA_INFINITY`,
-`DA_MINUS_INFINITY` and `DA_NAN` as compound literals, the extremes
-being named after those of `float.h`, and declares the functions:
+the constants `DA_DECADE_LO` and `DA_DECADE_HI`, the representations
+`DA_R_MINUS_ZERO`, `DA_R_TRUE_MIN`, `DA_R_MIN`, `DA_R_MAX`,
+`DA_R_INFINITY`, `DA_R_MINUS_INFINITY` and `DA_R_NAN`, the extremes
+being named after those of `float.h`, and the macro `DA_R(m, e)`, the
+representation of `m` × 10^`e` as a constant expression, all of type
+`uint64_t` so that they initialize static objects in C11, as in
+`static const da pi = {DA_R(31415927, -7)};`. Compilation fails unless
+`m` and `e` have integer types, |`m`| is at most `DA_DECADE_HI` and
+`m` × 10^`e` is zero or normal. The header defines no
+compound literal of type `da`: one written in a function lives only
+until the end of the enclosing block, so that its address taken in a
+branch of an `if` is invalid after it. It declares the functions:
 
 * `da_of_uint64(uint64_t)` and `da_of_int64(int64_t)`, which round an
   integer to nearest, 0 giving +0;

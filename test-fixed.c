@@ -48,14 +48,34 @@ static void expect_flag(const char *what, int want) {
 
 /* ---- the constants of dec-alpha.h against their values ---- */
 
+/* DA_R at both ends of the decade, at every scaling, with both signs: */
+static const struct { da d; const char *s; } da_r[] = {
+  {{DA_R(31415927, -7)}, "3.1415927"},
+  {{DA_R(-25, -1)}, "-2.5"},
+  {{DA_R(0, 5)}, "0"},
+  {{DA_R(1, 0)}, "1"},
+  {{DA_R(9, 0)}, "9"},
+  {{DA_R(-1, -126)}, "-1e-126"},
+  {{DA_R(4003199668773775, -142)}, "4003199668773775e-142"},
+  {{DA_R(4003199668773774, 0)}, "4003199668773774"},
+  {{DA_R(40031996687737742, 112)}, "40031996687737742e112"},
+  {{DA_R(-40031996687737742, 0)}, "-40031996687737742"},
+  {{DA_R(400319966877377, 5)}, "400319966877377e5"},
+};
+
 static void test_constants(void) {
-  expect("DA_ONE", DA_ONE, strtoda("1", NULL));
-  expect("DA_TRUE_MIN", DA_TRUE_MIN, strtoda("1e-142", NULL));
-  expect("DA_MIN", DA_MIN, strtoda("4003199668773775e-142", NULL));
-  expect("DA_MAX", DA_MAX, strtoda("40031996687737742e112", NULL));
-  expect("succ DA_MAX", da_succ(DA_MAX), DA_INFINITY);
-  expect("pred DA_MIN", da_pred(DA_MIN),
-         strtoda("4003199668773774e-142", NULL));
+  expect("DA_R_MAX", (da){DA_R_MAX},
+         strtoda("40031996687737742e112", NULL));
+  expect("succ DA_R_MAX", da_succ((da){DA_R_MAX}), strtoda("inf", NULL));
+  expect("DA_R_INFINITY", (da){DA_R_INFINITY}, strtoda("inf", NULL));
+  expect("DA_R_NAN", (da){DA_R_NAN}, da_sqrt(strtoda("-1", NULL)));
+  expect("DA_R_MINUS_ZERO", (da){DA_R_MINUS_ZERO},
+         strtoda("-0", NULL));
+  expect("DA_R_TRUE_MIN", (da){DA_R_TRUE_MIN}, strtoda("1e-142", NULL));
+  expect("DA_R_MIN", (da){DA_R_MIN},
+         strtoda("4003199668773775e-142", NULL));
+  for (int i = 0; i < (int)(sizeof da_r / sizeof *da_r); i++)
+    expect(da_r[i].s, da_r[i].d, strtoda(da_r[i].s, NULL));
 }
 
 /* ---- strtoda: syntax, special values, endptr, and rounding of long
@@ -966,7 +986,7 @@ static void test_int64_and_exp(int arith) {
       failures++;
       printf("FAIL DA_INT64_AND_EXP_EXCEPTIONAL of %s\n", s);
     }
-    da back = pos == 0 ? DA_ZERO
+    da back = pos == 0 ? (da){0}
             : pos > INF ? (da){INF | (x.r & SIGN)} : x;
     snprintf(what, sizeof what, "da_of_int64_and_exp back to %s", s);
     da_inexact = 0;
@@ -1082,15 +1102,15 @@ static void test_ordering(void) {
   da one = val("1");
   expect("min nan nan", da_min(a, da_neg(b)), a);
   expect("max -nan nan", da_max(da_neg(b), a), da_neg(b));
-  expect("min -inf nan", da_min(DA_MINUS_INFINITY, b), b);
-  expect("max inf -nan", da_max(DA_INFINITY, da_neg(a)), da_neg(a));
+  expect("min -inf nan", da_min((da){DA_R_MINUS_INFINITY}, b), b);
+  expect("max inf -nan", da_max((da){INF}, da_neg(a)), da_neg(a));
   expect("min nan 1", da_min(a, one), a);
   expect("max 1 -nan", da_max(one, da_neg(b)), da_neg(b));
 }
 
 /* ---- NaN propagation: the first NaN operand is returned unchanged,
    payload and sign included; an invalid operation on non-NaN operands
-   gives DA_NAN ---- */
+   gives DA_R_NAN ---- */
 
 static void test_nan(void) {
   da a = {NAN_R + 5}, b = {(NAN_R + 9) | SIGN}, one = val("1");
@@ -1109,12 +1129,12 @@ static void test_nan(void) {
   expect("fma nan x", da_fma(a, one, b), a);
   expect("fma nan y", da_fma(one, a, b), a);
   expect("fma nan z", da_fma(one, one, b), b);
-  expect("fma inf*0 before nan z", da_fma(DA_INFINITY, DA_ZERO, b),
-         DA_NAN);
+  expect("fma inf*0 before nan z", da_fma((da){DA_R_INFINITY}, (da){0}, b),
+         (da){DA_R_NAN});
   expect("remainder nan first", da_remainder(a, b), a);
   expect("remainder nan second", da_remainder(one, b), b);
-  expect("remainder nan by 0", da_remainder(b, DA_ZERO), b);
-  expect("remainder inf by nan", da_remainder(DA_INFINITY, b), b);
+  expect("remainder nan by 0", da_remainder(b, (da){0}), b);
+  expect("remainder inf by nan", da_remainder((da){DA_R_INFINITY}, b), b);
   expect("quantize nan", da_quantize(b, 3, AWAY), b);
   expect("mul_int64 nan", da_mul_int64(b, -3, 2), b);
   expect("mul_int64 nan by 0", da_mul_int64(a, 0, 0), a);
@@ -1522,7 +1542,7 @@ static int print_strings(const char *what) {
 
 int main(int argc, char **argv) {
   if (argc > 1) return print_strings(argv[1]);
-  if (INF != DA_INFINITY.r || NAN_R != DA_NAN.r) {
+  if (INF != DA_R_INFINITY || NAN_R != DA_R_NAN) {
     puts("constants out of sync with dec-alpha.h");
     return 1;
   }

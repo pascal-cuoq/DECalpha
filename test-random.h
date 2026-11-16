@@ -146,7 +146,7 @@ static inline uint64_t sd_rand(void) { return LO + below(HI - LO + 1); }
 static inline long setup(int argc, char **argv) {
   seed = state = argc > 1 ? strtoull(argv[1], NULL, 0)
                           : (uint64_t)time(NULL);
-  if (unlikely(INF != DA_INFINITY.r || NAN_R != DA_NAN.r)) {
+  if (unlikely(INF != DA_R_INFINITY || NAN_R != DA_R_NAN)) {
     puts("constants out of sync with dec-alpha.h");
     exit(1);
   }

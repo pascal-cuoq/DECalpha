@@ -4,9 +4,14 @@ CFLAGS = -std=c11 -O2 -Wall -Wextra -Wno-parentheses -fno-math-errno
 # The library is built without and with the inexact flag (see the
 # README), and each test program is linked with both. da_addsub.o
 # holds da_add and da_sub on x86-64 ELF targets, where dec-alpha.o
-# leaves them out, and nothing elsewhere; it does not raise the flag,
-# so dec-alpha-inexact.o keeps the C ones.
-LIB = dec-alpha.o da_addsub.o da_printing.o da_sincos.o da_log.o
+# leaves them out, and nothing elsewhere; da_mul_int64.o likewise holds
+# da_mul_int64 and the three functions that call it with a constant,
+# left out of dec-alpha.o, da_sincos.o and da_log.o, and da_round.o
+# da_round, da_wrap and the two functions that end in them,
+# da_round_any_exp and da_of_uint64_and_biased_exp. None raises the
+# flag, so the -inexact objects keep the C ones.
+LIB = dec-alpha.o da_addsub.o da_mul_int64.o da_round.o \
+      da_printing.o da_sincos.o da_log.o
 LIB_INEXACT = dec-alpha-inexact.o da_printing-inexact.o \
               da_sincos-inexact.o da_log-inexact.o
 TESTS = test-fixed test-fixed-inexact test-random test-random-inexact \
@@ -34,6 +39,12 @@ test-math-random-inexact: test-math-random.o $(LIB_INEXACT)
 	$(CC) $(CFLAGS) -o $@ $^ -lmpfr -lgmp
 
 da_addsub.o: da_addsub.S
+	$(CC) $(CFLAGS) -c -o $@ $<
+
+da_mul_int64.o: da_mul_int64.S
+	$(CC) $(CFLAGS) -c -o $@ $<
+
+da_round.o: da_round.S
 	$(CC) $(CFLAGS) -c -o $@ $<
 
 dec-alpha-inexact.o: dec-alpha.c

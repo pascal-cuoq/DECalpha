@@ -24,7 +24,8 @@ int main(void)
   da_print((da){DA_DECADE_HI+1});puts("");
   da_print((da){DA_DECADE_HI+2});puts("");
   puts("...");
-  da one = DA_ONE;
+  da one = {DA_R(1, 0)}, zero = {0}, max = {DA_R_MAX};
+  da inf = {DA_R_INFINITY}, nan = {DA_R_NAN};
   da_print(da_pred(one));puts("");
   da_print(one);puts("");
   da_print(da_succ(one));puts("");
@@ -45,23 +46,23 @@ int main(void)
   da_print(eleven);puts(" (8+3)");
   puts("...");
   da_print((da){0x4000000000000000});puts("\n...");
-  da_print(da_pred(DA_MAX));puts("");
-  da_print(DA_MAX);puts(" DA_MAX");
-  da_print(DA_INFINITY);puts("");
-  da_print((da){DA_INFINITY.r + 1});puts("");
+  da_print(da_pred(max));puts("");
+  da_print(max);puts(" max");
+  da_print(inf);puts("");
+  da_print((da){DA_R_INFINITY + 1});puts("");
   puts("\nSuccessor and predecessor:");
-  da_print(da_succ(DA_ZERO));puts(" (succ(0))");
-  da_print(da_succ(da_neg(DA_ZERO)));puts(" (succ(-0))");
-  da_print(da_pred(DA_ZERO));puts(" (pred(0))");
+  da_print(da_succ(zero));puts(" (succ(0))");
+  da_print(da_succ(da_neg(zero)));puts(" (succ(-0))");
+  da_print(da_pred(zero));puts(" (pred(0))");
   da_print(da_succ(da_neg((da){1})));puts(" (succ(-1E-142))");
   da_print(da_succ(da_neg(one)));puts(" (succ(-1))");
   da_print(da_pred(da_neg(one)));puts(" (pred(-1))");
-  da_print(da_succ(DA_MAX));puts(" (succ(DA_MAX))");
-  da_print(da_succ(DA_INFINITY));puts(" (succ(inf))");
-  da_print(da_pred(da_neg(DA_INFINITY)));puts(" (pred(-inf))");
-  da_print(da_succ(da_neg(DA_INFINITY)));puts(" (succ(-inf))");
-  da_print(da_pred(da_neg(DA_MAX)));puts(" (pred(-DA_MAX))");
-  da_print(da_succ(DA_NAN));puts(" (succ(NaN))");
+  da_print(da_succ(max));puts(" (succ(max))");
+  da_print(da_succ(inf));puts(" (succ(inf))");
+  da_print(da_pred(da_neg(inf)));puts(" (pred(-inf))");
+  da_print(da_succ(da_neg(inf)));puts(" (succ(-inf))");
+  da_print(da_pred(da_neg(max)));puts(" (pred(-max))");
+  da_print(da_succ(nan));puts(" (succ(NaN))");
   puts("\nCountdown:");
   da x = eleven;
   for (int i = 11; i>0; i--) {
@@ -81,10 +82,10 @@ int main(void)
   da_print(ninth);puts(" (.333...*.333...)");
   da_print(da_mul(ninth, eleven));puts(" (11*.111...)");
   puts("\nMultiplication of subnormal operand:");
-  da_print(da_mul((da){1}, DA_MAX));puts(" (1E-142*DA_MAX)");
-  da_print(da_mul((da){9}, DA_MAX));puts(" (9E-142*DA_MAX)");
-  da_print(da_mul((da){987654321}, DA_MAX));
-  puts(" (987654321E-142*DA_MAX)");
+  da_print(da_mul((da){1}, max));puts(" (1E-142*max)");
+  da_print(da_mul((da){9}, max));puts(" (9E-142*max)");
+  da_print(da_mul((da){987654321}, max));
+  puts(" (987654321E-142*max)");
   puts("\nSubnormal result of multiplication:");
   da_print(da_mul((da){1001}, da_of_uint64(999)));
   puts(" (1001E-142*999)");
@@ -116,12 +117,12 @@ int main(void)
   da_print(da_div((da){1}, three));puts(" (1E-142/3)");
   da_print(da_div((da){2}, three));puts(" (2E-142/3)");
   puts("\nDivision with zero and inf:");
-  da_print(da_div(one, DA_ZERO));puts(" (1/0)");
-  da_print(da_div(da_neg(DA_ZERO), one));puts(" (-0/1)");
-  da_print(da_div(one, da_neg(DA_INFINITY)));puts(" (1/-inf)");
-  da_print(da_div(DA_INFINITY, DA_ZERO));puts(" (inf/0)");
-  da_print(da_div(DA_ZERO, DA_ZERO));puts(" (0/0)");
-  da_print(da_div(DA_INFINITY, DA_INFINITY));puts(" (inf/inf)");
+  da_print(da_div(one, zero));puts(" (1/0)");
+  da_print(da_div(da_neg(zero), one));puts(" (-0/1)");
+  da_print(da_div(one, da_neg(inf)));puts(" (1/-inf)");
+  da_print(da_div(inf, zero));puts(" (inf/0)");
+  da_print(da_div(zero, zero));puts(" (0/0)");
+  da_print(da_div(inf, inf));puts(" (inf/inf)");
   puts("\nSquare root:");
   da_print(da_sqrt(two));puts(" (sqrt(2))");
   da_print(da_sqrt(eight));puts(" (sqrt(8))");
@@ -129,14 +130,14 @@ int main(void)
   da_print(da_sqrt(ninth));puts(" (sqrt(.111...))");
   da_print(da_sqrt(da_of_uint64_and_exp(16025607588070461,1)));
   puts(" (sqrt(16025607588070461E1), rounds up to the next decade)");
-  da_print(da_sqrt(DA_MAX));puts(" (sqrt(DA_MAX))");
+  da_print(da_sqrt(max));puts(" (sqrt(max))");
   da_print(da_sqrt((da){1}));puts(" (sqrt(1E-142))");
   da_print(da_sqrt((da){2}));puts(" (sqrt(2E-142))");
   puts("\nSquare root of zero, inf and negative numbers:");
-  da_print(da_sqrt(da_neg(DA_ZERO)));puts(" (sqrt(-0))");
-  da_print(da_sqrt(DA_INFINITY));puts(" (sqrt(inf))");
+  da_print(da_sqrt(da_neg(zero)));puts(" (sqrt(-0))");
+  da_print(da_sqrt(inf));puts(" (sqrt(inf))");
   da_print(da_sqrt(da_neg(one)));puts(" (sqrt(-1))");
-  da_print(da_sqrt(da_neg(DA_INFINITY)));puts(" (sqrt(-inf))");
+  da_print(da_sqrt(da_neg(inf)));puts(" (sqrt(-inf))");
   puts("\nParsing with strtoda:");
   const char *numerals[] = {
     "0.1", "123.45E67", "-1e-142", "1e400", "0.99999999999999999",
@@ -178,8 +179,8 @@ int main(void)
   puts(" (-1.999 to units, toward zero)");
   da_print(da_quantize(strtoda("0.001", NULL), 6, DA_AWAY_FROM_ZERO));
   puts(" (0.001 to millions, away from zero)");
-  da_print(da_quantize(DA_MAX, -2, DA_TIES_TO_EVEN));
-  puts(" (DA_MAX to hundredths, unchanged)");
+  da_print(da_quantize(max, -2, DA_TIES_TO_EVEN));
+  puts(" (max to hundredths, unchanged)");
   puts("\nFused multiply-add:");
   x = strtoda("1.0000000000000001", NULL);
   da_print(da_mul(x, x));puts(" (x*x for x = 1.0000000000000001)");
@@ -187,11 +188,11 @@ int main(void)
   puts(" (x*x-1 in two roundings)");
   da_print(da_fma(x, x, da_neg(one)));
   puts(" (x*x-1 fused: the exact value)");
-  da_print(da_fma(da_of_uint64(20015998343868873), five, DA_ZERO));
+  da_print(da_fma(da_of_uint64(20015998343868873), five, zero));
   puts(" (20015998343868873*5+0, a tie, to even)");
   da_print(da_fma(da_of_uint64(20015998343868873), five, (da){1}));
   puts(" (20015998343868873*5+1E-142, the tie broken upward)");
-  da_print(da_fma(DA_INFINITY, DA_ZERO, one));puts(" (inf*0+1)");
+  da_print(da_fma(inf, zero, one));puts(" (inf*0+1)");
   puts("\nProduct by an integer and a power of ten:");
   da_print(da_mul_int64(three, 7, 0));puts(" (3*7)");
   da_print(da_mul_int64(three, -25, -3));puts(" (3*-25*10^-3)");
@@ -247,18 +248,18 @@ int main(void)
   puts("\nComparison:");
   printf("%d (compare(1, 2))\n", da_compare(one, two));
   printf("%d (compare(2, 1))\n", da_compare(two, one));
-  printf("%d (compare(0, -0))\n", da_compare(DA_ZERO, da_neg(DA_ZERO)));
-  printf("%d (compare(1, NaN), DA_UNORDERED)\n", da_compare(one, DA_NAN));
+  printf("%d (compare(0, -0))\n", da_compare(zero, da_neg(zero)));
+  printf("%d (compare(1, NaN), DA_UNORDERED)\n", da_compare(one, nan));
   printf("%d (total_order(0, -0))\n",
-         da_total_order(DA_ZERO, da_neg(DA_ZERO)));
+         da_total_order(zero, da_neg(zero)));
   printf("%d (total_order(inf, NaN))\n",
-         da_total_order(DA_INFINITY, DA_NAN));
+         da_total_order(inf, nan));
   printf("%d (total_order(-NaN, -inf))\n",
-         da_total_order(da_neg(DA_NAN), da_neg(DA_INFINITY)));
+         da_total_order(da_neg(nan), da_neg(inf)));
   puts("\nSorting with total_order:");
-  da values[] = {three, da_neg(DA_ZERO), DA_NAN, da_neg(DA_INFINITY),
-                 DA_ZERO, (da){1}, da_neg(two), DA_MAX, da_neg(DA_NAN),
-                 DA_INFINITY};
+  da values[] = {three, da_neg(zero), nan, da_neg(inf),
+                 zero, (da){1}, da_neg(two), max, da_neg(nan),
+                 inf};
   qsort(values, sizeof values / sizeof *values, sizeof *values,
         by_total_order);
   for (unsigned i = 0; i < sizeof values / sizeof *values; i++) {

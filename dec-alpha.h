@@ -24,21 +24,86 @@ typedef struct { uint64_t r; } da;
 #define DA_DECADE_LO UINT64_C(4003199668773775)
 #define DA_DECADE_HI UINT64_C(40031996687737742)
 
-#define DA_ZERO ((da){0})
-/* 10^16 * 10^-16: */
-#define DA_ONE \
-  ((da){UINT64_C(0x3f00000000000000) + UINT64_C(10000000000000000)})
-/* 10^-142, DA_DECADE_LO * 10^-142 and DA_DECADE_HI * 10^112: the
-   smallest subnormal, the smallest normal and the largest finite
-   value, named after DBL_TRUE_MIN, DBL_MIN and DBL_MAX: */
-#define DA_TRUE_MIN ((da){1})
-#define DA_MIN ((da){DA_DECADE_LO})
-#define DA_MAX ((da){UINT64_C(0x7f00000000000000) + DA_DECADE_HI})
-#define DA_INFINITY ((da){UINT64_C(0x7f80000000000000) + DA_DECADE_LO})
-#define DA_MINUS_INFINITY \
-  ((da){UINT64_C(0xff80000000000000) + DA_DECADE_LO})
-/* The NaN of the invalid operations: */
-#define DA_NAN ((da){UINT64_C(0x7f80000000000000) + DA_DECADE_LO + 1})
+/* The representation of m * 10^e, for initializers in constant
+   expressions: static const da my_pi = {DA_R(31415927, -7)};
+   m and e have integer types, |m| is at most DA_DECADE_HI and m * 10^e
+   is zero or normal, or compilation fails. m is evaluated many times.
+   0 gives +0. */
+#define DA_R(m, e) \
+  (DA_R_CHECK_(m, e) \
+   + ((m) < 0 ? UINT64_C(1) << 63 | DA_R_(DA_R_ABS_(m), e) \
+              : DA_R_((uint64_t)(m), e)))
+#define DA_R_ABS_(m) ((m) < 0 ? -(uint64_t)(m) : (uint64_t)(m))
+/* 0, after static assertions. A no-match in _Generic rejects floating
+   types. e must be from -142 to 128: -142 <= e is false for an
+   unsigned e, so the lower bound is e + 142 >= 0 tested by wrapping
+   around in unsigned long long, the widest type that _Generic accepts,
+   which only the upper bound, tested in the type of e, tells apart
+   from an unsigned e near ULLONG_MAX. These bounds exclude no normal
+   value and keep the exponent field of DA_R_ from -16 to 270. With the
+   field negative, the sum wraps around below DA_DECADE_LO or above
+   DA_R_MAX, and with the field above 254 it is above DA_R_MAX, so that
+   a normal is exactly a sum from DA_DECADE_LO to DA_R_MAX, one
+   unsigned comparison: */
+#define DA_R_CHECK_(m, e) \
+  0 * sizeof(struct { \
+    _Static_assert(DA_R_INT_(m) && DA_R_INT_(e), \
+                   "DA_R: m and e must have integer types"); \
+    _Static_assert(DA_R_ABS_(m) <= DA_DECADE_HI, \
+                   "DA_R: |m| must be at most DA_DECADE_HI"); \
+    _Static_assert(!(m) || (e) <= 128 \
+                   && (unsigned long long)(e) + 142 <= 270 \
+                   && DA_R_(DA_R_ABS_(m), e) - DA_DECADE_LO \
+                      <= DA_R_MAX - DA_DECADE_LO, \
+                   "DA_R: m * 10^e must be zero or normal"); \
+    char da_r_; })
+#define DA_R_INT_(x) \
+  _Generic((x), signed char: 1, short: 1, int: 1, long: 1, \
+           long long: 1, unsigned char: 1, unsigned short: 1, \
+           unsigned: 1, unsigned long: 1, unsigned long long: 1)
+/* m scaled by the power of ten 10^k that brings it into the decade: */
+#define DA_R_(m, e) \
+  (DA_R_ARM_(m, e, UINT64_C(1), 0) \
+   DA_R_ARM_(m, e, UINT64_C(10), 1) \
+   DA_R_ARM_(m, e, UINT64_C(100), 2) \
+   DA_R_ARM_(m, e, UINT64_C(1000), 3) \
+   DA_R_ARM_(m, e, UINT64_C(10000), 4) \
+   DA_R_ARM_(m, e, UINT64_C(100000), 5) \
+   DA_R_ARM_(m, e, UINT64_C(1000000), 6) \
+   DA_R_ARM_(m, e, UINT64_C(10000000), 7) \
+   DA_R_ARM_(m, e, UINT64_C(100000000), 8) \
+   DA_R_ARM_(m, e, UINT64_C(1000000000), 9) \
+   DA_R_ARM_(m, e, UINT64_C(10000000000), 10) \
+   DA_R_ARM_(m, e, UINT64_C(100000000000), 11) \
+   DA_R_ARM_(m, e, UINT64_C(1000000000000), 12) \
+   DA_R_ARM_(m, e, UINT64_C(10000000000000), 13) \
+   DA_R_ARM_(m, e, UINT64_C(100000000000000), 14) \
+   DA_R_ARM_(m, e, UINT64_C(1000000000000000), 15) \
+   DA_R_ARM_(m, e, UINT64_C(10000000000000000), 16) 0)
+/* m * p is in the decade when m is at least DA_DECADE_LO / p rounded
+   up, and below DA_DECADE_HI + 1 since the previous arm failed: */
+#define DA_R_ARM_(m, e, p, k) \
+  (m) >= (DA_DECADE_LO + (p) - 1) / (p) \
+  ? ((uint64_t)(e) - (k) + 142 << 55) + (m) * (p) :
+
+/* The representations of -0, which DA_R cannot give, of 10^-142,
+   DA_DECADE_LO * 10^-142 and DA_DECADE_HI * 10^112, the smallest
+   subnormal, the smallest normal and the largest finite value, named
+   after DBL_TRUE_MIN, DBL_MIN and DBL_MAX, of the infinities and of
+   the NaN of the invalid operations. A negative value is its
+   magnitude with the bit 1 << 63 set. These are integers rather than
+   compound literals of type da, which in C11 cannot initialize an
+   object of static storage duration, and whose address is valid only
+   in the block that contains them:
+   static const da inf = {DA_R_INFINITY}; */
+#define DA_R_MINUS_ZERO (UINT64_C(1) << 63)
+#define DA_R_TRUE_MIN UINT64_C(1)
+#define DA_R_MIN DA_DECADE_LO
+#define DA_R_MAX (UINT64_C(0x7f00000000000000) + DA_DECADE_HI)
+#define DA_R_INFINITY (UINT64_C(0x7f80000000000000) + DA_DECADE_LO)
+#define DA_R_MINUS_INFINITY \
+  (UINT64_C(0xff80000000000000) + DA_DECADE_LO)
+#define DA_R_NAN (DA_R_INFINITY + 1)
 
 /* The closest DEC α value to i, +0 for 0. */
 da da_of_uint64(uint64_t i);
@@ -67,7 +132,7 @@ typedef struct { int64_t m; int e; } da_int64_and_exp;
    starting at DA_DECADE_LO rather than at a power of ten: that is
    da_ilogb(x), e + 15 or e + 16 for a normal x. Infinities and NaNs
    have e = 113: m is ±DA_DECADE_LO for an infinity, m * 10^e being
-   then the value one step past DA_MAX, to which da_of_int64_and_exp
+   then the value one step past DA_R_MAX, to which da_of_int64_and_exp
    gives back the infinity, and m is above DA_DECADE_LO in magnitude
    for a NaN, the excess being the payload.
    DA_INT64_AND_EXP_EXCEPTIONAL(p) tells whether p, a result of this
@@ -77,11 +142,11 @@ da_int64_and_exp int64_and_exp_of_da(da x);
 
 /* floor(log10 |x|), the exponent of x in scientific notation, as IEEE
    754's logB with an integer result: da_ilogb(1) is 0, da_ilogb(999)
-   is 2 and da_ilogb(0.001) is -3, from -142 for DA_TRUE_MIN to 128 for
-   DA_MAX. IEEE 754 leaves the result unspecified for zeros,
-   infinities and NaN and signals them as invalid, for which the
-   inexact flag stands here, as in int64_of_da: zeros give INT_MIN,
-   infinities INT_MAX and NaN -INT_MAX. */
+   is 2 and da_ilogb(0.001) is -3, from -142 for the smallest
+   subnormal to 128 for the largest finite value. IEEE 754 leaves the
+   result unspecified for zeros, infinities and NaN and signals them as
+   invalid, for which the inexact flag stands here, as in int64_of_da:
+   zeros give INT_MIN, infinities INT_MAX and NaN -INT_MAX. */
 int da_ilogb(da x);
 
 /* Converts the initial portion of nptr to the nearest DEC α value, as

@@ -148,18 +148,23 @@ static da_parts da_split(uint64_t r) {
 
 /* The da sd * 10^(exp-142), or infinity when exp is too large, with the
    sign given, 0 or SIGN_MASK, as all the rounding functions below take
-   it: their callers jump to them rather than call them. */
+   it: their callers jump to them rather than call them. da_round.S
+   replaces it, da_round and da_round_any_exp on x86-64. */
 /*@
   requires 0 <= exp;
   requires DECADE_LO <= sd <= DECADE_HI || exp == 0 && sd < DECADE_LO;
 */
+#ifdef X86_64_ASM
+da da_wrap(uint64_t sd, int exp, uint64_t sign);
+#else
 static da da_wrap(uint64_t sd, int exp, uint64_t sign) {
   if (exp >= EXP_INFNAN) {
     INEXACT(1); // overflow
-    return (da){sign | DA_INFINITY.r};
+    return (da){sign | DA_R_INFINITY};
   }
   return (da){sign | WRAP(sd, exp).r};
 }
+#endif
 
 /* Round (m / p) * 10^(exp-142) to the nearest da, ties to even. */
 /*@
@@ -167,6 +172,9 @@ static da da_wrap(uint64_t sd, int exp, uint64_t sign) {
   requires DECADE_LO <= m / p < 10 * DECADE_LO
         || exp == 0 && m / p < DECADE_LO;
 */
+#ifdef X86_64_ASM
+da da_round(ulll m, uint64_t p, int exp, uint64_t sign);
+#else
 static da da_round(ulll m, uint64_t p, int exp, uint64_t sign) {
   uint64_t sd;
   ulll rem;
@@ -195,11 +203,15 @@ static da da_round(ulll m, uint64_t p, int exp, uint64_t sign) {
     sd += 2 * rem + (sd & 1) > p; // ties to even, without a branch
   return da_wrap(sd, exp, sign);
 }
+#endif
 
 /* Same as da_round, but m / p may be below DECADE_LO, m being then
    multiplied by 10 until it is not, and exp may be negative, denoting a
    subnormal or zero result. */
 /*@ requires 0 < m; requires m / p < 10 * DECADE_LO; */
+#ifdef X86_64_ASM
+da da_round_any_exp(ulll m, uint64_t p, int exp, uint64_t sign);
+#else
 static da da_round_any_exp(ulll m, uint64_t p, int exp,
                            uint64_t sign) {
   for (ulll t = (ulll)DECADE_LO * p; m < t; m *= 10) exp--;
@@ -227,6 +239,7 @@ static da da_round_any_exp(ulll m, uint64_t p, int exp,
   }
   return da_round(m, p, exp, sign);
 }
+#endif
 
 /* Round m * 10^(exp-142) to the nearest da for any m and any exp, the
    result being infinite or zero when out of range. fma passes exp down
@@ -236,9 +249,14 @@ static da da_round_any_exp(ulll m, uint64_t p, int exp,
    30254: the decade of its m is 19 at most and -16 at least, so any exp
    below -35 underflows as well, and any above 270 overflows.
    da_of_uint64_and_exp and da_of_int64_and_exp pass e + 142, within the
-   same range, with m below 2^64. */
-/*@ requires 0 < m < DECADE_LO * 10^20; */
-static da da_round_wide(ulll m, int exp, uint64_t sign) {
+   same range, with m below 2^64. A zero m, which they all may pass but
+   fma, whose zero has its own sign rule, gives the zero of that sign.
+   NOINLINE keeps that test here: GCC would otherwise split it off and
+   copy it into each caller, which would then call the rest instead of
+   jumping to it. */
+/*@ requires 0 <= m < DECADE_LO * 10^20; */
+NOINLINE da da_round_wide(ulll m, int exp, uint64_t sign) {
+  if (m == 0) return (da){sign};
   // the power of ten that brings m into a decade, or exp up to 0 for a
   // subnormal result
   int j = decade(m);
@@ -277,14 +295,7 @@ static da da_round_wide(ulll m, int exp, uint64_t sign) {
   return da_round(m, da_powers[j], exp + j, sign);
 }
 
-/* On x86-64 ELF targets, da_addsub.S replaces da_add and da_sub, and
-   with them their helpers. It does not raise the inexact flag, so the C
-   stays with DA_INEXACT. */
-#if defined(__x86_64__) && defined(__ELF__) && !defined(DA_INEXACT)
-#define ASM_ADD_SUB
-#endif
-
-#ifndef ASM_ADD_SUB
+#ifndef X86_64_ASM
 /* Round m * 10^(exp-142) to the nearest da, m being in decade j or the
    one above. */
 /*@
@@ -297,6 +308,7 @@ static da da_round_narrow(ulll m, int j, int exp, uint64_t sign) {
 }
 #endif
 
+#ifndef X86_64_ASM
 /*@ requires 0 <= exp < EXP_INFNAN; */
 da da_of_uint64_and_biased_exp(uint64_t i, int exp, uint64_t sign) {
   if (i == 0) return (da){sign};
@@ -326,6 +338,7 @@ da da_of_uint64_and_biased_exp(uint64_t i, int exp, uint64_t sign) {
         + (i >= DECADE_LO * 1000);
   return da_round(i, da_powers[j], exp + j, sign);
 }
+#endif
 
 da da_of_uint64(uint64_t i) {
   return da_of_uint64_and_biased_exp(i, 142, 0);
@@ -339,13 +352,11 @@ da da_of_int64(int64_t i) {
 
 /*@ requires -30000 <= e <= 30000; */
 da da_of_uint64_and_exp(uint64_t m, int e) {
-  if (m == 0) return DA_ZERO;
   return da_round_wide(m, e + 142, 0);
 }
 
 /*@ requires -30000 <= e <= 30000; */
 da da_of_int64_and_exp(int64_t m, int e) {
-  if (m == 0) return DA_ZERO;
   uint64_t sign = (uint64_t)m & SIGN_MASK;
   uint64_t magnitude = m < 0 ? -(uint64_t)m : (uint64_t)m;
   return da_round_wide(magnitude, e + 142, sign);
@@ -369,9 +380,9 @@ da_int64_and_exp int64_and_exp_of_da(da dx) {
    the normals and the subnormals, whose significands span 16 decades. */
 int da_ilogb(da dx) {
   uint64_t pos = dx.r & ~SIGN_MASK;
-  if (pos - 1 >= DA_INFINITY.r - 1) { // zero, infinite or NaN
+  if (pos - 1 >= DA_R_INFINITY - 1) { // zero, infinite or NaN
     INEXACT(1);
-    return pos == 0 ? INT_MIN : pos == DA_INFINITY.r ? INT_MAX : -INT_MAX;
+    return pos == 0 ? INT_MIN : pos == DA_R_INFINITY ? INT_MAX : -INT_MAX;
   }
   da_parts xp = da_split(pos);
   int t = 1233 * bit_width(xp.sd) >> 12;
@@ -399,7 +410,7 @@ da strtoda(const char *nptr, char **endptr) {
     s += 3;
     if (prefix(s, "inity")) s += 5;
     if (endptr) *endptr = (char *)s;
-    return (da){DA_INFINITY.r | sign};
+    return (da){DA_R_INFINITY | sign};
   }
   if (prefix(s, "nan")) {
     s += 3;
@@ -413,7 +424,7 @@ da strtoda(const char *nptr, char **endptr) {
       if (c == ')') s = t + 1;
     }
     if (endptr) *endptr = (char *)s;
-    return (da){DA_NAN.r | sign};
+    return (da){DA_R_NAN | sign};
   }
   /* The significant digits go into m, 19 at most. A nonzero digit beyond
      these sets sticky, which is later appended as a twentieth digit 1: it
@@ -422,7 +433,9 @@ da strtoda(const char *nptr, char **endptr) {
      do. */
   uint64_t m = 0;
   int sticky = 0, digits = 0, frac = 0, seen = 0;
-  long scale = 0; // the value is m * 10^scale, plus sticky
+  /* the value is m * 10^scale, plus sticky. Each digit moves scale by
+     one at most and the exponent stops below 10^18. */
+  int64_t scale = 0;
   for (;; s++) {
     c = *s;
     int d = c - '0';
@@ -448,15 +461,14 @@ da strtoda(const char *nptr, char **endptr) {
       c = *t;
     }
     if (c >= '0' && c <= '9') {
-      long e = 0;
+      int64_t e = 0;
       for (; c >= '0' && c <= '9'; t++, c = *t)
-        if (e < 1000000000) e = 10 * e + (c - '0');
+        if (e < 100000000000000000) e = 10 * e + (c - '0');
       scale += eneg ? -e : e;
       s = t;
     }
   }
   if (endptr) *endptr = (char *)s;
-  if (m == 0) return (da){sign};
   // beyond these bounds, the result is infinite or zero whatever m is
   if (scale > 300) scale = 300;
   if (scale < -300) scale = -300;
@@ -464,11 +476,11 @@ da strtoda(const char *nptr, char **endptr) {
   return da_round_wide((ulll)m * 10 + sticky, (int)scale + 141, sign);
 }
 
-#ifndef ASM_ADD_SUB
+#ifndef X86_64_ASM
 /* add two positive normal, subnormal or zero das */
 /*@
-  requires 0 <= dx.r < DA_INFINITY.r;
-  requires 0 <= dy.r < DA_INFINITY.r;
+  requires 0 <= dx.r < DA_R_INFINITY;
+  requires 0 <= dy.r < DA_R_INFINITY;
 */
 static da da_add_pos_pos(da dx, da dy, uint64_t sign) {
   uint64_t l = dx.r, s = dy.r;
@@ -493,7 +505,7 @@ static da da_add_pos_pos(da dx, da dy, uint64_t sign) {
 /* subtract two positive normal, subnormal or zero das, dy being at most
    dx */
 /*@
-  requires 0 <= dy.r <= dx.r < DA_INFINITY.r;
+  requires 0 <= dy.r <= dx.r < DA_R_INFINITY;
 */
 static da da_sub_pos_pos(da dx, da dy, uint64_t sign) {
   da_parts xp = da_split(dx.r), yp = da_split(dy.r);
@@ -529,18 +541,18 @@ da da_copysign(da x, da y) {
   return (da){x.r & ~SIGN_MASK | y.r & SIGN_MASK};
 }
 
-#ifndef ASM_ADD_SUB
+#ifndef X86_64_ASM
 da da_add(da dx, da dy) {
   uint64_t x = dx.r, y = dy.r;
   uint64_t sx = x & SIGN_MASK, sy = y & SIGN_MASK;
   uint64_t posx = x & ~SIGN_MASK, posy = y & ~SIGN_MASK;
-  if (posx < DA_INFINITY.r && posy < DA_INFINITY.r) {
+  if (posx < DA_R_INFINITY && posy < DA_R_INFINITY) {
     if (sx == sy)
       return da_add_pos_pos((da){posx}, (da){posy}, sx);
     // opposite signs, addition to be transformed into subtraction. The
     // result takes the sign of the operand of greater magnitude, and is +0
     // when the magnitudes are equal.
-    if (posx == posy) return DA_ZERO;
+    if (posx == posy) return (da){0};
     uint64_t s = sx, greater = posx, lower = posy;
     if (posx < posy) {
       s = sy;
@@ -549,25 +561,25 @@ da da_add(da dx, da dy) {
     }
     return da_sub_pos_pos((da){greater}, (da){lower}, s);
   }
-  if (posx > DA_INFINITY.r || posy < DA_INFINITY.r) return dx;
-  if (posy > DA_INFINITY.r || posx < DA_INFINITY.r) return dy;
+  if (posx > DA_R_INFINITY || posy < DA_R_INFINITY) return dx;
+  if (posy > DA_R_INFINITY || posx < DA_R_INFINITY) return dy;
   /* There remains only the cases where both arguments are inf. */
-  if (x != y) return DA_NAN;
+  if (x != y) return (da){DA_R_NAN};
   return dy;
 }
 
 /* x + -y, except that a NaN y is returned unchanged, as by the other
    operations */
 da da_sub(da x, da y) {
-  if ((y.r & ~SIGN_MASK) <= DA_INFINITY.r) y = da_neg(y);
+  if ((y.r & ~SIGN_MASK) <= DA_R_INFINITY) y = da_neg(y);
   return da_add(x, y);
 }
 #endif
 
 /* multiply two positive normal, subnormal or zero das */
 /*@
-  requires 0 <= dx.r < DA_INFINITY.r;
-  requires 0 <= dy.r < DA_INFINITY.r;
+  requires 0 <= dx.r < DA_R_INFINITY;
+  requires 0 <= dy.r < DA_R_INFINITY;
 */
 static da da_mul_pos_pos(da dx, da dy, uint64_t sign) {
   da_parts xp = da_split(dx.r), yp = da_split(dy.r);
@@ -585,16 +597,16 @@ da da_mul(da dx, da dy) {
   uint64_t sx = x & SIGN_MASK, sy = y & SIGN_MASK;
   uint64_t posx = x & ~SIGN_MASK, posy = y & ~SIGN_MASK;
   uint64_t s = sx ^ sy;
-  if (posx < DA_INFINITY.r && posy < DA_INFINITY.r)
+  if (posx < DA_R_INFINITY && posy < DA_R_INFINITY)
     return da_mul_pos_pos((da){posx}, (da){posy}, s);
-  if (posx > DA_INFINITY.r) return dx;
-  if (posy > DA_INFINITY.r) return dy;
+  if (posx > DA_R_INFINITY) return dx;
+  if (posy > DA_R_INFINITY) return dy;
   /* There remains only the cases where one argument is inf and the
      other is not Nan. */
   if (posx == 0 || posy == 0)
-     return DA_NAN;
+     return (da){DA_R_NAN};
   // There remains only inf * finite
-  return (da){s | DA_INFINITY.r};
+  return (da){s | DA_R_INFINITY};
 }
 
 /* x * y * 10^e with a single rounding. The product of the significand
@@ -602,26 +614,27 @@ da da_mul(da dx, da dy) {
    from 1 to DECADE_HI * 2^63, which is below DECADE_LO * 10^20: one
    lookup of its decade, then at most one multiplication or one division
    by a power of ten, as in fma. y is a positive zero when it is 0. */
+#ifndef X86_64_ASM
 /*@ requires -30000 <= e <= 30000; */
 da da_mul_int64(da dx, int64_t y, int e) {
   uint64_t x = dx.r, posx = x & ~SIGN_MASK;
   uint64_t s = (x ^ (uint64_t)y) & SIGN_MASK;
-  if (posx >= DA_INFINITY.r) {
-    if (posx > DA_INFINITY.r) return dx;
+  if (posx >= DA_R_INFINITY) {
+    if (posx > DA_R_INFINITY) return dx;
     // inf * 0
-    if (y == 0) return DA_NAN;
-    return (da){s | DA_INFINITY.r};
+    if (y == 0) return (da){DA_R_NAN};
+    return (da){s | DA_R_INFINITY};
   }
   da_parts xp = da_split(posx);
   ulll m = (ulll)xp.sd * (y < 0 ? -(uint64_t)y : (uint64_t)y);
-  if (m == 0) return (da){s};
   return da_round_wide(m, xp.exp + e, s);
 }
+#endif
 
 /* divide two positive normal or subnormal das, neither of which is zero */
 /*@
-  requires 0 < dx.r < DA_INFINITY.r;
-  requires 0 < dy.r < DA_INFINITY.r;
+  requires 0 < dx.r < DA_R_INFINITY;
+  requires 0 < dy.r < DA_R_INFINITY;
 */
 static da da_div_pos_pos(da dx, da dy, uint64_t sign) {
   da_parts xp = da_split(dx.r), yp = da_split(dy.r);
@@ -645,16 +658,16 @@ da da_div(da dx, da dy) {
   uint64_t sx = x & SIGN_MASK, sy = y & SIGN_MASK;
   uint64_t posx = x & ~SIGN_MASK, posy = y & ~SIGN_MASK;
   uint64_t s = sx ^ sy;
-  if (0 < posx && posx < DA_INFINITY.r && 0 < posy && posy < DA_INFINITY.r)
+  if (0 < posx && posx < DA_R_INFINITY && 0 < posy && posy < DA_R_INFINITY)
     return da_div_pos_pos((da){posx}, (da){posy}, s);
-  if (posx > DA_INFINITY.r) return dx;
-  if (posy > DA_INFINITY.r) return dy;
+  if (posx > DA_R_INFINITY) return dx;
+  if (posy > DA_R_INFINITY) return dy;
   /* There remains only the cases where an argument is zero or inf. The
      result is then inf, zero or NaN according to the comparison of the
      magnitudes: inf/finite, finite/inf, nonzero/0, 0/nonzero, and
      inf/inf and 0/0. */
-  if (posx == posy) return DA_NAN;
-  return (da){s | (posx > posy ? DA_INFINITY.r : 0)};
+  if (posx == posy) return (da){DA_R_NAN};
+  return (da){s | (posx > posy ? DA_R_INFINITY : 0)};
 }
 
 /* x - n y for the integer n nearest x / y, ties to even. The result is
@@ -676,11 +689,11 @@ da da_div(da dx, da dy) {
 da da_remainder(da dx, da dy) {
   uint64_t x = dx.r, y = dy.r, sx = x & SIGN_MASK;
   uint64_t posx = x & ~SIGN_MASK, posy = y & ~SIGN_MASK;
-  if (posx - 1 >= DA_INFINITY.r - 1 || posy - 1 >= DA_INFINITY.r - 1) {
+  if (posx - 1 >= DA_R_INFINITY - 1 || posy - 1 >= DA_R_INFINITY - 1) {
     // a zero, infinite or NaN operand
-    if (posx > DA_INFINITY.r) return dx;
-    if (posy > DA_INFINITY.r) return dy;
-    if (posx == DA_INFINITY.r || posy == 0) return DA_NAN;
+    if (posx > DA_R_INFINITY) return dx;
+    if (posy > DA_R_INFINITY) return dy;
+    if (posx == DA_R_INFINITY || posy == 0) return (da){DA_R_NAN};
     return dx; // x zero, or y infinite
   }
   da_parts xp = da_split(posx), yp = da_split(posy);
@@ -712,7 +725,7 @@ da da_remainder(da dx, da dy) {
 }
 
 /* square root of a positive normal or subnormal da, not zero */
-/*@ requires 0 < dx.r < DA_INFINITY.r; */
+/*@ requires 0 < dx.r < DA_R_INFINITY; */
 static da da_sqrt_pos(da dx) {
   da_parts xp = da_split(dx.r);
   // sqrt(sd * 10^(exp-142)) is sqrt(sd * 10^j) * 10^((exp-j)/2 - 71) for
@@ -764,12 +777,12 @@ static da da_sqrt_pos(da dx) {
 /* square root of a da */
 da da_sqrt(da dx) {
   uint64_t x = dx.r;
-  if (0 < x && x < DA_INFINITY.r) return da_sqrt_pos(dx);
+  if (0 < x && x < DA_R_INFINITY) return da_sqrt_pos(dx);
   uint64_t posx = x & ~SIGN_MASK;
   /* +0, +inf, -0 and NaN are returned unchanged. There remains the
      negative numbers, including -inf. */
-  if (x <= DA_INFINITY.r || posx == 0 || posx > DA_INFINITY.r) return dx;
-  return DA_NAN;
+  if (x <= DA_R_INFINITY || posx == 0 || posx > DA_R_INFINITY) return dx;
+  return (da){DA_R_NAN};
 }
 
 /* The modes are bit sets: bit 2 marks the directed ones, in which bit 0
@@ -792,7 +805,7 @@ static inline int rounds_up(uint64_t n, uint64_t rem, uint64_t p,
 da da_quantize(da dx, int e, int mode) {
   uint64_t x = dx.r, s = x & SIGN_MASK, pos = x & ~SIGN_MASK;
   // zeros, infinities and NaN are unchanged
-  if (pos - 1 >= DA_INFINITY.r - 1) return dx;
+  if (pos - 1 >= DA_R_INFINITY - 1) return dx;
   da_parts xp = da_split(pos);
   // the number of low digits of the significand that 10^e does not resolve
   int d = e + 142 - xp.exp;
@@ -834,7 +847,7 @@ da da_quantize(da dx, int e, int mode) {
    is inexact as well. */
 int64_t int64_of_da(da dx, int e, int mode) {
   uint64_t x = dx.r, s = x & SIGN_MASK, pos = x & ~SIGN_MASK;
-  if (pos - 1 < DA_INFINITY.r - 1) { // nonzero and finite
+  if (pos - 1 < DA_R_INFINITY - 1) { // nonzero and finite
     da_parts xp = da_split(pos);
     // the number of low digits of the significand that 10^e does not
     // resolve, as in da_quantize
@@ -854,7 +867,7 @@ int64_t int64_of_da(da dx, int e, int mode) {
       if (m <= INT64_MAX) return s ? -(int64_t)m : (int64_t)m;
     }
   }
-  else if (pos != DA_INFINITY.r) { // zero or NaN
+  else if (pos != DA_R_INFINITY) { // zero or NaN
     INEXACT(pos != 0);
     return pos ? -INT64_MAX : 0;
   }
@@ -868,9 +881,9 @@ da da_fma(da dx, da dy, da dz) {
     posz = z & ~SIGN_MASK;
   // with an infinite or NaN x or y, neither operation rounds, and with
   // an infinite or NaN z alone, the result is z whatever the product
-  if (posx >= DA_INFINITY.r || posy >= DA_INFINITY.r)
+  if (posx >= DA_R_INFINITY || posy >= DA_R_INFINITY)
     return da_add(da_mul(dx, dy), dz);
-  if (posz >= DA_INFINITY.r) return dz;
+  if (posz >= DA_R_INFINITY) return dz;
   da_parts xp = da_split(posx), yp = da_split(posy), zp = da_split(posz);
   /* The product a * 10^ea, exact in 128 bits, and the addend b * 10^eb.
      A zero term takes the unit of the other. The one with the coarser
@@ -943,12 +956,12 @@ da da_fma(da dx, da dy, da dz) {
 da da_succ(da dx) {
   uint64_t x = dx.r;
   // +0 and positive finite values, the next being one representation up
-  if (x < DA_INFINITY.r) return (da){x + 1};
+  if (x < DA_R_INFINITY) return (da){x + 1};
   // -0, followed like +0 by the smallest subnormal
   if (x == SIGN_MASK) return (da){1};
   // -inf and negative finite values, going toward zero one representation
   // down. The smallest negative subnormal is followed by -0.
-  if (SIGN_MASK < x && x <= DA_MINUS_INFINITY.r) return (da){x - 1};
+  if (SIGN_MASK < x && x <= DA_R_MINUS_INFINITY) return (da){x - 1};
   // +inf and NaN are returned unchanged
   return dx;
 }
@@ -972,7 +985,7 @@ int da_total_order(da x, da y) {
 
 int da_compare(da x, da y) {
   uint64_t posx = x.r & ~SIGN_MASK, posy = y.r & ~SIGN_MASK;
-  if (posx > DA_INFINITY.r || posy > DA_INFINITY.r) return DA_UNORDERED;
+  if (posx > DA_R_INFINITY || posy > DA_R_INFINITY) return DA_UNORDERED;
   if ((posx | posy) == 0) return 0;
   return da_total_order(x, y);
 }
@@ -981,13 +994,13 @@ int da_compare(da x, da y) {
    total_key orders -0 below +0, as IEEE 754's minimum and maximum
    require, and the other values as their numbers. */
 da da_min(da x, da y) {
-  if ((x.r & ~SIGN_MASK) > DA_INFINITY.r) return x;
-  if ((y.r & ~SIGN_MASK) > DA_INFINITY.r) return y;
+  if ((x.r & ~SIGN_MASK) > DA_R_INFINITY) return x;
+  if ((y.r & ~SIGN_MASK) > DA_R_INFINITY) return y;
   return total_key(x.r) < total_key(y.r) ? x : y;
 }
 
 da da_max(da x, da y) {
-  if ((x.r & ~SIGN_MASK) > DA_INFINITY.r) return x;
-  if ((y.r & ~SIGN_MASK) > DA_INFINITY.r) return y;
+  if ((x.r & ~SIGN_MASK) > DA_R_INFINITY) return x;
+  if ((y.r & ~SIGN_MASK) > DA_R_INFINITY) return y;
   return total_key(x.r) > total_key(y.r) ? x : y;
 }

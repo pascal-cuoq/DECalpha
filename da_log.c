@@ -410,14 +410,15 @@ static inline ulll magnitude(uint64_t pos) {
 da da_exp10(da dx) {
   uint64_t x = dx.r, pos = x & ~SIGN_MASK;
   if (pos >= (x == pos ? OVER : UNDER)) {
-    INEXACT(pos < DA_INFINITY.r);
-    return pos > DA_INFINITY.r ? dx : x == pos ? DA_INFINITY : DA_ZERO;
+    INEXACT(pos < DA_R_INFINITY);
+    return pos > DA_R_INFINITY ? dx
+         : (da){x == pos ? DA_R_INFINITY : 0};
   }
   ulll a = magnitude(pos);
   return exp10_scaled(negate(a, x != pos));
 }
 
-#define MINUS_ONE (SIGN_MASK | DA_ONE.r)
+#define MINUS_ONE (SIGN_MASK | DA_R(1, 0))
 // 1/32 and 17
 #define SMALL WRAP(UINT64_C(31250000000000000), 124).r
 #define SEVENTEEN WRAP(UINT64_C(17000000000000000), 127).r
@@ -434,8 +435,8 @@ da da_exp10(da dx) {
    being multiplied by ten when it is below the decade. */
 da da_exp10m1(da dx) {
   uint64_t x = dx.r, pos = x & ~SIGN_MASK, sd;
-  if (pos - 1 >= DA_INFINITY.r - 1)
-    return x == (SIGN_MASK | DA_INFINITY.r) ? (da){MINUS_ONE} : dx;
+  if (pos - 1 >= DA_R_INFINITY - 1)
+    return x == DA_R_MINUS_INFINITY ? (da){MINUS_ONE} : dx;
   if (pos < SMALL) {
     int exp = split(pos, &sd) - EXP_MIN, j = 142 - 17 - exp;
     const uint64_t *c = NEG_POWERS[j < 26 ? j : 26];
@@ -449,7 +450,7 @@ da da_exp10m1(da dx) {
   }
   if (pos >= (x == pos ? OVER : SEVENTEEN)) {
     INEXACT(1);
-    return x == pos ? DA_INFINITY : (da){MINUS_ONE};
+    return x == pos ? (da){DA_R_INFINITY} : (da){MINUS_ONE};
   }
   ulll a = magnitude(pos), v, N;
   int n, k, exp = 126;
@@ -595,9 +596,9 @@ NOINLINE static da round_sum(ulll L) {
    rounded as it is. */
 da da_log10p1(da dx) {
   uint64_t x = dx.r, pos = x & ~SIGN_MASK;
-  if (pos - 1 >= DA_INFINITY.r - 1 | x >= MINUS_ONE)
-    return x == MINUS_ONE ? DA_MINUS_INFINITY
-         : x == pos | pos - 1 >= DA_INFINITY.r ? dx : DA_NAN;
+  if (pos - 1 >= DA_R_INFINITY - 1 | x >= MINUS_ONE)
+    return x == MINUS_ONE ? (da){DA_R_MINUS_INFINITY}
+         : x == pos | pos - 1 >= DA_R_INFINITY ? dx : (da){DA_R_NAN};
   ulll V, L = log10_1p(x, pos, &V);
   if (V) {
     uint64_t sd;
@@ -621,9 +622,9 @@ da da_log10p1(da dx) {
    significand of x, that of a subnormal x scaled to a decade. */
 da da_log10(da dx) {
   uint64_t x = dx.r, pos = x & ~SIGN_MASK;
-  if (x - 1 >= DA_INFINITY.r - 1)
-    return !pos ? DA_MINUS_INFINITY
-         : x == pos | pos > DA_INFINITY.r ? dx : DA_NAN;
+  if (x - 1 >= DA_R_INFINITY - 1)
+    return !pos ? (da){DA_R_MINUS_INFINITY}
+         : x == pos | pos > DA_R_INFINITY ? dx : (da){DA_R_NAN};
   uint64_t sd;
   int e = split(x, &sd);
   if (x - ONE_LO < ONE_HI - ONE_LO) {
@@ -635,6 +636,7 @@ da da_log10(da dx) {
   return round_sum(log10_sum(sd, 0, e));
 }
 
+#ifndef X86_64_ASM // da_mul_int64.S
 /* x times ln 10: the constant is 2.302585092994045684, 7.8e-21 below
    ln 10 in relative terms, 0.0003 ULP of a result at the top of a
    decade and less elsewhere. It is also 4 times an integer above
@@ -643,6 +645,7 @@ da da_log10(da dx) {
 da da_ln_of_log10(da x) {
   return da_mul_int64(x, 2302585092994045684, -18);
 }
+#endif
 
 #ifdef DA_INEXACT
 #define POW5_27 UINT64_C(7450580596923828125) // the largest in 64 bits
@@ -676,7 +679,7 @@ static int inexact_power(uint64_t x, uint64_t pos, int32_t n, da r) {
   }
   ulll p = 1; // b^c, c being 56 at most, or too large
   for (c = c < 56 ? c : 56; c && p <= DECADE_HI; c--) p *= b;
-  if (r.r - 1 >= DA_INFINITY.r - 1) return 1;
+  if (r.r - 1 >= DA_R_INFINITY - 1) return 1;
   split(r.r, &s);
   for (; s % 10 == 0;) s /= 10;
   return p != s;
@@ -689,18 +692,18 @@ static int inexact_power(uint64_t x, uint64_t pos, int32_t n, da r) {
    in Q64 gives 10^y, or its overflow or underflow. */
 da da_compound(da dx, int32_t n) {
   uint64_t x = dx.r, pos = x & ~SIGN_MASK;
-  if (!n | pos - 1 >= DA_INFINITY.r - 1 | x >= MINUS_ONE)
-    return !n | !pos ? DA_ONE
-         : pos > DA_INFINITY.r ? dx
-         : x != MINUS_ONE & x != DA_INFINITY.r ? DA_NAN
-         : (n > 0) == (x == DA_INFINITY.r) ? DA_INFINITY : DA_ZERO;
+  if (!n | pos - 1 >= DA_R_INFINITY - 1 | x >= MINUS_ONE)
+    return !n | !pos ? (da){DA_R(1, 0)}
+         : pos > DA_R_INFINITY ? dx
+         : x != MINUS_ONE & x != DA_R_INFINITY ? (da){DA_R_NAN}
+         : (n > 0) == (x == DA_R_INFINITY) ? (da){DA_R_INFINITY} : (da){0};
   ulll V, L = log10_1p(x, pos, &V);
   uint64_t minus = L >> 127, an = n < 0 ? -(int64_t)n : n;
   // n log10(1 + x), its magnitude a unit of Q64 above its truncation
   ulll y = negate(high(negate(L, minus), an << 9) + 1, minus ^ (n < 0));
   if (y + (Y_UNDER - 1) >= Y_OVER + (Y_UNDER - 1)) {
     INEXACT(1);
-    return y >> 127 ? DA_ZERO : DA_INFINITY;
+    return y >> 127 ? (da){0} : (da){DA_R_INFINITY};
   }
   da r = exp10_scaled(y << 55);
   INEXACT(inexact_power(x, pos, n, r));
@@ -745,7 +748,7 @@ static uint64_t factors(uint64_t m, uint64_t q, int64_t *v) {
 static int inexact_powr(uint64_t sd, int e, uint64_t sy, int ey,
                         uint64_t minus, da r) {
   uint64_t sr, N = sy, D = 1;
-  if (r.r - 1 >= DA_INFINITY.r - 1) return 1;
+  if (r.r - 1 >= DA_R_INFINITY - 1) return 1;
   for (; N % 10 == 0; ey++) N /= 10;
   if (ey < -19) return 1;
   if (ey < 0) D = da_powers[-ey]; else N *= da_powers[ey];
@@ -784,15 +787,15 @@ static int inexact_powr(uint64_t sd, int e, uint64_t sy, int ey,
    as 512, and sa V / 2 in Q78. */
 da da_powr(da dx, da dy) {
   uint64_t x = dx.r, y = dy.r, py = y & ~SIGN_MASK;
-  if (x - 1 >= DA_INFINITY.r - 1 | py - 1 >= DA_INFINITY.r - 1) {
+  if (x - 1 >= DA_R_INFINITY - 1 | py - 1 >= DA_R_INFINITY - 1) {
     uint64_t px = x & ~SIGN_MASK;
-    if (px > DA_INFINITY.r) return dx;
-    if (py > DA_INFINITY.r) return dy;
+    if (px > DA_R_INFINITY) return dx;
+    if (py > DA_R_INFINITY) return dy;
     if (x > SIGN_MASK
-        | (py ? x == DA_ONE.r : px - 1 >= DA_INFINITY.r - 1))
-      return DA_NAN;
-    return !py ? DA_ONE
-         : (px < DA_ONE.r) == (y != py) ? DA_INFINITY : DA_ZERO;
+        | (py ? x == DA_R(1, 0) : px - 1 >= DA_R_INFINITY - 1))
+      return (da){DA_R_NAN};
+    return !py ? (da){DA_R(1, 0)}
+         : (px < DA_R(1, 0)) == (y != py) ? (da){DA_R_INFINITY} : (da){0};
   }
   uint64_t sd, sy, below;
   int e = split(x, &sd), ey = split(py, &sy);
@@ -813,7 +816,7 @@ da da_powr(da dx, da dy) {
   minus ^= y >> 63;
   if (t >= (minus ? Y_UNDER : Y_OVER) << 5) {
     INEXACT(1);
-    return minus ? DA_ZERO : DA_INFINITY;
+    return minus ? (da){0} : (da){DA_R_INFINITY};
   }
   da r = exp10_scaled(negate(t, minus) << 50);
   INEXACT(L && inexact_powr(sd, e, sy, ey, y >> 63, r));

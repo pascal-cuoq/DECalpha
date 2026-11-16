@@ -266,8 +266,8 @@ static inline da finish(ulll n, int exp, uint64_t sign) {
    do. */
 static da_pair trig(da dx, int op) {
   uint64_t x = dx.r, pos = x & ~SIGN_MASK;
-  if (pos >= DA_INFINITY.r) {
-    da r = pos == DA_INFINITY.r ? DA_NAN : dx;
+  if (pos >= DA_R_INFINITY) {
+    da r = pos == DA_R_INFINITY ? (da){DA_R_NAN} : dx;
     return (da_pair){r, r};
   }
   uint64_t m;
@@ -356,7 +356,7 @@ static da_pair trig(da dx, int op) {
       }
     }
   }
-  da_pair r = {finish(n, exp, sign), DA_ZERO};
+  da_pair r = {finish(n, exp, sign), (da){0}};
   if (op == PAIR) // the cosine: the other fold bit, and co inverted
     r.cos = finish(n2, exp2,
                    (uint64_t)((nz | !co) & folds >> 1 & 1) << 63);
@@ -379,6 +379,7 @@ da_pair da_sincos(da x) {
   return trig(x, PAIR);
 }
 
+#ifndef X86_64_ASM // da_mul_int64.S
 /* x radians in degrees: x times the constant 180/π, to 19 digits. The
    constant is 5.6e-20 above 180/π in relative terms, 0.0023 ULP of a
    result at the top of a decade and less elsewhere.
@@ -399,6 +400,7 @@ da da_degrees_of_radians(da x) {
 da da_radians_of_degrees(da x) {
   return da_mul_int64(x, 1745329251994329577, -20);
 }
+#endif
 
 /* The arctangent. Its kernel takes t = tm 2^-(63+z) 10^-G, below 1,
    with tm from 2^63 to 2^64, and the folds, bit 0 for 90 - φ, bit 1
@@ -531,8 +533,8 @@ static int quotient(uint64_t a, uint64_t b, uint64_t *tm) {
    not, and the quotient that the kernel takes. */
 da da_atan2(da dy, da dx) {
   uint64_t y = dy.r, x = dx.r, a = y & ~SIGN_MASK, b = x & ~SIGN_MASK;
-  if (a > DA_INFINITY.r || b > DA_INFINITY.r)
-    return a > DA_INFINITY.r ? dy : dx;
+  if (a > DA_R_INFINITY || b > DA_R_INFINITY)
+    return a > DA_R_INFINITY ? dy : dx;
   uint64_t sign = y & SIGN_MASK, ma, mb, tm;
   int fold = (a > b) | (int)(x >> 63) << 1;
   if (a > b) {
@@ -542,7 +544,7 @@ da da_atan2(da dy, da dx) {
   }
   // By Niven's theorem, the tangent of a rational number of degrees is
   // irrational but for 0 and 1: the other results are inexact.
-  if (a == 0 || a == b || b == DA_INFINITY.r)
+  if (a == 0 || a == b || b == DA_R_INFINITY)
     return exact(a == b && a ? 45 : 0, fold, sign);
   INEXACT(1);
   int g = unpack(b, &mb) - unpack(a, &ma), c = g < 2 ? g : 2;
@@ -567,9 +569,9 @@ da da_atan2(da dy, da dx) {
    theorem, they are inexact unless x is 0, ±0.5 or ±1. */
 static da arcsine(da dx, int cosine) {
   uint64_t x = dx.r, pos = x & ~SIGN_MASK, sign = x - pos;
-  if (pos > DA_ONE.r) return pos > DA_INFINITY.r ? dx : DA_NAN;
+  if (pos > DA_R(1, 0)) return pos > DA_R_INFINITY ? dx : (da){DA_R_NAN};
   int lt = pos == 0, neg = (int)(x >> 63) << 1;
-  if (pos - 1 >= DA_ONE.r - 1) // 0 or 1, and s 1 or 0
+  if (pos - 1 >= DA_R(1, 0) - 1) // 0 or 1, and s 1 or 0
     return exact(0, cosine ? lt | neg : !lt, cosine ? 0 : sign);
   INEXACT(pos != ONE_HALF);
   uint64_t m, tm, r, q;

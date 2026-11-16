@@ -208,7 +208,7 @@ static int o_log10(mpfr_t y, da x) {
    fr_of drops. */
 static int o_log10p1(mpfr_t y, da x) {
   int inexact = 0;
-  if (mag(x.r) - 1 < INF - 1 && x.r < (SIGN | DA_ONE.r)) {
+  if (mag(x.r) - 1 < INF - 1 && x.r < (SIGN | DA_R(1, 0))) {
     mpq_t q; /* 1 + x, nonzero and finite */
     mpq_init(q);
     q_of(q, mag(x.r));
@@ -297,11 +297,11 @@ static int o_compound(mpfr_t y, da x, int32_t n) {
     mpfr_set_ui(y, 1, MPFR_RNDN);
     return 0;
   }
-  if (is_nan(r) || r > (SIGN | DA_ONE.r)) { /* NaN below -1 */
+  if (is_nan(r) || r > (SIGN | DA_R(1, 0))) { /* NaN below -1 */
     mpfr_set_nan(y);
     return 0;
   }
-  if (r == (SIGN | DA_ONE.r) || r == INF) {
+  if (r == (SIGN | DA_R(1, 0)) || r == INF) {
     if ((n > 0) == (r == INF)) mpfr_set_inf(y, 1);
     else mpfr_set_zero(y, 1);
     return 0;
@@ -551,7 +551,8 @@ static da arg_log10p1(void) {
   switch (below(6)) {
   case 0: return any();
   case 1: { /* 10^j - 1, where the result is exact, or next to it */
-    da t = da_sub(da_of_uint64_and_exp(1, between(-16, 16)), DA_ONE);
+    da t = da_sub(da_of_uint64_and_exp(1, between(-16, 16)),
+                  (da){DA_R(1, 0)});
     return (da){t.r + below(5) - 2};
   }
   case 2: /* next to 0, down to the subnormals */
@@ -737,7 +738,7 @@ static void arg_powr(da *x, da *y) {
     static const uint64_t v[] = {0, SIGN, INF, SIGN | INF, NAN_R};
     if (coin()) *x = (da){v[below(5)]};
     else *y = (da){v[below(5)]};
-    if (coin()) *x = coin() ? DA_ONE : (da){v[below(5)]};
+    if (coin()) *x = coin() ? (da){DA_R(1, 0)} : (da){v[below(5)]};
   }
   }
 }
@@ -843,8 +844,8 @@ struct worst { double err; da at; };
    the result of f, whose exact value y and inexactness the oracle has
    given: a NaN must be returned as it is, unless the exact result is
    a number, as da_compound(NaN, 0) is 1, a NaN from another argument
-   must be DA_NAN, and any other result must have the sign of the exact
-   one and be within the bound. */
+   must be DA_R_NAN, and any other result must have the sign of the
+   exact one and be within the bound. */
 static void check(const struct fn *f, da x, da got, int flag,
                   const mpfr_t y, int inexact, struct worst *w) {
   const char *why = 0;
@@ -854,7 +855,7 @@ static void check(const struct fn *f, da x, da got, int flag,
     if (got.r != x.r) why = "a NaN argument must be returned";
   } else {
     if (mpfr_nan_p(y)) {
-      if (got.r != NAN_R) why = "the result must be DA_NAN";
+      if (got.r != NAN_R) why = "the result must be DA_R_NAN";
     } else if (is_nan(got.r)) why = "NaN for a number";
     else if (got.r >> 63 != !!mpfr_signbit(y)) why = "wrong sign";
     else {
@@ -890,7 +891,7 @@ static void report(const char *name, long n, double bound,
 
 /* n random arguments for the function f */
 static void section(const struct fn *f, long n) {
-  struct worst w = {0, DA_ZERO};
+  struct worst w = {0, (da){0}};
   mpfr_t y;
   mpfr_init2(y, PREC);
   for (long i = 0; i < n; i++) {
@@ -912,7 +913,7 @@ static void section(const struct fn *f, long n) {
    be the sine and the cosine, with the flag raised when either raises
    it. */
 static void section_trig(long n) {
-  struct worst w[3] = {{0, DA_ZERO}, {0, DA_ZERO}, {0, DA_ZERO}};
+  struct worst w[3] = {{0, (da){0}}, {0, (da){0}}, {0, (da){0}}};
   mpfr_t y[3];
   mpfr_inits2(PREC, y[SIN], y[COS], y[TAN], (mpfr_ptr)0);
   for (long i = 0; i < n; i++) {
@@ -956,7 +957,7 @@ static void section_trig(long n) {
 static void section_compound(long count) {
   static const struct fn f = {"compound", NULL, NULL, NULL, 0.508,
                               &inexact_log};
-  struct worst w = {0, DA_ZERO};
+  struct worst w = {0, (da){0}};
   int32_t wn = 0;
   mpfr_t y;
   mpfr_init2(y, PREC);
@@ -981,8 +982,8 @@ static void section_compound(long count) {
 static void section_atan2(long count) {
   static const struct fn f = {"atan2", NULL, NULL, NULL, 0.505,
                               &inexact_sincos};
-  struct worst w = {0, DA_ZERO};
-  da wx = DA_ZERO;
+  struct worst w = {0, (da){0}};
+  da wx = (da){0};
   mpfr_t r;
   mpfr_init2(r, PREC);
   for (long i = 0; i < count; i++) {
@@ -1010,8 +1011,8 @@ static void section_atan2(long count) {
 static void section_powr(long count) {
   static const struct fn f = {"powr", NULL, NULL, NULL, 0.507,
                               &inexact_log};
-  struct worst w = {0, DA_ZERO};
-  da wy = DA_ZERO;
+  struct worst w = {0, (da){0}};
+  da wy = (da){0};
   mpfr_t r;
   mpfr_init2(r, PREC);
   for (long i = 0; i < count; i++) {

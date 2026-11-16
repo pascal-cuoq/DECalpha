@@ -109,7 +109,7 @@ static da o_add(da dx, da dy) {
   uint64_t x = dx.r, y = dy.r;
   if (is_nan(x)) return dx;
   if (is_nan(y)) return dy;
-  if (is_inf(x) && is_inf(y)) return x == y ? dx : DA_NAN;
+  if (is_inf(x) && is_inf(y)) return x == y ? dx : (da){DA_R_NAN};
   if (is_inf(x)) return dx;
   if (is_inf(y)) return dy;
   mpq_t qx, qy;
@@ -134,7 +134,7 @@ static da o_mul(da dx, da dy) {
   if (is_nan(y)) return dy;
   int neg = ((x ^ y) & SIGN) != 0;
   if (is_inf(x) || is_inf(y)) {
-    if (mag(x) == 0 || mag(y) == 0) return DA_NAN;
+    if (mag(x) == 0 || mag(y) == 0) return (da){DA_R_NAN};
     return signed_da(INF, neg);
   }
   mpq_t qx, qy;
@@ -153,7 +153,7 @@ static da o_div(da dx, da dy) {
   if (is_nan(y)) return dy;
   int neg = ((x ^ y) & SIGN) != 0;
   uint64_t mx = mag(x), my = mag(y);
-  if (mx == INF && my == INF || mx == 0 && my == 0) return DA_NAN;
+  if (mx == INF && my == INF || mx == 0 && my == 0) return (da){DA_R_NAN};
   if (mx == INF || my == 0) return signed_da(INF, neg);
   if (my == INF || mx == 0) return signed_da(0, neg);
   mpq_t qx, qy;
@@ -169,7 +169,7 @@ static da o_div(da dx, da dy) {
 static da o_sqrt(da dx) {
   uint64_t x = dx.r;
   if (is_nan(x) || mag(x) == 0 || x == INF) return dx;
-  if (x & SIGN) return DA_NAN;
+  if (x & SIGN) return (da){DA_R_NAN};
   mpq_t q;
   mpq_init(q);
   q_of(q, x);
@@ -185,7 +185,7 @@ static da o_remainder(da dx, da dy) {
   uint64_t x = dx.r, y = dy.r;
   if (is_nan(x)) return dx;
   if (is_nan(y)) return dy;
-  if (is_inf(x) || mag(y) == 0) return DA_NAN;
+  if (is_inf(x) || mag(y) == 0) return (da){DA_R_NAN};
   if (is_inf(y)) return dx;
   mpq_t qx, qy, t;
   mpz_t n, r;
@@ -241,7 +241,7 @@ static da o_mul_int64(da dx, int64_t y, int e) {
   uint64_t x = dx.r;
   if (is_nan(x)) return dx;
   int neg = ((x & SIGN) != 0) != (y < 0);
-  if (is_inf(x)) return y ? signed_da(INF, neg) : DA_NAN;
+  if (is_inf(x)) return y ? signed_da(INF, neg) : (da){DA_R_NAN};
   /* beyond these, a nonzero result is infinite or zero whatever x and y
      are, as it already is at them */
   if (e > 400) e = 400;
