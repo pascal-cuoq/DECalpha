@@ -87,7 +87,7 @@ typedef struct { uint64_t r; } da;
   ? ((uint64_t)(e) - (k) + 142 << 55) + (m) * (p) :
 
 /* The representations of -0, which DA_R cannot give, of 10^-142,
-   DA_DECADE_LO * 10^-142 and DA_DECADE_HI * 10^112, the smallest
+   DA_DECADE_LO × 10^-142 and DA_DECADE_HI × 10^112, the smallest
    subnormal, the smallest normal and the largest finite value, named
    after DBL_TRUE_MIN, DBL_MIN and DBL_MAX, of the infinities and of
    the NaN of the invalid operations. A negative value is its
@@ -109,7 +109,7 @@ typedef struct { uint64_t r; } da;
 da da_of_uint64(uint64_t i);
 da da_of_int64(int64_t i);
 
-/* The closest DEC α value to m * 10^e, +0 when m is 0, and otherwise
+/* The closest DEC α value to m × 10^e, +0 when m is 0, and otherwise
    zero or infinite with the sign of m when out of range. e must be
    between -30000 and 30000. */
 /*@ requires -30000 <= e <= 30000; */
@@ -119,19 +119,19 @@ da da_of_int64_and_exp(int64_t m, int e);
 
 typedef struct { int64_t m; int e; } da_int64_and_exp;
 
-/* The m and e of the representation, x being m * 10^e exactly, with
+/* The m and e of the representation, x being m × 10^e exactly, with
    the sign of x on m, exact and never raising the inexact flag. For
    a normal x, |m| is from DA_DECADE_LO to DA_DECADE_HI and e from
    -142 to 112, and for a subnormal x or a zero, |m| is below
    DA_DECADE_LO and e is -142, so that da_of_int64_and_exp(m, e) gives
    x back for every finite x but -0, which gives m = 0. m keeps its
-   trailing zeros: 1 is 10^16 * 10^-16 and 5 is 5 * 10^15 * 10^-15.
+   trailing zeros: 1 is 10^16 × 10^-16 and 5 is 5 × 10^15 × 10^-15.
    m is above 2^53 in most of each decade, where (double)m rounds it
    unless it is even, a multiple of 4 above 2^54, or of 8 above 2^55.
    e is not the exponent of x in scientific notation, the decades
    starting at DA_DECADE_LO rather than at a power of ten: that is
    da_ilogb(x), e + 15 or e + 16 for a normal x. Infinities and NaNs
-   have e = 113: m is ±DA_DECADE_LO for an infinity, m * 10^e being
+   have e = 113: m is ±DA_DECADE_LO for an infinity, m × 10^e being
    then the value one step past DA_R_MAX, to which da_of_int64_and_exp
    gives back the infinity, and m is above DA_DECADE_LO in magnitude
    for a NaN, the excess being the payload.
@@ -181,7 +181,7 @@ da da_sqrt(da x);
 /* x * y + z with a single rounding, as IEEE 754's fusedMultiplyAdd. */
 da da_fma(da x, da y, da z);
 
-/* x - n * y for the integer n nearest x / y, ties to even, as IEEE
+/* x - n × y for the integer n nearest x / y, ties to even, as IEEE
    754's remainder. The result is exact, never raising the inexact flag,
    and at most |y| / 2 in magnitude; when zero, it has the sign of x. A
    finite x is returned unchanged when y is infinite, NaN when x is
@@ -189,7 +189,7 @@ da da_fma(da x, da y, da z);
    exponents of x and y: one division per 19 decades, from 1 to 15. */
 da da_remainder(da x, da y);
 
-/* x * y * 10^e with a single rounding. Zeros, infinities and NaN are
+/* x × y × 10^e with a single rounding. Zeros, infinities and NaN are
    those of da_mul, y behaving like +0 when it is 0.
    e must be between -30000 and 30000.
    This provides a needlessly slow implementation of IEEE 754's scaleB
@@ -197,6 +197,37 @@ da da_remainder(da x, da y);
    in this minimalistic library. */
 /*@ requires -30000 <= e <= 30000; */
 da da_mul_int64(da x, int64_t y, int e);
+
+/* x times K = c × 2^-(56+t) × 10^e, rounded once, K being a constant the
+   caller prepares: c from 2^63 to 2^64 - 1, t from 0 to 3, and e
+   from -30000 to 30000. To prepare K: pick e so that K 10^-e is from
+   16 to 256, t so that K 10^-e 2^t is from 128 to 256, and c as
+   K 10^-e 2^(56+t) rounded to an integer below 2^64. Zeros,
+   infinities and NaN are returned as they are.
+
+   When c is not a multiple of 128, 160 or 200, the result is the da
+   nearest the product by that exact value of K, which is never a tie
+   and never exact. When it is one, the same holds except for a few x
+   in each decade, whose product is a tie, which goes away from zero,
+   or exact, which raises the inexact flag all the same: rightly, if
+   by accident, when K stands for an irrational constant.
+
+   Such a c need not be avoided when K stands for an irrational
+   constant, d away from c in units of c, d being at most ½: the
+   result is then within ½ + d/230 ulp of the product by the
+   constant, ties included. */
+/*@
+  requires -30000 <= e <= 30000;
+  requires 0 <= t <= 3;
+  requires 0x8000000000000000 <= c;
+  behavior nearest:
+    assumes c % 128 != 0 && c % 160 != 0 && c % 200 != 0;
+  behavior ties_away:
+    assumes c % 128 == 0 || c % 160 == 0 || c % 200 == 0;
+  complete behaviors;
+  disjoint behaviors;
+*/
+da da_mul_q64(da x, int e, int t, uint64_t c);
 
 /* x rounded to a multiple of 10^e in the rounding mode given, one of the
    constants below, or infinite when that exceeds the largest finite value.
@@ -329,8 +360,8 @@ da da_asin(da x);
 da da_acos(da x);
 
 /* x radians in degrees, for the functions above and small angles,
-   and x degrees in radians, for their results, in da_sincos.c, within
-   0.503 and 0.502 unit in the last place of the exact value. The
+   and x degrees in radians, for their results, in da_sincos.c, both
+   within 0.501 unit in the last place of the exact value. The
    inexact flag is raised unless x is a zero, an infinity or NaN, π
    being irrational, when dec-alpha.c is built to raise it. */
 da da_degrees_of_radians(da x);

@@ -62,11 +62,11 @@ static inline int bit_width(uint64_t x) {
 #endif
 
 /* On x86-64 ELF targets, da_addsub.S replaces da_add and da_sub,
-   and da_mul_int64.S replaces da_mul_int64 and the three functions
-   that call it with a constant, da_degrees_of_radians,
-   da_radians_of_degrees and da_ln_of_log10; the C leaves them out,
-   with the helpers that only they use. The assembly does not raise
-   the inexact flag, so the C stays with DA_INEXACT. */
+   and da_mul_constants.S replaces da_mul_int64 and da_mul_q64 with
+   da_ln_of_log10, da_degrees_of_radians and da_radians_of_degrees,
+   which call them with a constant; the C leaves them out, with the
+   helpers that only they use. The assembly does not raise the
+   inexact flag, so the C stays with DA_INEXACT. */
 #if defined(__x86_64__) && defined(__ELF__) && !defined(DA_INEXACT)
 #define X86_64_ASM
 #endif
@@ -116,8 +116,9 @@ da da_of_uint64_and_biased_exp(uint64_t i, int exp, uint64_t sign);
 /* The closest DEC α value to m * 10^(exp-142) for any m below
    DECADE_LO * 10^20 and any exp, infinite or zero when out of range,
    with the sign given, also for m = 0: the rounding of da_mul_int64,
-   which da_mul_int64.S jumps to. Defined in dec-alpha.c. */
-/*@ requires 0 <= m < DECADE_LO * 10^20; */
+   and of da_mul_q64 for a negative exponent, which
+   da_mul_constants.S jumps to. Defined in dec-alpha.c. */
+/*@ requires 0 <= m < DECADE_LO * 100000000000000000000; */
 da da_round_wide(ulll m, int exp, uint64_t sign);
 
 /* The inexact flag, raised where results are rounded when the file

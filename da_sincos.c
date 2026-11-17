@@ -379,26 +379,20 @@ da_pair da_sincos(da x) {
   return trig(x, PAIR);
 }
 
-#ifndef X86_64_ASM // da_mul_int64.S
-/* x radians in degrees: x times the constant 180/π, to 19 digits. The
-   constant is 5.6e-20 above 180/π in relative terms, 0.0023 ULP of a
-   result at the top of a decade and less elsewhere.
-
-   The constant is also 8 times an integer above DECADE_HI with no
-   factor 2 or 5, so the product by any nonzero finite da raises the
-   inexact flag, which happens to match how exactly the da returned by
-   the function is x*180/π. */
+#ifndef X86_64_ASM // da_mul_constants.S
+/* x radians in degrees: x times the constant 180/π, encoded through a
+   Q64 fraction. The encoding is 2.5e-21 below 180/π in relative
+   terms, causing an error before rounding of 0.0001 ULP for a
+   returned value at the top of a decade. */
 da da_degrees_of_radians(da x) {
-  return da_mul_int64(x, 5729577951308232088, -17);
+  return da_mul_q64(x, 0, 2, 0xe52ee0d31e0fbdc3);
 }
 
-/* x degrees in radians: x times the constant π/180, to 19 digits,
-   4.4e-20 above π/180 in relative terms, 0.0018 ULP of a result at
-   the top of a decade and less elsewhere. The constant ends in 7 and
-   is above DECADE_HI, which makes the product by any nonzero finite
-   da inexact too. */
+/* x degrees in radians: x times the constant π/180, encoded through a
+   Q64 fraction. The encoding is 2.2e-21 above π/180 in relative
+   terms. */
 da da_radians_of_degrees(da x) {
-  return da_mul_int64(x, 1745329251994329577, -20);
+  return da_mul_q64(x, -3, 3, 0x8ba057d4256c4dfa);
 }
 #endif
 

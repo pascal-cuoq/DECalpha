@@ -37,18 +37,18 @@ da_of_uint64_and_biased_exp:
         // from 1 to 3, that i reaches, 10 DECADE_LO being DECADE_HI + 8
         movq    %rdx, %r8               // sign, da_round's fifth argument
         leaq    8(%r10), %rax           // 10 DECADE_LO
-        movl    $3, %ecx
+        xorl    %ecx, %ecx
         leaq    (%rax,%rax,4), %r9
         cmpq    %rax, %rdi
-        sbbl    $0, %ecx
+        sbbl    $-1, %ecx
         addq    %r9, %r9                // 100 DECADE_LO
         leaq    (%r9,%r9,4), %r11
         cmpq    %r9, %rdi
-        sbbl    $0, %ecx
+        sbbl    $-1, %ecx
         addq    %r11, %r11              // 1000 DECADE_LO
         cmpq    %r11, %rdi
-        sbbl    $0, %ecx
-        // ecx = j, 3 minus the number of thresholds above i
+        sbbl    $-1, %ecx
+        // ecx = j: each sbb adds 1 - CF, 1 for a threshold i reaches
         leaq    da_powers(%rip), %rax
         movq    (%rax,%rcx,8), %rdx     // p = 10^j
         addl    %esi, %ecx              // exp + j
@@ -115,6 +115,14 @@ da_round:
         movq    %rsi, %rdx
         movq    %rdi, %rax
         movl    %ecx, %esi              // exp, da_wrap's second argument
+        // falls through into da_round_divq
+
+/* da_round past its moves, not a function, reached by a direct jump
+   from da_mul_constants.S with m in rdx:rax, p in r9, exp in esi,
+   sign in r8 and r10 = DECADE_HI. */
+        .globl  da_round_divq
+        .hidden da_round_divq
+da_round_divq:
         divq    %r9
         // rax = sd = m / p, rdx = rem, the quotient fitting in 64 bits
         // as m / p is below 10 * DECADE_LO
@@ -157,11 +165,6 @@ da_wrap:
         // is 0, and DECADE_LO cancelling
         retq
 
-.Linfinity:
-        movabsq $INFINITY, %rax
-        orq     %rdx, %rax
-        retq
-
 .Ltop:
         // da_round's sd is DECADE_HI or in the holes above it: the
         // candidates are DECADE_HI and the DECADE_LO of the next decade,
@@ -175,6 +178,20 @@ da_wrap:
         // (DECADE_HI + 4) * p
         movq    %r10, %rdi
         jmp     .Lround_up
+
+/* da_add's cancellation, not a function, reached by a direct jump
+   from da_addsub.S with da_add's registers: m, below DECADE_LO, in
+   rax, where mul leaves it, exp in esi already, sign in r9, as mul
+   writes rdx. m is exact, and 0 for equal magnitudes, whose
+   difference is +0, rax already. Another m falls into .Lnarrow,
+   da_of_uint64_and_biased_exp's case for it. */
+        .globl  da_add_cancel
+        .hidden da_add_cancel
+da_add_cancel:
+        movq    %rax, %rdi
+        movq    %r9, %rdx
+        testq   %rax, %rax
+        jz      .Lret
 
 .Lnarrow:
         // da_of_uint64_and_biased_exp's i is at most DECADE_HI: exact
@@ -190,11 +207,10 @@ da_wrap:
         cmpq    %r9, %rdi
         jae     .Lwrap
         xorl    %ecx, %ecx
-        testq   %rdi, %rdi
-        cmovzl  %ecx, %esi
-        // exp = 0 for i = 0, which then stays 0, giving the zero of the
-        // sign given
         bsrq    %rdi, %rax              // w - 1, undefined for i = 0
+        cmovzl  %ecx, %esi
+        // exp = 0 for i = 0, for which bsr sets ZF; it then stays 0,
+        // giving the zero of the sign given
         imull   $-1233, %eax, %eax
         addl    $68003 - 1233, %eax
         sarl    $12, %eax
@@ -216,6 +232,13 @@ da_wrap:
         // rdi, esi = 10 m, exp - k - 1 for m short of the decade, or
         // m, exp - k
         jmp     .Lwrap
+
+.Linfinity:
+        movabsq $INFINITY, %rax
+        orq     %rdx, %rax
+.Lret:
+        // da_add_cancel jumps to this retq alone
+        retq
 
 .Lsubnormal:
         // da_round_any_exp's exp is negative: zero below -16, and

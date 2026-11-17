@@ -186,10 +186,11 @@ The library is the files `dec-alpha.c`, `da_printing.c`,
 and what they share among themselves in `da_internal.h`, and `demo.c`
 is a program that shows it off. On x86-64 ELF targets, `da_add` and
 `da_sub` come instead from `da_addsub.S`, and `da_mul_int64`,
-`da_degrees_of_radians`, `da_radians_of_degrees` and `da_ln_of_log10`
-from `da_mul_int64.S`, written in assembly, unless the C files are
-compiled with `DA_INEXACT` (see below), since the assembly does not
-raise the flag.
+`da_mul_q64` and the functions that call them with a constant,
+`da_ln_of_log10`, `da_degrees_of_radians` and `da_radians_of_degrees`,
+from `da_mul_constants.S`, written in assembly, unless
+the C files are compiled with `DA_INEXACT` (see below), since the
+assembly does not raise the flag.
 `dec-alpha.c` holds the arithmetic, the comparisons and the conversions
 from and to strings, and depends on nothing beyond `sqrt` from
 `math.h`, whose binary floating-point root seeds `da_sqrt`.[^fenv]
@@ -258,12 +259,11 @@ branch of an `if` is invalid after it. It declares the functions:
   the 112 of the largest finite value, which the macro
   `DA_INT64_AND_EXP_EXCEPTIONAL(p)` tests;
 * `da_ilogb(da x)`, ⌊log10 |`x`|⌋, the exponent of `x` in scientific
-  notation, as IEEE 754's `logB` with an integer result, which is not
+  notation, as IEEE 754's `logB` with an integer result. It is not
   a straight offset of the `e` above because of subnormals, and
   because decades start and end around the leading digit 4. For a
   normal `x` it is `e` + 16 when the leading digit is 1 to 3 and
-  `e` + 15 when it is 5 to 9, the decades changing at `DA_DECADE_LO`,
-  between 4 and 4.01.
+  `e` + 15 when it is 5 to 9.
   Zeros give `INT_MIN`, infinities `INT_MAX` and NaN `-INT_MAX`, the
   inexact flag being raised for them;
 * `strtoda(const char *, char **)`, which converts the initial portion of
@@ -282,6 +282,11 @@ branch of an `if` is invalid after it. It declares the functions:
 * `da_mul_int64(da x, int64_t y, int e)`, `x` × `y` × 10^`e` with a
   single rounding: the product by an integer, or by a constant of 18 or
   19 digits, more than a `da` holds;
+* `da_mul_q64(da x, int e, int t, uint64_t c)`, `x` × K with a
+  single rounding, for a constant K = `c` × 2^−(56+`t`) × 10^`e`
+  prepared beforehand. The contract of this function is quite
+  convoluted, it is intended for statically prepared constants. The
+  library uses it for conversions between radians and degrees;
 * `da_quantize(da x, int e, int mode)`, `x` rounded to a multiple of
   10^`e`, which is IEEE 754's `quantize` without the restriction on the
   number of digits of the result: a value too large to have digits below
@@ -323,8 +328,8 @@ branch of an `if` is invalid after it. It declares the functions:
 * `da_degrees_of_radians` and `da_radians_of_degrees`, also in
   `da_sincos.c`, a small angle in radians converted for the
   functions above, and one in degrees for the radians their results
-  may be wanted in: one `da_mul_int64` by 180/π or π/180 to 19 digits,
-  within 0.503 and 0.502 unit in the last place;
+  may be wanted in: one `da_mul_q64` by 180/π or π/180 as Q64
+  fractions, both within 0.501 unit in the last place;
 * `da_exp10` and `da_log10`, in `da_log.c`, ten to the power x and the
   logarithm in base ten, both within 0.501 unit in the last place.
   The base makes the reduction of the argument exact, as degrees do for the

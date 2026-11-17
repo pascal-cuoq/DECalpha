@@ -825,7 +825,7 @@ static void arg_atan2(da *y, da *x) {
 
 /* ---- the tests ---- */
 
-/* whether da_sincos.c, da_log.c and dec-alpha.c, whose da_mul_int64
+/* whether da_sincos.c, da_log.c and dec-alpha.c, whose da_mul_q64
    rounds for da_degrees_of_radians and da_radians_of_degrees, were
    built with the inexact flag: main probes the library. */
 static int inexact_sincos, inexact_log, inexact_arith;
@@ -849,9 +849,9 @@ static const struct fn {
   {"exp10m1", da_exp10m1, o_exp10m1, arg_exp10m1, 0.503, &inexact_log},
   {"log10", da_log10, o_log10, arg_log10, 0.501, &inexact_log},
   {"log10p1", da_log10p1, o_log10p1, arg_log10p1, 0.501, &inexact_log},
-  {"degrees", da_degrees_of_radians, o_degrees, arg_degrees, 0.503,
+  {"degrees", da_degrees_of_radians, o_degrees, arg_degrees, 0.501,
    &inexact_arith},
-  {"radians", da_radians_of_degrees, o_radians, arg_radians, 0.502,
+  {"radians", da_radians_of_degrees, o_radians, arg_radians, 0.501,
    &inexact_arith},
   {"ln", da_ln_of_log10, o_ln, arg_ln, 0.501, &inexact_arith},
   {"asin", da_asin, o_asin, arg_arcsine, 0.507, &inexact_sincos},

@@ -13,19 +13,22 @@ const uint64_t da_powers[20]= {
   1e14, 1e15, 1e16, 1e17, 1e18, 1e19,
 };
 
-/* The decade of m: the j such that m * 10^-j is in a decade. Each bit
+/* The decade of m: the j such that m × 10^-j is in a decade. Each bit
    width holds one start of a decade at most, 2 being less than 10, so
    the decade of the smallest m of that width, 2^(w-1), is the answer or
-   one below it. That decade is floor((w-1) log10(2) - log10(DECADE_LO)),
-   that is floor((1233 w - 65140.4) / 4096) within 2^-12, and 65141
+   one below it. That decade is floor((w-1) × log10(2) - log10(DECADE_LO)),
+   that is floor((1233 × w - 65140.4) / 4096) within 2^-12, and 65141
    gives it exactly for every width up to 119. m reaches the start of
-   the decade above, DECADE_LO * 10^(j+1), when m * 10^-(j+1) >=
-   DECADE_LO for j below 0, and when m >= 10 * DECADE_LO * 10^j above,
+   the decade above, DECADE_LO × 10^(j+1), when m × 10^-(j+1) >=
+   DECADE_LO for j below 0, and when m >= 10 × DECADE_LO × 10^j above,
    10^20 not fitting in 64 bits.
    Its steps depend on one another, costing more than a loop that
    scales by 10 once or twice: the operations whose operands span a few
    decades keep their loops. */
-/*@ requires 0 < m < DECADE_LO * 10^20; ensures -16 <= \result <= 19; */
+/*@
+  requires 0 < m < DECADE_LO * 100000000000000000000;
+  ensures -16 <= \result <= 19;
+*/
 static inline int decade(ulll m) {
   uint64_t hi = m >> 64;
   int w = hi ? 64 + bit_width(hi) : bit_width((uint64_t)m);
@@ -64,7 +67,7 @@ int da_to_string(char buf[DA_STRING_SIZE], da d) {
   }
   int64_t o = (int64_t)a - (int64_t)DECADE_LO;
   uint64_t sd;
-  int k; // the value is sd * 10^k
+  int k; // the value is sd × 10^k
   if (o < 0) { // subnormal or zero
     sd = a;
     k = EXP_MIN;
@@ -135,7 +138,7 @@ int da_to_string(char buf[DA_STRING_SIZE], da d) {
 typedef struct { uint64_t sd; int exp; } da_parts;
 
 /* Split a positive da into significand and biased exponent, so that its
-   value is sd * 10^(exp-142) when finite. Subnormals and zero have exp 0,
+   value is sd × 10^(exp-142) when finite. Subnormals and zero have exp 0,
    like the first normal decade, whose scale they share. An infinity or a
    NaN has exp EXP_INFNAN, and sd is DECADE_LO plus the payload, 0 for an
    infinity. */
@@ -146,7 +149,7 @@ static da_parts da_split(uint64_t r) {
   return (da_parts){DECADE_LO + (o & SD_MASK), o >> EXP_SHIFT};
 }
 
-/* The da sd * 10^(exp-142), or infinity when exp is too large, with the
+/* The da sd × 10^(exp-142), or infinity when exp is too large, with the
    sign given, 0 or SIGN_MASK, as all the rounding functions below take
    it: their callers jump to them rather than call them. da_round.S
    replaces it, da_round and da_round_any_exp on x86-64. */
@@ -166,7 +169,7 @@ static da da_wrap(uint64_t sd, int exp, uint64_t sign) {
 }
 #endif
 
-/* Round (m / p) * 10^(exp-142) to the nearest da, ties to even. */
+/* Round (m / p) × 10^(exp-142) to the nearest da, ties to even. */
 /*@
   requires 0 <= exp;
   requires DECADE_LO <= m / p < 10 * DECADE_LO
@@ -220,8 +223,8 @@ static da da_round_any_exp(ulll m, uint64_t p, int exp,
       INEXACT(1); // underflow to zero
       return (da){sign};
     }
-    // The divisor is p * 10^-exp, which may exceed 64 bits: m is
-    // divided by p first, into a quotient below 10 * DECADE_LO, then
+    // The divisor is p × 10^-exp, which may exceed 64 bits: m is
+    // divided by p first, into a quotient below 10 × DECADE_LO, then
     // by 10^-exp, the remainder of the first division, if any, adding
     // a tenth to the dividend of the second. That tenth keeps the
     // remainder on the same side of the midpoint, which is a whole
@@ -241,7 +244,7 @@ static da da_round_any_exp(ulll m, uint64_t p, int exp,
 }
 #endif
 
-/* Round m * 10^(exp-142) to the nearest da for any m and any exp, the
+/* Round m × 10^(exp-142) to the nearest da for any m and any exp, the
    result being infinite or zero when out of range. fma passes exp down
    to -34, and strtoda, clamping its decimal exponent, down to -159: m
    has at most 20 digits, so any exp below -35 underflows to zero.
@@ -254,7 +257,7 @@ static da da_round_any_exp(ulll m, uint64_t p, int exp,
    NOINLINE keeps that test here: GCC would otherwise split it off and
    copy it into each caller, which would then call the rest instead of
    jumping to it. */
-/*@ requires 0 <= m < DECADE_LO * 10^20; */
+/*@ requires 0 <= m < DECADE_LO * 100000000000000000000; */
 NOINLINE da da_round_wide(ulll m, int exp, uint64_t sign) {
   if (m == 0) return (da){sign};
   // the power of ten that brings m into a decade, or exp up to 0 for a
@@ -269,7 +272,7 @@ NOINLINE da da_round_wide(ulll m, int exp, uint64_t sign) {
     j = -exp;
   }
   // with no digit to drop, the result is exact, unless m is in the holes
-  // at the top of a decade. m * 10^-j, a multiple of 10 for a negative j,
+  // at the top of a decade. m × 10^-j, a multiple of 10 for a negative j,
   // or below DECADE_LO when j was raised, never is: j is then 0.
   if (j <= 0) {
     uint64_t sd = (uint64_t)m * da_powers[-j];
@@ -277,7 +280,7 @@ NOINLINE da da_round_wide(ulll m, int exp, uint64_t sign) {
   }
   // 10^j exceeds 64 bits only for a subnormal result, j being then up
   // to 35: m is divided by 10^17 first, into a quotient that fits in 64
-  // bits, m being below 10^17 * 2^64, then by 10^(j-17). As in
+  // bits, m being below 10^17 × 2^64, then by 10^(j-17). As in
   // da_round_any_exp, a nonzero remainder of the first division adds a
   // tenth to the dividend of the second, 10^(j-17) being even.
   if (j > 19) {
@@ -296,7 +299,7 @@ NOINLINE da da_round_wide(ulll m, int exp, uint64_t sign) {
 }
 
 #ifndef X86_64_ASM
-/* Round m * 10^(exp-142) to the nearest da, m being in decade j or the
+/* Round m × 10^(exp-142) to the nearest da, m being in decade j or the
    one above. */
 /*@
   requires 0 <= j <= 17; requires 0 <= exp;
@@ -315,8 +318,8 @@ da da_of_uint64_and_biased_exp(uint64_t i, int exp, uint64_t sign) {
   if (i < DECADE_LO) {
     // The largest power of ten that keeps every integer of the bit
     // width w of i at most DECADE_HI, the holes above it holding no
-    // multiple of ten, is floor(log10(10 * DECADE_LO) - w log10(2)),
-    // that is floor((68003 - 1233 w) / 4096) within 2^-12, and 68003
+    // multiple of ten, is floor(log10(10 × DECADE_LO) - w × log10(2)),
+    // that is floor((68003 - 1233 × w) / 4096) within 2^-12, and 68003
     // gives it exactly for every width up to 52. It leaves i at most one
     // factor of ten short of the decade, implemented to suggest
     // branchless code to the compiler.
@@ -375,8 +378,8 @@ da_int64_and_exp int64_and_exp_of_da(da dx) {
 
 /* The exponent of the representation plus floor(log10 sd), which the
    bit width w of sd gives within one: 2^(w-1) <= sd < 2^w, so that
-   floor(log10 sd) is t = floor(w log10(2)) or t - 1, as sd reaches 10^t
-   or not, and (1233 w) >> 12 is t for every w up to 64. One path for
+   floor(log10 sd) is t = floor(w × log10(2)) or t - 1, as sd reaches 10^t
+   or not, and (1233 × w) >> 12 is t for every w up to 64. One path for
    the normals and the subnormals, whose significands span 16 decades. */
 int da_ilogb(da dx) {
   uint64_t pos = dx.r & ~SIGN_MASK;
@@ -433,7 +436,7 @@ da strtoda(const char *nptr, char **endptr) {
      do. */
   uint64_t m = 0;
   int sticky = 0, digits = 0, frac = 0, seen = 0;
-  /* the value is m * 10^scale, plus sticky. Each digit moves scale by
+  /* the value is m × 10^scale, plus sticky. Each digit moves scale by
      one at most and the exponent stops below 10^18. */
   int64_t scale = 0;
   for (;; s++) {
@@ -605,13 +608,13 @@ da da_mul(da dx, da dy) {
      other is not Nan. */
   if (posx == 0 || posy == 0)
      return (da){DA_R_NAN};
-  // There remains only inf * finite
+  // There remains only inf × finite
   return (da){s | DA_R_INFINITY};
 }
 
-/* x * y * 10^e with a single rounding. The product of the significand
+/* x × y × 10^e with a single rounding. The product of the significand
    by the magnitude of y is exact in 128 bits and may be in any decade
-   from 1 to DECADE_HI * 2^63, which is below DECADE_LO * 10^20: one
+   from 1 to DECADE_HI × 2^63, which is below DECADE_LO × 10^20: one
    lookup of its decade, then at most one multiplication or one division
    by a power of ten, as in fma. y is a positive zero when it is 0. */
 #ifndef X86_64_ASM
@@ -621,13 +624,85 @@ da da_mul_int64(da dx, int64_t y, int e) {
   uint64_t s = (x ^ (uint64_t)y) & SIGN_MASK;
   if (posx >= DA_R_INFINITY) {
     if (posx > DA_R_INFINITY) return dx;
-    // inf * 0
+    // inf × 0
     if (y == 0) return (da){DA_R_NAN};
     return (da){s | DA_R_INFINITY};
   }
   da_parts xp = da_split(posx);
   ulll m = (ulll)xp.sd * (y < 0 ? -(uint64_t)y : (uint64_t)y);
   return da_round_wide(m, xp.exp + e, s);
+}
+#endif
+
+/* x times the constant K = c × 2^-(56+t) × 10^e, c being a Q64 fraction
+   from ½ to 1 with its top bit set, and t from 0 to 3.
+
+   The significand sd of x is in a decade, after the normalization of
+   a subnormal x, and below 2^56, so that sd × 2^8 fits in 64 bits.
+   The high half hi of its product by c is sd × K × 10^-e × 2^t, from
+   128 × DECADE_LO to 2560 × DECADE_LO, below 2^64, and hi / 2^t has 1
+   to 3 digits more than a decade, j, known from two compares and no
+   decade lookup: da_round divides hi by p = 2^t × 10^j, and da_wrap
+   catches an overflow. The low half is dropped first. Here theory
+   calls for "rounding to odd" by setting bit 0 of hi when the low
+   half is not zero, which makes the double rounding exact, as the
+   midpoints of the second, the odd multiples of p / 2, are even,
+   t + j being at least 2. This implementation instead sets bit 0
+   without a test, with the same result when c is not a multiple of
+   128, 160 or 200, as 98.4% of values are not: the low half is
+   zero only when 2^64 divides sd × 2^8 × c, that is for an sd
+   multiple of 2^(56-k), k being v2(c), and hi is then exact:
+   s × (c >> k), s being sd / 2^(56-k), at most 0.56 × 2^k. Setting its
+   bit 0 changes the result only if hi is even and hi × 5^t on a
+   rounding boundary, a multiple of 10^J / 2, J being t + j for a
+   normal result and more for a subnormal one: then 2^(t+j-1) and 5^j
+   divide hi, so that v2(s) is at least max(1, t + j - 1) and
+   v5(s) + v5(c) at least j, j being at least 2 when t is 0, as hi is
+   then at least 128 × DECADE_LO. A search over the few s and t finds
+   no such case for k up to 2, k up to 4 with c not a multiple of 25,
+   and k up to 6 with c not a multiple of 5: c not a multiple of 128,
+   160 or 200. No product is exact either: an exact hi on a multiple
+   of 10^J is excluded the same way, an odd one has 18 digits or more,
+   and when the low half is not zero, x × K is an odd integer of 19
+   digits or more, sd × c × 5^(56+t) / 2^v2(sd × c), times a power of ten.
+
+   For a c that is such a multiple, the cases that the search finds
+   are the only ones to differ: hi, exact and even, is either a
+   midpoint, which bit 0 sends away from zero instead of to even, or
+   a multiple of 10^J, which still rounds to itself. The inexact flag
+   is thus raised for every c and every sd, wrongly in that last case
+   only. dec-alpha.h tells when such a c is worth keeping.
+
+   K being positive, zero, the infinities and NaN are returned as they
+   are, by a single test. A result that may be subnormal, its exponent
+   being negative, goes to da_round_wide as hi × 5^t, that is
+   hi / 2^t × 10^t, odd, in a decade 2 or more: its divisor 10^j has
+   even midpoints as well. */
+#ifndef X86_64_ASM // da_mul_constants.S
+/*@
+  requires -30000 <= e <= 30000;
+  requires 0 <= t <= 3;
+  requires 0x8000000000000000 <= c;
+  behavior nearest:
+    assumes c % 128 != 0 && c % 160 != 0 && c % 200 != 0;
+  behavior ties_away:
+    assumes c % 128 == 0 || c % 160 == 0 || c % 200 == 0;
+  complete behaviors;
+  disjoint behaviors;
+*/
+da da_mul_q64(da dx, int e, int t, uint64_t c) {
+  uint64_t x = dx.r, posx = x & ~SIGN_MASK, sign = x & SIGN_MASK;
+  if (posx - 1 >= DA_R_INFINITY - 1) return dx;
+  da_parts xp = da_split(posx);
+  uint64_t sd = xp.sd;
+  int exp = xp.exp + e;
+  for (; sd < DECADE_LO; exp--) sd *= 10; // a subnormal x
+  uint64_t hi = (uint64_t)((ulll)(sd << 8) * c >> 64) | 1;
+  if (exp < 0)
+    return da_round_wide((ulll)hi * (da_powers[t] >> t), exp - t, sign);
+  uint64_t h = hi >> t;
+  int j = 1 + (h >= DECADE_LO * 100) + (h >= DECADE_LO * 1000);
+  return da_round(hi, da_powers[j] << t, exp + j, sign);
 }
 #endif
 
@@ -644,8 +719,8 @@ static da da_div_pos_pos(da dx, da dy, uint64_t sign) {
     yp.sd *= UINT64_C(10);
     yp.exp--;
   }
-  // the exact quotient is (m / yp.sd) * 10^(exp-142), m being
-  // xp.sd * 1e15. m / yp.sd is below 1e16 < 10 * DECADE_LO, and
+  // the exact quotient is (m / yp.sd) × 10^(exp-142), m being
+  // xp.sd × 1e15. m / yp.sd is below 1e16 < 10 × DECADE_LO, and
   // da_round_any_exp scales it up to DECADE_LO: at most twice when x is
   // normal, as its significand then exceeds yp.sd / 10
   int exp = xp.exp - yp.exp + 127;
@@ -670,20 +745,20 @@ da da_div(da dx, da dy) {
   return (da){s | (posx > posy ? DA_R_INFINITY : 0)};
 }
 
-/* x - n y for the integer n nearest x / y, ties to even. The result is
+/* x - n × y for the integer n nearest x / y, ties to even. The result is
    at most |y| / 2 and a multiple of the unit of the finer of x and y,
    which makes it exact: in that unit, p being y and r the remainder of
-   x by it, the result is r, or p - r when 2 r exceeds p, at most r
+   x by it, the result is r, or p - r when 2 × r exceeds p, at most r
    either way, and r is at most DECADE_HI.
 
    x is below y when its exponent is the lower one, and below y / 2
    when two decades lower. One decade lower, p is ten times the
    significand of y, and n is 0 or 1. Otherwise r is the significand of
-   x times 10^k modulo p, k being the difference of the exponents,
+   x × 10^k mod p, k being the difference of the exponents,
    reduced j decades at a time, each step a division by p whose
    quotient q fits in 64 bits: with r below p, j is up to 19, 10^19
    being below 2^64; at the first step, the significand of x is below
-   10 p when y is normal, and j up to 18, and otherwise j is 0. The
+   10 × p when y is normal, and j up to 18, and otherwise j is 0. The
    parity of n is that of the last q, the earlier ones having been
    multiplied by a positive power of ten. */
 da da_remainder(da dx, da dy) {
@@ -728,7 +803,7 @@ da da_remainder(da dx, da dy) {
 /*@ requires 0 < dx.r < DA_R_INFINITY; */
 static da da_sqrt_pos(da dx) {
   da_parts xp = da_split(dx.r);
-  // sqrt(sd * 10^(exp-142)) is sqrt(sd * 10^j) * 10^((exp-j)/2 - 71) for
+  // sqrt(sd × 10^(exp-142)) is sqrt(sd × 10^j) × 10^((exp-j)/2 - 71) for
   // j of the parity of exp. j is chosen so that the root has 16 or 17
   // digits: 16 always works for an even exp, 15 or 17 for an odd one. The
   // root is below DECADE_LO exactly when M is below its square.
@@ -754,17 +829,18 @@ static da da_sqrt_pos(da dx) {
   q = M / r;
 #endif
   r = (r + q) / 2;
-  // the nearest integer n to sqrt(M) is such that n(n-1) < M <= n(n+1). It
-  // is never a tie, as that would require M = n^2 + n + 1/4. r is never
-  // above n: it exceeds floor(sqrt(M)) only when sqrt(M) is within 2e-10
-  // of the integer above, which is then the nearest one.
+  // the nearest integer n to sqrt(M) is such that
+  // n × (n-1) < M <= n × (n+1). It is never a tie, as that would require
+  // M = n^2 + n + 1/4. r is never above n: it exceeds floor(sqrt(M)) only
+  // when sqrt(M) is within 2e-10 of the integer above, which is then the
+  // nearest one.
   ulll sq = (ulll)r * r;
   int up = M > sq + r;
   r += up;
   // the root is exact when M is the square of the final r: sq, or
-  // sq + 2r - 1 after the increment. Such an r is never above DECADE_HI:
-  // M is a multiple of 10^15, so r would be one of 10^8, and no multiple
-  // of 10^8 lies in DECADE_HI + 1 .. DECADE_HI + 8.
+  // sq + 2 × r - 1 after the increment. Such an r is never above
+  // DECADE_HI: M is a multiple of 10^15, so r would be one of 10^8, and no
+  // multiple of 10^8 lies in DECADE_HI + 1 .. DECADE_HI + 8.
   INEXACT(M != sq + up * (2 * r - 1));
   // above DECADE_HI, the candidates are DECADE_HI and the DECADE_LO of the
   // next decade, whose representation is the next one, and the midpoint is
@@ -823,7 +899,7 @@ da da_quantize(da dx, int e, int mode) {
   uint64_t m = xp.sd - rem + (rounds_up(n, rem, p, s, mode) ? p : 0);
   if (m == 0) return (da){s};
   /* m, a multiple of 10 at the scale of x, is exact with one step at
-     most. Above DECADE_HI it is 10 * DECADE_LO or more, the holes holding
+     most. Above DECADE_HI it is 10 × DECADE_LO or more, the holes holding
      no multiple of 10, and its tenth is in the next decade. Below
      DECADE_LO, x being normal, it is above DECADE_LO / 10, and ten times
      it is in the decade below. Overflow only follows from rounding away
@@ -885,13 +961,13 @@ da da_fma(da dx, da dy, da dz) {
     return da_add(da_mul(dx, dy), dz);
   if (posz >= DA_R_INFINITY) return dz;
   da_parts xp = da_split(posx), yp = da_split(posy), zp = da_split(posz);
-  /* The product a * 10^ea, exact in 128 bits, and the addend b * 10^eb.
+  /* The product a × 10^ea, exact in 128 bits, and the addend b × 10^eb.
      A zero term takes the unit of the other. The one with the coarser
      unit becomes a: it is scaled to the unit of the other, but not beyond
      decade 17, after which either the units are equal and the sum is
      exact, or a is so large that the part of b below its unit can only
      decide ties, and is folded into a tenth of a unit. a is then above
-     DECADE_LO * 10^17, and b / 10 below DECADE_HI^2 / 10, about 0.4 of
+     DECADE_LO × 10^17, and b / 10 below DECADE_HI^2 / 10, about 0.4 of
      it. */
   ulll a = (ulll)xp.sd * yp.sd, b = zp.sd;
   int ea = xp.exp + yp.exp - 284, eb = zp.exp - 142;
@@ -926,11 +1002,11 @@ da da_fma(da dx, da dy, da dz) {
   else {
     /* q is 10^(ea-eb), but 10^17 at most, which keeps it in 64 bits.
        Beyond, a is the addend scaled by 10^17 or more, since an addend b
-       would be below q, and 10 * a is a multiple of 10^18. Any nonzero
-       10 * bq + sticky below 4 * 10^17 then rounds the same, 4 units of
+       would be below q, and 10 × a is a multiple of 10^18. Any nonzero
+       10 × bq + sticky below 4 × 10^17 then rounds the same, 4 units of
        10^17 being the margin from the start of a decade to the middle
        of the holes below it, and b / 10^17 is below
-       DECADE_HI^2 / 10^17, 1.6 * 10^16. */
+       DECADE_HI^2 / 10^17, 1.6 × 10^16. */
     int d = ea - eb;
     uint64_t q = da_powers[d < 17 ? d : 17];
 #ifdef X86_64_DIVQ

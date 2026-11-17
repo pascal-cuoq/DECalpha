@@ -62,72 +62,69 @@ da_add:
         cmovbq  %rcx, %rax
         cmovbq  %rdx, %rcx
         xorq    %rax, %r9
-        // r11 = lp.exp, rdi = sp.exp: (r - DECADE_LO) >> 55, or r >> 55
+        // r11 = lp.exp, rsi = sp.exp: (r - DECADE_LO) >> 55, or r >> 55
         // = 0 below DECADE_LO. lp.exp = 255: x or y is NaN or infinite.
         movabsq $DECADE_LO, %r8
         movq    %rax, %r11
         subq    %r8, %r11
         cmovbq  %rax, %r11
         shrq    $55, %r11
-        cmpl    $255, %r11d
+        cmpb    $255, %r11b
         je      .Lnot_finite
-        movq    %rcx, %rdi
-        subq    %r8, %rdi
-        cmovbq  %rcx, %rdi
-        shrq    $55, %rdi
-        // rdx = d, rsi = j0 = d + t. l + s or l - s will be in decade
+        movq    %rcx, %rsi
+        subq    %r8, %rsi
+        cmovbq  %rcx, %rsi
+        shrq    $55, %rsi
+        // rdx = d, rdi = j0 = d + t. l + s or l - s will be in decade
         // j0 or the one above, unless the signs are opposite and d <= 1,
         // where it can be in any decade below j0 + 1.
         movl    %r11d, %edx
-        subl    %edi, %edx
-        leaq    (%rdx,%r10), %rsi
-        cmpl    $16, %esi
+        subl    %esi, %edx
+        leaq    (%rdx,%r10), %rdi
+        cmpl    $16, %edi
         jg      .Lsigned                // s cannot change l
-        // rax = lp.sd, rcx = sp.sd ^ t: sd = r - (exp << 55); r11d =
-        // sp.exp, to which j will be added
+        // rax = lp.sd, rcx = sp.sd ^ t: sd = r - (exp << 55); esi =
+        // sp.exp stays, to which j will be added, and which is
+        // da_add_cancel's exp
         shlq    $55, %r11
         subq    %r11, %rax
-        movl    %edi, %r11d
-        shlq    $55, %rdi
-        subq    %rdi, %rcx
+        movl    %esi, %r11d
+        shlq    $55, %r11
+        subq    %r11, %rcx
         xorq    %r10, %rcx
         // rdx:rax = m = lp.sd * 10^d + sp.sd, - sp.sd for t = -1: the
         // 128-bit sp.sd ^ t plus a carry in of -t
-#if defined(__PIC__) && !defined(__PIE__)
-        movq    da_powers@GOTPCREL(%rip), %rdi  // shared library
-#else
-        leaq    da_powers(%rip), %rdi
-#endif
-        mulq    (%rdi,%rdx,8)
+        leaq    da_powers(%rip), %r11
+        mulq    (%r11,%rdx,8)
         btq     $63, %r10
         adcq    %rcx, %rax
         adcq    %r10, %rdx
         // cancellation: m < DECADE_LO, which takes opposite signs and
         // d <= 1, i.e. j0 + t < 0, where m < 2^64; m is at least
         // 10 DECADE_LO for d >= 2
-        leaq    (%rsi,%r10), %rcx
+        leaq    (%rdi,%r10), %rcx
         sarq    $63, %rcx
         andq    %r8, %rcx
         cmpq    %rcx, %rax
-        jb      .Lcancel
-        // r10:rcx = m; esi = j = j0 + bump,
+        jb      da_add_cancel           // in da_round.S
+        // r10:rcx = m; edi = j = j0 + bump,
         // bump = m >= DECADE_LO * 10^(j0+1)
         movq    %rax, %rcx
         movq    %rdx, %r10
         movq    %r8, %rax
-        mulq    8(%rdi,%rsi,8)
+        mulq    8(%r11,%rdi,8)
         cmpq    %rax, %rcx
         movq    %r10, %rax
         sbbq    %rdx, %rax
-        sbbl    $-1, %esi
-        // r11d = exp = sp.exp + j; rax = sd, rdx = rem, p = 10^j
-        movq    (%rdi,%rsi,8), %rdi
-        addl    %esi, %r11d
+        sbbl    $-1, %edi
+        // esi = exp = sp.exp + j; rax = sd, rdx = rem, p = 10^j
+        addl    %edi, %esi
+        movq    (%r11,%rdi,8), %rdi
         movq    %r10, %rdx
         movq    %rcx, %rax
         divq    %rdi
-        movabsq $DECADE_HI - 1, %rsi
-        cmpq    %rsi, %rax
+        movabsq $DECADE_HI - 1, %r11
+        cmpq    %r11, %rax
         ja      .Ltop
         // ties to even: sd += 2 * rem + (sd & 1) > p, in 64 bits
         // since rem < p <= 10^17
@@ -140,17 +137,19 @@ da_add:
         // sd + (exp << 55), sd - DECADE_LO < 2^55 sharing no bit with
         // exp << 55, or exp being 0 below the decade. The sign, bit 63,
         // is added too.
-        cmpl    $254, %r11d
+        cmpl    $254, %esi
         ja      .Loverflow
-        shlq    $55, %r11
-        leaq    (%r11,%r9), %rdx
+        shlq    $55, %rsi
+        leaq    (%rsi,%r9), %rdx
         addq    %rdx, %rax
         retq
 .Loverflow:
         // exp = 255: (exp << 55) + DECADE_LO is INFINITY
-        shlq    $55, %r11
-        addq    %r8, %r11
-        leaq    (%r11,%r9), %rax
+        shlq    $55, %rsi
+        leaq    (%rsi,%r8), %rax
+.Lsigned:
+        // also s cannot change l: l with its sign
+        addq    %r9, %rax
         retq
 
 .Ltop:
@@ -159,9 +158,9 @@ da_add:
         mulq    %rdi
         cmpq    %rcx, %rax
         sbbq    %r10, %rdx
-        leaq    1(%rsi), %rax
+        leaq    1(%r11), %rax
         cmovbq  %r8, %rax
-        adcl    $0, %r11d
+        adcl    $0, %esi
         jmp     .Lwrap
 
 .Lnot_finite:
@@ -180,20 +179,6 @@ da_add:
         cmpq    %rdx, %rcx
         cmovaq  %rdi, %r9               // x NaN
         movq    %r9, %rax
-        retq
-
-.Lcancel:
-        // m, below DECADE_LO, is exact; it is 0 for equal magnitudes,
-        // whose difference is +0
-        movq    %rax, %rdi
-        movl    %r11d, %esi
-        movq    %r9, %rdx
-        testq   %rax, %rax
-        jnz     da_of_uint64_and_biased_exp
-        retq
-
-.Lsigned:
-        addq    %r9, %rax
         retq
         .cfi_endproc
         .size   da_add, .-da_add

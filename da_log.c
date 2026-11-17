@@ -693,7 +693,7 @@ da da_log10(da dx) {
   return round_sum(log10_sum(sd, 0, e));
 }
 
-#ifndef X86_64_ASM // da_mul_int64.S
+#ifndef X86_64_ASM // da_mul_constants.S
 /* x times ln 10: the constant is 2.302585092994045684, 7.8e-21 below
    ln 10 in relative terms, 0.0003 ULP of a result at the top of a
    decade and less elsewhere. It is also 4 times an integer above

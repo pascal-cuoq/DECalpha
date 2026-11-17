@@ -196,15 +196,21 @@ int main(void)
   puts("\nProduct by an integer and a power of ten:");
   da_print(da_mul_int64(three, 7, 0));puts(" (3*7)");
   da_print(da_mul_int64(three, -25, -3));puts(" (3*-25*10^-3)");
-  da_print(da_mul_int64(pi, 5729577951308232088, -17));
-  puts(" (pi radians in degrees)");
+  da_print(da_mul_int64(two, 2302585092994045684, -18));
+  puts(" (2 times ln 10 to 19 digits: ln 100)");
+  da_print(da_ln_of_log10(two));
+  puts(" (the same by da_ln_of_log10)");
+  puts("\nProduct by a constant of 64 bits:");
+  da seven = da_of_uint64(7);
+  da_print(da_mul(seven, pi));
+  puts(" (7*pi, with pi as a da, of 17 digits)");
+  da_print(da_mul_q64(seven, -1, 3, 0xfb53d14aa9c2f2c2));
+  puts(" (7*pi, with pi to 64 bits)");
+  puts("21.99114857512855266... (7 pi)");
   da_print(da_degrees_of_radians(pi));
-  puts(" (the same by da_degrees_of_radians)");
-  da_print(da_mul_int64(da_of_uint64(180), 1745329251994329577,
-                        -20));
-  puts(" (180 degrees in radians)");
+  puts(" (pi radians in degrees: such a product, by 180/pi)");
   da_print(da_radians_of_degrees(da_of_uint64(180)));
-  puts(" (the same by da_radians_of_degrees)");
+  puts(" (180 degrees in radians: by pi/180)");
   puts("\nSignificand and exponent:");
   da amount = strtoda("-123.45", NULL);
   da_int64_and_exp p = int64_and_exp_of_da(amount);
