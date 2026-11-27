@@ -181,6 +181,25 @@ int main(void)
   puts(" (0.001 to millions, away from zero)");
   da_print(da_quantize(max, -2, DA_TIES_TO_EVEN));
   puts(" (max to hundredths, unchanged)");
+  puts("\nFormatting with da_snprintf, as printf's f, e and g:");
+  const char *formats[][2] = {
+    {"3.14159265358979323846", ".2f"}, {"3.14159265358979323846", "+.3e"},
+    {"3.14159265358979323846", "g"}, {"3.14159265358979323846", ".20f"},
+    {"0.1", ".25f"}, {"2.5", ".0f"}, {"3.5", ".0f"},
+    {"-1234567.125", "15.2f"}, {"-1234567.125", "-15.2f"},
+    {"-1234567.125", "015.2f"}, {"1e-142", ".3G"}, {"100", "#.3g"},
+    {"-0", "f"}, {"inf", "+10f"}, {"nan", "E"}};
+  for (unsigned i = 0; i < sizeof formats / sizeof *formats; i++) {
+    char buf[64];
+    da d = strtoda(formats[i][0], NULL);
+    da_snprintf(buf, sizeof buf, formats[i][1], d);
+    printf("%-22s %-8s -> \"%s\"\n", formats[i][0], formats[i][1], buf);
+  }
+  char small[8];
+  int len = da_snprintf(small, sizeof small, ".10f", pi);
+  printf("\"%s\" %d", small, len);
+  puts(" (pi with .10f in 8 bytes: truncated, the full length"
+       " returned)");
   puts("\nFused multiply-add:");
   x = strtoda("1.0000000000000001", NULL);
   da_print(da_mul(x, x));puts(" (x*x for x = 1.0000000000000001)");
@@ -211,6 +230,21 @@ int main(void)
   puts(" (pi radians in degrees: such a product, by 180/pi)");
   da_print(da_radians_of_degrees(da_of_uint64(180)));
   puts(" (180 degrees in radians: by pi/180)");
+  puts("\nRemainder, exact:");
+  da_print(da_remainder(da_of_uint64(10), three));puts(" (10 rem 3)");
+  da_print(da_remainder(eleven, three));
+  puts(" (11 rem 3: 11 - 4*3, 4 being the integer nearest 11/3)");
+  da_print(da_remainder(strtoda("7.5", NULL), three));
+  puts(" (7.5 rem 3: 7.5/3 = 2.5, a tie, to even)");
+  da_print(da_remainder(da_neg(da_of_uint64(6)), three));
+  puts(" (-6 rem 3, a zero with the sign of x)");
+  da_print(da_remainder(da_of_uint64_and_exp(1, 30), seven));
+  puts(" (1E30 rem 7, exact however far the exponents)");
+  da full_turn = da_of_uint64(360);
+  da_print(da_remainder(da_of_uint64(350), full_turn));
+  puts(" (350 rem 360: an angle brought within -180..180)");
+  da_print(da_remainder(five, inf));puts(" (5 rem inf)");
+  da_print(da_remainder(inf, five));puts(" (inf rem 5)");
   puts("\nSignificand and exponent:");
   da amount = strtoda("-123.45", NULL);
   da_int64_and_exp p = int64_and_exp_of_da(amount);
@@ -222,6 +256,24 @@ int main(void)
   puts(" (back from m and e+3)");
   p = int64_and_exp_of_da(da_of_uint64(5));
   printf("%lld %d", (long long)p.m, p.e);puts(" (5 as m*10^e)");
+  puts("\nTo an integer count of a power of ten:");
+  printf("%lld", (long long)int64_of_da(amount, -2, DA_TIES_TO_AWAY));
+  puts(" (-123.45 in cents)");
+  da cost = strtoda("2.665", NULL);
+  printf("%lld", (long long)int64_of_da(cost, -2, DA_TIES_TO_EVEN));
+  puts(" (2.665 in cents, tie to even)");
+  printf("%lld", (long long)int64_of_da(cost, -2, DA_TIES_TO_AWAY));
+  puts(" (2.665 in cents, tie away from zero)");
+  printf("%lld", (long long)int64_of_da(da_of_uint64(123456), 3,
+                                        DA_TOWARD_ZERO));
+  puts(" (123456 in thousands, toward zero)");
+  int64_t n = int64_of_da(da_of_uint64_and_exp(1, 30), 0,
+                          DA_TIES_TO_EVEN);
+  printf("%lld %d", (long long)n, DA_INT64_EXCEPTIONAL(n));
+  puts(" (1E30: saturated, and DA_INT64_EXCEPTIONAL)");
+  n = int64_of_da(nan, 0, DA_TIES_TO_EVEN);
+  printf("%lld %d", (long long)n, DA_INT64_EXCEPTIONAL(n));
+  puts(" (NaN)");
   puts("\nCompound interest:");
   da rate = strtoda("0.05", NULL);
   da_print(da_compound(rate, 3));puts(" (1.05^3, exact)");
@@ -243,7 +295,13 @@ int main(void)
   da_print(da_powr(da_compound(rate, 1), strtoda("0.25", NULL)));
   puts(" (what a unit grows to in a quarter at 5% a year)");
   da_print(da_exp(one));
-  puts(" (e)");
+  puts(" (exp(1))");
+  da first_exp = da_of_uint64_and_exp(499956676280168, -31);
+  da_print(da_exp(da_pred(first_exp)));
+  printf(" (exp(");da_print(da_pred(first_exp));puts("))");
+  da_print(da_exp(first_exp));
+  printf(" (exp(");da_print(first_exp);
+  puts("), the first positive argument not giving 1)");
   da_print(da_exp(rate));
   puts(" (what a unit grows to in a year at 5%, compounded"
        " continuously)");
@@ -256,6 +314,38 @@ int main(void)
   da_print(da_exp10m1(da_div(da_log10p1(strtoda("0.045", NULL)),
                              da_of_uint64(12))));
   puts(" (monthly rate of 4.5% a year, exp10m1(log10p1(0.045) / 12))");
+  puts("\nTrigonometry, in degrees:");
+  da thirty = da_of_uint64(30), half = strtoda("0.5", NULL);
+  da_print(da_sin(thirty));puts(" (sin(30), exact)");
+  da_print(da_cos(da_of_uint64(90)));puts(" (cos(90), exact)");
+  da first = da_of_uint64_and_exp(5729598284199867, -22);
+  da_print(da_cos(da_pred(first)));
+  printf(" (cos(");da_print(da_pred(first));puts("))");
+  da_print(da_cos(first));
+  printf(" (cos(");da_print(first);
+  puts("), the first positive argument not giving 1)");
+  da_print(da_sin(da_neg(da_of_uint64(180))));
+  puts(" (sin(-180), a zero with the sign of the argument)");
+  da_print(da_sin(one));puts(" (sin(1))");
+  da_print(da_sin(da_of_uint64_and_exp(1, 22)));
+  puts(" (sin(1E22), reduced exactly...)");
+  da_print(da_sin(da_of_uint64(280)));
+  puts(" (...to sin(280), as 1E22 = 280 modulo 360)");
+  da_pair sc = da_sincos(da_of_uint64(60));
+  da_print(sc.sin);printf(" ");da_print(sc.cos);
+  puts(" (sincos(60), cos exact)");
+  da_print(da_tan(da_of_uint64(45)));puts(" (tan(45), exact)");
+  da_print(da_tan(thirty));puts(" (tan(30))");
+  da_print(da_tan(da_of_uint64(90)));puts(" (tan(90))");
+  da_print(da_atan2(one, one));puts(" (atan2(1, 1), exact)");
+  da_print(da_atan2(zero, da_neg(one)));puts(" (atan2(0, -1))");
+  da_print(da_atan2(da_neg(zero), da_neg(one)));
+  puts(" (atan2(-0, -1))");
+  da_print(da_atan2(one, two));puts(" (atan2(1, 2))");
+  da_print(da_asin(half));puts(" (asin(0.5), exact)");
+  da_print(da_acos(da_neg(half)));puts(" (acos(-0.5), exact)");
+  da_print(da_acos(da_sqrt(half)));puts(" (acos(sqrt(0.5)))");
+  da_print(da_acos(two));puts(" (acos(2))");
   puts("\nComparison:");
   printf("%d (compare(1, 2))\n", da_compare(one, two));
   printf("%d (compare(2, 1))\n", da_compare(two, one));
