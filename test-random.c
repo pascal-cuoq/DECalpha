@@ -23,10 +23,6 @@
    would clash with those of the oracle */
 da da_of_uint64_and_biased_exp(uint64_t i, int exp, uint64_t sign);
 
-static da signed_da(uint64_t m, int neg) {
-  return (da){m | (neg ? SIGN : 0)};
-}
-
 static long ties; /* exact midpoints met by nearest() */
 /* the oracle's inexact flag, raised by nearest() as the library raises
    da_inexact, and compared with it by check() after a rounding
@@ -393,35 +389,6 @@ static void check3(const char *op, da x, da y, da z, da got, da want) {
 
 /* ---- random inputs ---- */
 
-/* a significand at a decade edge, a round number or the boundary
-   midpoint */
-static uint64_t sd_edge(void) {
-  static const uint64_t base[] = {
-    LO, HI, UINT64_C(5000000000000000), UINT64_C(10000000000000000),
-    UINT64_C(20000000000000000), UINT64_C(20015998343868873),
-    UINT64_C(10007999171934436), UINT64_C(8006399337547550)};
-  uint64_t sd = base[below(8)] + below(5) - 2;
-  return sd < LO ? LO : sd > HI ? HI : sd;
-}
-
-/* a significand with a particular arithmetic structure */
-static uint64_t sd_shaped(void) {
-  uint64_t sd = sd_rand();
-  switch (below(4)) {
-  case 0: /* odd */
-    return sd | 1;
-  case 1: /* trailing zero bits */
-    return sd & ~(UINT64_C(0xffff) >> below(16));
-  case 2: { /* trailing zero digits */
-    uint64_t p = mpz_get_ui(pow10z[between(1, 15)]);
-    sd -= sd % p;
-    return sd < LO ? sd + p : sd;
-  }
-  default: /* a multiple of 5 */
-    return sd - sd % 5 + 5 <= HI ? sd - sd % 5 + 5 : sd;
-  }
-}
-
 /* a magnitude (no sign bit), finite, infinite or NaN */
 static uint64_t mag_rand(void) {
   switch (below(8)) {
@@ -449,19 +416,6 @@ static da special_rand(void) {
   static const uint64_t s[] = {0, SIGN, INF, INF | SIGN, NAN_R};
   return coin() ? (da){s[below(5)]}
                 : signed_da(INF + 1 + below(1 << 20), coin());
-}
-
-/* Random biased exponents with e1 + e2 (sign 1) or e1 - e2 (sign -1) in
-   [lo, hi] when the ranges allow. */
-static void exps(int *e1, int *e2, int sign, int lo, int hi) {
-  *e1 = exp_rand();
-  int a = sign > 0 ? lo - *e1 : *e1 - hi;
-  int b = sign > 0 ? hi - *e1 : *e1 - lo;
-  if (a < 0) a = 0;
-  if (a > 254) a = 254;
-  if (b > 254) b = 254;
-  if (b < a) b = a;
-  *e2 = between(a, b);
 }
 
 /* ---- the tests ---- */
@@ -825,43 +779,6 @@ static da o_strtoda(const char *str) {
   return d;
 }
 
-/* a random number in the syntax strtoda accepts, built from a random
-   value with a random layout: leading zeros, point position, exponent,
-   and digits beyond the nineteen that are kept exactly */
-static void random_numeral(char *buf) {
-  char *p = buf;
-  if (coin()) {
-    *p = coin() ? '-' : '+';
-    p++;
-  }
-  int lead = coin() ? 0 : between(0, 30);
-  memset(p, '0', lead);
-  p += lead;
-  char mant[80];
-  int n;
-  switch (below(5)) {
-  case 0: n = sprintf(mant, "%" PRIu64, rnd()); break;
-  case 1: n = sprintf(mant, "%" PRIu64, sd_edge()); break;
-  case 2: /* a midpoint */
-    n = sprintf(mant, "%" PRIu64 "5", coin() ? sd_rand() : sd_edge());
-    break;
-  case 3: /* a midpoint followed by digits, decisive or not */
-    n = sprintf(mant, "%" PRIu64 "5%0*d%d", coin() ? sd_rand() : sd_edge(),
-                between(0, 30), 0, (int)below(2));
-    break;
-  default: n = sprintf(mant, "%" PRIu64 "%" PRIu64, rnd(), rnd()); break;
-  }
-  int point = coin() ? -1 : between(0, n);
-  p += point < 0 ? sprintf(p, "%s", mant)
-                 : sprintf(p, "%.*s.%s", point, mant, mant + point);
-  if (coin()) {
-    int e = coin() ? between(-160, 145) : between(-400, 400);
-    p += sprintf(p, "%c%s%d", coin() ? 'e' : 'E',
-                 e >= 0 && coin() ? "+" : "", e);
-  }
-  *p = 0;
-}
-
 static void test_strtoda(long n) {
   char buf[160];
   for (long i = 0; i < n; i++) {
@@ -1036,12 +953,6 @@ static void test_remainder(long n) {
     ROUNDING(check2("remainder", y, x, da_remainder(y, x),
                     o_remainder(y, x)));
   }
-}
-
-/* an integer of any number of bits up to 63, of either sign */
-static int64_t y_rand(void) {
-  int64_t a = (int64_t)(rnd() >> between(1, 63));
-  return coin() ? a : -a;
 }
 
 /* the number of decimal digits of y, 0 for 0 */
@@ -1303,7 +1214,7 @@ static void section(const char *name, void (*f)(long), long n) {
 }
 
 int main(int argc, char **argv) {
-  long n = setup(argc, argv);
+  long n = setup(argc, argv, 2000);
   /* a probe of each file: 1 / 3 and 0.5 printed with no decimals */
   da_inexact = 0;
   da_div(da_of_uint64(1), da_of_uint64(3));

@@ -1,6 +1,7 @@
-/* What the random tests, test-random.c and test-math-random.c, share:
-   the layout of the representation, its decoding into GMP integers and
-   rationals, the random generator, and the start of main. */
+/* What the random tests, test-random.c, test-math-random.c and
+   test-asm.c, share: the layout of the representation, its decoding
+   into GMP integers and rationals, the random generator with the
+   operands it builds without an oracle, and the start of main. */
 #ifndef TEST_RANDOM_H
 #define TEST_RANDOM_H
 
@@ -9,6 +10,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <time.h>
 #include "dec-alpha.h"
 
@@ -138,12 +140,101 @@ static inline int coin(void) { return rnd() >> 63; }
 static inline int exp_rand(void) { return (int)below(255); }
 static inline uint64_t sd_rand(void) { return LO + below(HI - LO + 1); }
 
+static inline da signed_da(uint64_t m, int neg) {
+  return (da){m | (neg ? SIGN : 0)};
+}
+
+/* a significand at a decade edge, a round number or the boundary
+   midpoint */
+static inline uint64_t sd_edge(void) {
+  static const uint64_t base[] = {
+    LO, HI, UINT64_C(5000000000000000), UINT64_C(10000000000000000),
+    UINT64_C(20000000000000000), UINT64_C(20015998343868873),
+    UINT64_C(10007999171934436), UINT64_C(8006399337547550)};
+  uint64_t sd = base[below(8)] + below(5) - 2;
+  return sd < LO ? LO : sd > HI ? HI : sd;
+}
+
+/* a significand with a particular arithmetic structure */
+static inline uint64_t sd_shaped(void) {
+  uint64_t sd = sd_rand();
+  switch (below(4)) {
+  case 0: /* odd */
+    return sd | 1;
+  case 1: /* trailing zero bits */
+    return sd & ~(UINT64_C(0xffff) >> below(16));
+  case 2: { /* trailing zero digits */
+    uint64_t p = mpz_get_ui(pow10z[between(1, 15)]);
+    sd -= sd % p;
+    return sd < LO ? sd + p : sd;
+  }
+  default: /* a multiple of 5 */
+    return sd - sd % 5 + 5 <= HI ? sd - sd % 5 + 5 : sd;
+  }
+}
+
+/* Random biased exponents with e1 + e2 (sign 1) or e1 - e2 (sign -1) in
+   [lo, hi] when the ranges allow. */
+static inline void exps(int *e1, int *e2, int sign, int lo, int hi) {
+  *e1 = exp_rand();
+  int a = sign > 0 ? lo - *e1 : *e1 - hi;
+  int b = sign > 0 ? hi - *e1 : *e1 - lo;
+  if (a < 0) a = 0;
+  if (a > 254) a = 254;
+  if (b > 254) b = 254;
+  if (b < a) b = a;
+  *e2 = between(a, b);
+}
+
+/* an integer of any number of bits up to 63, of either sign */
+static inline int64_t y_rand(void) {
+  int64_t a = (int64_t)(rnd() >> between(1, 63));
+  return coin() ? a : -a;
+}
+
+/* a random number in the syntax strtoda accepts, built from a random
+   value with a random layout: leading zeros, point position, exponent,
+   and digits beyond the nineteen that are kept exactly */
+static inline void random_numeral(char *buf) {
+  char *p = buf;
+  if (coin()) {
+    *p = coin() ? '-' : '+';
+    p++;
+  }
+  int lead = coin() ? 0 : between(0, 30);
+  memset(p, '0', lead);
+  p += lead;
+  char mant[80];
+  int n;
+  switch (below(5)) {
+  case 0: n = sprintf(mant, "%" PRIu64, rnd()); break;
+  case 1: n = sprintf(mant, "%" PRIu64, sd_edge()); break;
+  case 2: /* a midpoint */
+    n = sprintf(mant, "%" PRIu64 "5", coin() ? sd_rand() : sd_edge());
+    break;
+  case 3: /* a midpoint followed by digits, decisive or not */
+    n = sprintf(mant, "%" PRIu64 "5%0*d%d", coin() ? sd_rand() : sd_edge(),
+                between(0, 30), 0, (int)below(2));
+    break;
+  default: n = sprintf(mant, "%" PRIu64 "%" PRIu64, rnd(), rnd()); break;
+  }
+  int point = coin() ? -1 : between(0, n);
+  p += point < 0 ? sprintf(p, "%s", mant)
+                 : sprintf(p, "%.*s.%s", point, mant, mant + point);
+  if (coin()) {
+    int e = coin() ? between(-160, 145) : between(-400, 400);
+    p += sprintf(p, "%c%s%d", coin() ? 'e' : 'E',
+                 e >= 0 && coin() ? "+" : "", e);
+  }
+  *p = 0;
+}
+
 /* The start of main, for the usage [seed] [count]: seeds the generator,
    with the time in seconds since 1970 by default, fills the table of
-   powers and returns the count, 2000 by default. The caller prints the
+   powers and returns the count, count by default. The caller prints the
    seed, kept in seed, without which a failing run cannot be
    repeated. */
-static inline long setup(int argc, char **argv) {
+static inline long setup(int argc, char **argv, long count) {
   seed = state = argc > 1 ? strtoull(argv[1], NULL, 0)
                           : (uint64_t)time(NULL);
   if (unlikely(INF != DA_R_INFINITY || NAN_R != DA_R_NAN)) {
@@ -155,7 +246,7 @@ static inline long setup(int argc, char **argv) {
     mpz_init(pow10z[i]);
     mpz_mul_ui(pow10z[i], pow10z[i - 1], 10);
   }
-  return argc > 2 ? strtol(argv[2], NULL, 0) : 2000;
+  return argc > 2 ? strtol(argv[2], NULL, 0) : count;
 }
 
 #endif

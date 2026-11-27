@@ -6,7 +6,9 @@
 /* The inexact flag, which the INEXACT of da_internal.h raises: */
 _Thread_local int da_inexact;
 
-/* 10^n for n up to 19, the largest that fits in 64 bits: */
+#ifndef X86_64_ASM
+/* 10^n for n up to 19, the largest that fits in 64 bits, which
+   x86-64.S defines otherwise, preceded by its own constants: */
 const uint64_t da_powers[20]= {
   1,    10,   1e2,  1e3,  1e4,  1e5,  1e6,
   1e7,  1e8,  1e9,  1e10, 1e11, 1e12, 1e13,
@@ -151,15 +153,12 @@ static da_parts da_split(uint64_t r) {
 
 /* The da sd × 10^(exp-142), or infinity when exp is too large, with the
    sign given, 0 or SIGN_MASK, as all the rounding functions below take
-   it: their callers jump to them rather than call them. da_round.S
+   it: their callers jump to them rather than call them. x86-64.S
    replaces it, da_round and da_round_any_exp on x86-64. */
 /*@
   requires 0 <= exp;
   requires DECADE_LO <= sd <= DECADE_HI || exp == 0 && sd < DECADE_LO;
 */
-#ifdef X86_64_ASM
-da da_wrap(uint64_t sd, int exp, uint64_t sign);
-#else
 static da da_wrap(uint64_t sd, int exp, uint64_t sign) {
   if (exp >= EXP_INFNAN) {
     INEXACT(1); // overflow
@@ -167,7 +166,6 @@ static da da_wrap(uint64_t sd, int exp, uint64_t sign) {
   }
   return (da){sign | WRAP(sd, exp).r};
 }
-#endif
 
 /* Round (m / p) × 10^(exp-142) to the nearest da, ties to even. */
 /*@
@@ -175,9 +173,6 @@ static da da_wrap(uint64_t sd, int exp, uint64_t sign) {
   requires DECADE_LO <= m / p < 10 * DECADE_LO
         || exp == 0 && m / p < DECADE_LO;
 */
-#ifdef X86_64_ASM
-da da_round(ulll m, uint64_t p, int exp, uint64_t sign);
-#else
 static da da_round(ulll m, uint64_t p, int exp, uint64_t sign) {
   uint64_t sd;
   ulll rem;
@@ -206,15 +201,11 @@ static da da_round(ulll m, uint64_t p, int exp, uint64_t sign) {
     sd += 2 * rem + (sd & 1) > p; // ties to even, without a branch
   return da_wrap(sd, exp, sign);
 }
-#endif
 
 /* Same as da_round, but m / p may be below DECADE_LO, m being then
    multiplied by 10 until it is not, and exp may be negative, denoting a
    subnormal or zero result. */
 /*@ requires 0 < m; requires m / p < 10 * DECADE_LO; */
-#ifdef X86_64_ASM
-da da_round_any_exp(ulll m, uint64_t p, int exp, uint64_t sign);
-#else
 static da da_round_any_exp(ulll m, uint64_t p, int exp,
                            uint64_t sign) {
   for (ulll t = (ulll)DECADE_LO * p; m < t; m *= 10) exp--;
@@ -242,7 +233,6 @@ static da da_round_any_exp(ulll m, uint64_t p, int exp,
   }
   return da_round(m, p, exp, sign);
 }
-#endif
 
 /* Round m × 10^(exp-142) to the nearest da for any m and any exp, the
    result being infinite or zero when out of range. fma passes exp down
@@ -256,7 +246,8 @@ static da da_round_any_exp(ulll m, uint64_t p, int exp,
    fma, whose zero has its own sign rule, gives the zero of that sign.
    NOINLINE keeps that test here: GCC would otherwise split it off and
    copy it into each caller, which would then call the rest instead of
-   jumping to it. */
+   jumping to it. x86-64.S replaces it and the two conversions on
+   x86-64. */
 /*@ requires 0 <= m < DECADE_LO * 100000000000000000000; */
 NOINLINE da da_round_wide(ulll m, int exp, uint64_t sign) {
   if (m == 0) return (da){sign};
@@ -298,7 +289,6 @@ NOINLINE da da_round_wide(ulll m, int exp, uint64_t sign) {
   return da_round(m, da_powers[j], exp + j, sign);
 }
 
-#ifndef X86_64_ASM
 /* Round m × 10^(exp-142) to the nearest da, m being in decade j or the
    one above. */
 /*@
@@ -309,9 +299,7 @@ static da da_round_narrow(ulll m, int j, int exp, uint64_t sign) {
   j += m >= (ulll)DECADE_LO * da_powers[j + 1];
   return da_round(m, da_powers[j], exp + j, sign);
 }
-#endif
 
-#ifndef X86_64_ASM
 /*@ requires 0 <= exp < EXP_INFNAN; */
 da da_of_uint64_and_biased_exp(uint64_t i, int exp, uint64_t sign) {
   if (i == 0) return (da){sign};
@@ -341,7 +329,6 @@ da da_of_uint64_and_biased_exp(uint64_t i, int exp, uint64_t sign) {
         + (i >= DECADE_LO * 1000);
   return da_round(i, da_powers[j], exp + j, sign);
 }
-#endif
 
 da da_of_uint64(uint64_t i) {
   return da_of_uint64_and_biased_exp(i, 142, 0);
@@ -353,16 +340,27 @@ da da_of_int64(int64_t i) {
   return da_of_uint64_and_biased_exp(magnitude, 142, sign);
 }
 
+/* m × 10^e with the sign given. An exp of the representation goes to
+   da_of_uint64_and_biased_exp, a 64-bit m having at most 3 digits to
+   drop; the others, which round to a subnormal or zero, or scale m
+   up, to da_round_wide. */
+/*@ requires -30000 <= e <= 30000; */
+static da da_of_magnitude_and_exp(uint64_t m, int e, uint64_t sign) {
+  int exp = e + 142;
+  if ((unsigned)exp >= EXP_INFNAN) return da_round_wide(m, exp, sign);
+  return da_of_uint64_and_biased_exp(m, exp, sign);
+}
+
 /*@ requires -30000 <= e <= 30000; */
 da da_of_uint64_and_exp(uint64_t m, int e) {
-  return da_round_wide(m, e + 142, 0);
+  return da_of_magnitude_and_exp(m, e, 0);
 }
 
 /*@ requires -30000 <= e <= 30000; */
 da da_of_int64_and_exp(int64_t m, int e) {
   uint64_t sign = (uint64_t)m & SIGN_MASK;
   uint64_t magnitude = m < 0 ? -(uint64_t)m : (uint64_t)m;
-  return da_round_wide(magnitude, e + 142, sign);
+  return da_of_magnitude_and_exp(magnitude, e, sign);
 }
 
 /* The significand and the exponent of the representation, which
@@ -479,7 +477,6 @@ da strtoda(const char *nptr, char **endptr) {
   return da_round_wide((ulll)m * 10 + sticky, (int)scale + 141, sign);
 }
 
-#ifndef X86_64_ASM
 /* add two positive normal, subnormal or zero das */
 /*@
   requires 0 <= dx.r < DA_R_INFINITY;
@@ -530,7 +527,6 @@ static da da_sub_pos_pos(da dx, da dy, uint64_t sign) {
   ulll m = (ulll)xp.sd * da_powers[d] - yp.sd;
   return da_round_narrow(m, d - 1, yp.exp, sign);
 }
-#endif
 
 da da_neg(da x) {
   return (da){x.r ^ UINT64_C(0x8000000000000000)};
@@ -544,7 +540,6 @@ da da_copysign(da x, da y) {
   return (da){x.r & ~SIGN_MASK | y.r & SIGN_MASK};
 }
 
-#ifndef X86_64_ASM
 da da_add(da dx, da dy) {
   uint64_t x = dx.r, y = dy.r;
   uint64_t sx = x & SIGN_MASK, sy = y & SIGN_MASK;
@@ -577,7 +572,6 @@ da da_sub(da x, da y) {
   if ((y.r & ~SIGN_MASK) <= DA_R_INFINITY) y = da_neg(y);
   return da_add(x, y);
 }
-#endif
 
 /* multiply two positive normal, subnormal or zero das */
 /*@
@@ -617,7 +611,6 @@ da da_mul(da dx, da dy) {
    from 1 to DECADE_HI × 2^63, which is below DECADE_LO × 10^20: one
    lookup of its decade, then at most one multiplication or one division
    by a power of ten, as in fma. y is a positive zero when it is 0. */
-#ifndef X86_64_ASM
 /*@ requires -30000 <= e <= 30000; */
 da da_mul_int64(da dx, int64_t y, int e) {
   uint64_t x = dx.r, posx = x & ~SIGN_MASK;
@@ -632,7 +625,6 @@ da da_mul_int64(da dx, int64_t y, int e) {
   ulll m = (ulll)xp.sd * (y < 0 ? -(uint64_t)y : (uint64_t)y);
   return da_round_wide(m, xp.exp + e, s);
 }
-#endif
 
 /* x times the constant K = c × 2^-(56+t) × 10^e, c being a Q64 fraction
    from ½ to 1 with its top bit set, and t from 0 to 3.
@@ -678,7 +670,6 @@ da da_mul_int64(da dx, int64_t y, int e) {
    being negative, goes to da_round_wide as hi × 5^t, that is
    hi / 2^t × 10^t, odd, in a decade 2 or more: its divisor 10^j has
    even midpoints as well. */
-#ifndef X86_64_ASM // da_mul_constants.S
 /*@
   requires -30000 <= e <= 30000;
   requires 0 <= t <= 3;
@@ -704,7 +695,6 @@ da da_mul_q64(da dx, int e, int t, uint64_t c) {
   int j = 1 + (h >= DECADE_LO * 100) + (h >= DECADE_LO * 1000);
   return da_round(hi, da_powers[j] << t, exp + j, sign);
 }
-#endif
 
 /* divide two positive normal or subnormal das, neither of which is zero */
 /*@
@@ -805,22 +795,30 @@ static da da_sqrt_pos(da dx) {
   da_parts xp = da_split(dx.r);
   // sqrt(sd × 10^(exp-142)) is sqrt(sd × 10^j) × 10^((exp-j)/2 - 71) for
   // j of the parity of exp. j is chosen so that the root has 16 or 17
-  // digits: 16 always works for an even exp, 15 or 17 for an odd one. The
-  // root is below DECADE_LO exactly when M is below its square.
-  int j = 16 - (xp.exp & 1);
-  ulll M = (ulll)xp.sd * da_powers[j];
-  // at most once when x is normal
-  while (M < (ulll)DECADE_LO * DECADE_LO) {
-    M *= (ulll)100;
-    j += 2;
+  // digits, M = sd × 10^j being from DECADE_LO^2 to 100 DECADE_LO^2: 16
+  // for an even exp, and 15 for an odd one unless that leaves M below
+  // DECADE_LO^2, where it is 17.
+  const uint64_t t15 = ((ulll)DECADE_LO * DECADE_LO + E15 - 1) / E15;
+  const uint64_t t16 = ((ulll)DECADE_LO * DECADE_LO + E16 - 1) / E16;
+  uint64_t sd = xp.sd;
+  int e = xp.exp;
+  // only for a subnormal x, at exp 0, where sd × 10^16 is below
+  // DECADE_LO^2 for sd below t16: sd × 10^(e-142) is kept
+  while (sd < t16) {
+    sd *= 100;
+    e -= 2;
   }
-  int exp = (xp.exp - j) / 2 + 71;
-  // M, between 2^103 and 2^112, is converted from its top 47 bits or
-  // more, which keeps it in the range of a signed conversion and the
-  // binary root within a thousand units of sqrt(M). From there, one
-  // Newton step lands on floor(sqrt(M)), or one above it when M is
-  // within a million of the next perfect square
-  uint64_t r = (int64_t)sqrt((double)(int64_t)(M >> 56) * 0x1p56);
+  int j = e & 1 ? sd < t15 ? 17 : 15 : 16;
+  ulll M = (ulll)sd * da_powers[j];
+  int exp = (e - j) / 2 + 71;
+  // sd, below 2^63, and 10^j, exact, are converted to doubles, whose
+  // product, rounded twice, has a binary root within 2^-52 of sqrt(M),
+  // below 10 DECADE_LO < 2^56: within 9 units, and r within 10. The
+  // conversion does not wait for M. From there, one Newton step lands on
+  // floor(sqrt(M)), or one above it when M is within a thousand of the
+  // next perfect square
+  uint64_t r = (int64_t)sqrt((double)(int64_t)sd
+                             * (double)(int64_t)da_powers[j]);
   uint64_t q;
 #ifdef X86_64_DIVQ
   uint64_t rem; // M / r, close to sqrt(M), is below 2^57
@@ -832,7 +830,7 @@ static da da_sqrt_pos(da dx) {
   // the nearest integer n to sqrt(M) is such that
   // n × (n-1) < M <= n × (n+1). It is never a tie, as that would require
   // M = n^2 + n + 1/4. r is never above n: it exceeds floor(sqrt(M)) only
-  // when sqrt(M) is within 2e-10 of the integer above, which is then the
+  // when sqrt(M) is within 2e-14 of the integer above, which is then the
   // nearest one.
   ulll sq = (ulll)r * r;
   int up = M > sq + r;
@@ -1080,3 +1078,4 @@ da da_max(da x, da y) {
   if ((y.r & ~SIGN_MASK) > DA_R_INFINITY) return y;
   return total_key(x.r) > total_key(y.r) ? x : y;
 }
+#endif

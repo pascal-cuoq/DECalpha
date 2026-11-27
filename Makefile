@@ -2,21 +2,45 @@ CC = gcc
 CFLAGS = -std=c11 -O2 -Wall -Wextra -Wno-parentheses -fno-math-errno
 
 # The library is built without and with the inexact flag (see the
-# README), and each test program is linked with both. da_addsub.o
-# holds da_add and da_sub on x86-64 ELF targets, where dec-alpha.o
-# leaves them out, and nothing elsewhere; da_mul_constants.o likewise
-# holds da_mul_int64 and da_mul_q64 with the functions that call them
-# with a constant, da_ln_of_log10 and the conversions between degrees
-# and radians, left out of dec-alpha.o, da_log.o and da_sincos.o, and
-# da_round.o da_round, da_wrap and the two functions that end in them,
-# da_round_any_exp and da_of_uint64_and_biased_exp. None raises the
-# flag, so the -inexact objects keep the C ones.
-LIB = dec-alpha.o da_addsub.o da_mul_constants.o da_round.o \
-      da_printing.o da_sincos.o da_log.o
+# README), and each test program is linked with both, but test-asm,
+# which checks x86-64.o against the C of the second, renamed.
+# x86-64.o holds da_mul_int64 and da_mul_q64 with the functions
+# that call them with a constant, da_ln_of_log10 and the conversions
+# between degrees and radians, and da_round, da_wrap and the
+# functions that end in them, da_add and da_sub, with da_min and
+# da_max, which share da_add's NaN tail, da_mul and da_div, which
+# share da_round_any_exp, da_of_uint64_and_biased_exp and
+# da_round_wide with the conversions from integers that end in them,
+# da_of_uint64, da_of_int64, da_of_uint64_and_exp and
+# da_of_int64_and_exp, da_quantize and int64_of_da, da_remainder,
+# da_fma, da_succ, da_pred, da_compare and da_total_order, da_neg,
+# da_abs and da_copysign, da_sqrt, int64_and_exp_of_da and da_ilogb,
+# strtoda and da_to_string, on x86-64 ELF targets and x86-64 macOS,
+# where dec-alpha.o, da_log.o and da_sincos.o leave them out, and
+# nothing elsewhere. None raises the flag, so the -inexact objects
+# keep the C ones.
+LIB = dec-alpha.o x86-64.o da_printing.o da_sincos.o da_log.o
 LIB_INEXACT = dec-alpha-inexact.o da_printing-inexact.o \
               da_sincos-inexact.o da_log-inexact.o
 TESTS = test-fixed test-fixed-inexact test-random test-random-inexact \
-        test-math-random test-math-random-inexact
+        test-math-random test-math-random-inexact test-asm
+# The -inexact objects, which keep the C of the functions of x86-64.S,
+# with every global name prefixed by ref_, definitions and references
+# alike, by ref.h: the oracle of test-asm, linked beside the library.
+REF = ref-dec-alpha.o ref-da_printing.o ref-da_sincos.o ref-da_log.o
+
+# On macOS, x86-64.o comes from x86-64-macOS.S, x86-64.S in the
+# syntax of Mach-O, whose C symbols start with an underscore. It is
+# committed and made again by to_macOS.sh after an edit of x86-64.S,
+# not by make: after a clone, file times are those of the checkout,
+# and a rule could ask for ocaml on a Mac that doesn't need it.
+ifeq ($(shell uname -s),Darwin)
+X86_64_S = x86-64-macOS.S
+SYMBOL_PREFIX = _
+else
+X86_64_S = x86-64.S
+SYMBOL_PREFIX =
+endif
 
 demo: demo.o $(LIB)
 	$(CC) $(CFLAGS) -o $@ $^
@@ -39,31 +63,32 @@ test-math-random: test-math-random.o $(LIB)
 test-math-random-inexact: test-math-random.o $(LIB_INEXACT)
 	$(CC) $(CFLAGS) -o $@ $^ -lmpfr -lgmp
 
-da_addsub.o: da_addsub.S
+test-asm: test-asm.o $(LIB) $(REF)
+	$(CC) $(CFLAGS) -o $@ $^ -lgmp
+
+# A #define of ref_name for every global name of the -inexact
+# objects, the defined ones having three fields in nm's output
+ref.h: $(LIB_INEXACT)
+	nm -g $^ | awk 'NF == 3 { n = $$3; sub(/^$(SYMBOL_PREFIX)/, "", n); \
+	  print "#define", n, "ref_" n }' | sort -u > $@
+
+x86-64.o: $(X86_64_S)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
-da_mul_constants.o: da_mul_constants.S
-	$(CC) $(CFLAGS) -c -o $@ $<
+INEXACT = -DDA_INEXACT
+da_printing-inexact.o ref-da_printing.o: INEXACT = -DDA_INEXACT_PRINTF
 
-da_round.o: da_round.S
-	$(CC) $(CFLAGS) -c -o $@ $<
+%-inexact.o: %.c
+	$(CC) $(CFLAGS) $(INEXACT) -c -o $@ $<
 
-dec-alpha-inexact.o: dec-alpha.c
-	$(CC) $(CFLAGS) -DDA_INEXACT -c -o $@ $<
-
-da_printing-inexact.o: da_printing.c
-	$(CC) $(CFLAGS) -DDA_INEXACT_PRINTF -c -o $@ $<
-
-da_sincos-inexact.o: da_sincos.c
-	$(CC) $(CFLAGS) -DDA_INEXACT -c -o $@ $<
-
-da_log-inexact.o: da_log.c
-	$(CC) $(CFLAGS) -DDA_INEXACT -c -o $@ $<
+ref-%.o: %.c ref.h
+	$(CC) $(CFLAGS) $(INEXACT) -include ref.h -c -o $@ $<
 
 demo.o $(LIB) $(LIB_INEXACT) test-fixed.o test-random.o \
-test-math-random.o: dec-alpha.h
+test-math-random.o test-asm.o: dec-alpha.h
 $(LIB) $(LIB_INEXACT): da_internal.h
-test-random.o test-math-random.o: test-random.h
+test-random.o test-math-random.o test-asm.o: test-random.h
+test-asm.o: da_internal.h
 
 gen_sincos: gen_sincos.c gen_approx.c
 	$(CC) $(CFLAGS) -o $@ $(filter %.c,$^) -lmpfr -lgmp -lm
@@ -83,6 +108,7 @@ check: $(TESTS)
 	./test-random-inexact
 	./test-math-random
 	./test-math-random-inexact
+	./test-asm
 
 clean:
-	rm -f demo $(TESTS) gen_sincos gen_log *.o print.out
+	rm -f demo $(TESTS) gen_sincos gen_log *.o print.out ref.h

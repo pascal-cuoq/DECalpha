@@ -1062,7 +1062,7 @@ static void section_powr(long count) {
 }
 
 int main(int argc, char **argv) {
-  long n = setup(argc, argv);
+  long n = setup(argc, argv, 2000);
   mpfr_set_emin(mpfr_get_emin_min());
   mpfr_set_emax(mpfr_get_emax_max());
   /* a probe of each file: the sine and the logarithm of 2 */

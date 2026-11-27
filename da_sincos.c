@@ -379,7 +379,7 @@ da_pair da_sincos(da x) {
   return trig(x, PAIR);
 }
 
-#ifndef X86_64_ASM // da_mul_constants.S
+#ifndef X86_64_ASM // x86-64.S
 /* x radians in degrees: x times the constant 180/π, encoded through a
    Q64 fraction. The encoding is 2.5e-21 below 180/π in relative
    terms, causing an error before rounding of 0.0001 ULP for a

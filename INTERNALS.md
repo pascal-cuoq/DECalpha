@@ -1,6 +1,6 @@
 ## Testing
 
-The command `make check` builds and runs three test programs:
+The command `make check` builds and runs four test programs:
 
   - `test-fixed.c` checks hand-written tricky cases with expected
     results: syntax and rounding of `strtoda` on long numerals, signs
@@ -103,17 +103,36 @@ The command `make check` builds and runs three test programs:
     computed result falls into the finer interval below the exact
     one.
 
-The two random tests share `test-random.h`: the decoding of a
-representation into GMP integers and rationals, the random generator,
-the handling of the command line and the stop at the first failure,
-which shows the arguments, the results and the seed that repeats the
-run.
+  - `test-asm.c` checks `x86-64.S` against the C it replaces. That C
+    stays in the objects of the build with the inexact flag, which
+    the Makefile copies with `objcopy --redefine-syms` into `ref-*.o`,
+    every global name, defined or referenced, prefixed by `ref_`: both
+    versions link into one program, and the C calls only the C. Every
+    function of `x86-64.S`, the two rounding functions of
+    `da_internal.h` it defines included, and every function of
+    `da_sincos.c` and `da_log.c`, which call it, must return the
+    result of the C bit for bit, NaN payloads and signs of zero
+    included, `strtoda` the same end pointer and `da_to_string` the
+    same bytes. The flag is not compared: the assembly never touches
+    it. With no arithmetic of its own, the test runs 200000
+    iterations per section by default in about a second. Its
+    operands are those of `test-random` where they need no oracle,
+    plus raw representations, squares and near squares for
+    `da_sqrt`, and for `strtoda` spaces, NaN payloads and replaced
+    characters at the edges of the classes of characters it tells
+    apart.
 
-Each test program is linked with both builds of the library, and
-checks the inexact flag against the build: in the build with the
-option, raised exactly when the exact result is not representable, or
-when a printed value does not read back as the value printed, and in
-the other, never touched.
+The random tests share `test-random.h`: the decoding of a
+representation into GMP integers and rationals, the random generator
+with the operands it builds without the oracle, the handling of the
+command line and the stop at the first failure, which shows the
+arguments, the results and the seed that repeats the run.
+
+Each test program but `test-asm` is linked with both builds of the
+library, and checks the inexact flag against the build: in the build
+with the option, raised exactly when the exact result is not
+representable, or when a printed value does not read back as the
+value printed, and in the other, never touched.
 
 ## Why are there four rounding functions?
 

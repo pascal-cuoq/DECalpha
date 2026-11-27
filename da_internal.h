@@ -61,13 +61,20 @@ static inline int bit_width(uint64_t x) {
             "r"((uint64_t)(d)))
 #endif
 
-/* On x86-64 ELF targets, da_addsub.S replaces da_add and da_sub,
-   and da_mul_constants.S replaces da_mul_int64 and da_mul_q64 with
-   da_ln_of_log10, da_degrees_of_radians and da_radians_of_degrees,
-   which call them with a constant; the C leaves them out, with the
-   helpers that only they use. The assembly does not raise the
-   inexact flag, so the C stays with DA_INEXACT. */
-#if defined(__x86_64__) && defined(__ELF__) && !defined(DA_INEXACT)
+/* On x86-64 ELF targets, x86-64.S, and on x86-64 macOS,
+   x86-64-macOS.S, which to_macOS.ml makes from it, replace da_add
+   and da_sub, with the rounding functions, da_mul, da_div, da_fma,
+   da_quantize and int64_of_da, da_remainder, da_min and da_max,
+   da_mul_int64 and da_mul_q64 with da_ln_of_log10,
+   da_degrees_of_radians and da_radians_of_degrees, which call them
+   with a constant, da_succ, da_pred, da_compare and da_total_order,
+   da_neg, da_abs and da_copysign, da_sqrt, int64_and_exp_of_da and
+   da_ilogb, and strtoda and da_to_string; the C leaves them out,
+   with the helpers that only they use, and da_powers, which the
+   assembly defines preceded by its own constants. The assembly does
+   not raise the inexact flag, so the C stays with DA_INEXACT. */
+#if defined(__x86_64__) && (defined(__ELF__) || defined(__APPLE__)) \
+    && !defined(DA_INEXACT)
 #define X86_64_ASM
 #endif
 
@@ -109,15 +116,15 @@ extern const uint64_t da_powers[20];
    bit, zero included: the fast path of da_of_uint64, and the
    normalization of a small integer after a cancellation, both of
    which can then jump to it. Defined in dec-alpha.c, or in
-   da_round.S on x86-64. */
+   x86-64.S on x86-64. */
 /*@ requires 0 <= exp < EXP_INFNAN; */
 da da_of_uint64_and_biased_exp(uint64_t i, int exp, uint64_t sign);
 
 /* The closest DEC α value to m * 10^(exp-142) for any m below
    DECADE_LO * 10^20 and any exp, infinite or zero when out of range,
    with the sign given, also for m = 0: the rounding of da_mul_int64,
-   and of da_mul_q64 for a negative exponent, which
-   da_mul_constants.S jumps to. Defined in dec-alpha.c. */
+   and of da_mul_q64 for a negative exponent. Defined in dec-alpha.c,
+   or in x86-64.S on x86-64. */
 /*@ requires 0 <= m < DECADE_LO * 100000000000000000000; */
 da da_round_wide(ulll m, int exp, uint64_t sign);
 

@@ -184,11 +184,12 @@ integers the representations transformed by
 The library is the files `dec-alpha.c`, `da_printing.c`,
 `da_sincos.c` and `da_log.c`, with their interface in `dec-alpha.h`
 and what they share among themselves in `da_internal.h`, and `demo.c`
-is a program that shows it off. On x86-64 ELF targets, `da_add` and
-`da_sub` come instead from `da_addsub.S`, and `da_mul_int64`,
+is a program that shows it off. On x86-64 ELF targets, `da_add`,
+`da_sub`, `da_mul`, `da_quantize`, `da_remainder`, `da_min` and
+`da_max`, with the rounding that they end in, and `da_mul_int64`,
 `da_mul_q64` and the functions that call them with a constant,
 `da_ln_of_log10`, `da_degrees_of_radians` and `da_radians_of_degrees`,
-from `da_mul_constants.S`, written in assembly, unless
+come instead from `x86-64.S`, written in assembly, unless
 the C files are compiled with `DA_INEXACT` (see below), since the
 assembly does not raise the flag.
 `dec-alpha.c` holds the arithmetic, the comparisons and the conversions
