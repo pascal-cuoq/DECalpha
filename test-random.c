@@ -1170,6 +1170,15 @@ static void test_snprintf(long n) {
     char fmt[48], want[512], got[512], wt[512], gt[512], *s = NULL;
     snprintf(fmt, sizeof fmt, "%%%s", spec);
     int wn = snprintf(want, sizeof want, fmt, v);
+#ifdef __APPLE__
+    /* macOS's printf drops the sign of a NaN, unlike glibc's: print
+       the infinity of the same sign and spell it as a NaN. */
+    if (isnan(v)) {
+      wn = snprintf(want, sizeof want, fmt, copysign(INFINITY, v));
+      char *i = strpbrk(want, "iI");
+      memcpy(i, *i == 'i' ? "nan" : "NAN", 3);
+    }
+#endif
     da_inexact = 0;
     int gn = da_snprintf(got, sizeof got, spec, x);
     int flag = da_inexact;
@@ -1179,7 +1188,7 @@ static void test_snprintf(long n) {
     size_t size = below((uint64_t)wn + 4);
     memset(wt, 'X', sizeof wt);
     memset(gt, 'X', sizeof gt);
-    snprintf(wt, size, fmt, v);
+    snprintf(wt, size, "%s", want);
     int tn = da_snprintf(gt, size, spec, x);
     int want_flag = inexact_printf && strtoda(want, NULL).r != x.r;
     checks++;
