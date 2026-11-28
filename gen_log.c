@@ -130,6 +130,31 @@ static void expm1_inverse(mpfr_ptr y, mpfr_srcptr u)
   mpfr_ui_div(y, 1, y, MPFR_RNDN);
 }
 
+/* (e^x - 1) / (10 x) for u = x / 2 + 1/32. */
+static void expm1_e_over(mpfr_ptr y, mpfr_srcptr u)
+{
+  mpfr_t x;
+  mpfr_init(x);
+  mpfr_set_ui_2exp(x, 1, -5, MPFR_RNDN);
+  mpfr_sub(x, u, x, MPFR_RNDN);
+  mpfr_mul_2ui(x, x, 1, MPFR_RNDN);
+  if (mpfr_zero_p(x))
+    mpfr_set_ui(y, 1, MPFR_RNDN);
+  else {
+    mpfr_expm1(y, x, MPFR_RNDN);
+    mpfr_div(y, y, x, MPFR_RNDN);
+  }
+  mpfr_div_ui(y, y, 10, MPFR_RNDN);
+  mpfr_clear(x);
+}
+
+/* The inverse of expm1_e_over: the weight of its relative error. */
+static void expm1_e_inverse(mpfr_ptr y, mpfr_srcptr u)
+{
+  expm1_e_over(y, u);
+  mpfr_ui_div(y, 1, y, MPFR_RNDN);
+}
+
 /* 2 / ln 10 atanh(z) / z for w = z^2. */
 static void atanh_over(mpfr_ptr y, mpfr_srcptr w)
 {
@@ -226,6 +251,20 @@ int main(void)
   wide("EXPM1_0", C[8]);
   puts("");
   fprintf(stderr, "(10^d - 1) / d: relative error %.2e\n", err);
+
+  // for x from -1/16 to 1/16, in u = x / 2 + 1/32, below 1/16 as
+  // above: the error relative to the value, which is that of
+  // e^x - 1 next to 0
+  err = remez(C, expm1_e_over, expm1_e_inverse, top, 9);
+  for (int k = 0; k < 9; k++)
+    assert(mpfr_sgn(C[k]) > 0);
+  puts("// (e^x - 1) / (10 x) in u = x / 2 + 1/32, x from -1/16 to");
+  puts("// 1/16, its terms of degree 1 to 8 in Q65 and its constant");
+  puts("// term in Q128");
+  table("EXPM1_E", 8, 65, 0);
+  wide("EXPM1_E0", C[8]);
+  puts("");
+  fprintf(stderr, "(e^x - 1) / x: relative error %.2e\n", err);
 
   // the largest z = |sd - c| / (sd + c), reached in the zone of 10^16
   mpfr_set_zero(z, 1);

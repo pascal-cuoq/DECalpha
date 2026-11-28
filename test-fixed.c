@@ -527,6 +527,51 @@ static const struct { const char *op, *x, *y, *z, *want; } cases[] = {
   {"exp10m1", "-inf", NULL, NULL, "-1"},
   {"exp10m1", "nan", NULL, NULL, "nan"},
   {"exp10m1", "-nan", NULL, NULL, "-nan"},
+  /* e to the x less one: x itself up to 4.0032e-18, relative
+     precision next to 0, a result in the decade of x, above it and
+     below it, both sides of 1/16, where the kernel takes over, and
+     of the thresholds of -1 and of overflow */
+  {"expm1", "0", NULL, NULL, "0"}, {"expm1", "-0", NULL, NULL, "-0"},
+  {"expm1", "1e-142", NULL, NULL, "1e-142"},
+  {"expm1", "-4e-142", NULL, NULL, "-4e-142"},
+  {"expm1", "4.0031996687737742e-18", NULL, NULL,
+   "4.0031996687737742e-18"},
+  {"expm1", "-4.003199668773775e-18", NULL, NULL,
+   "-4.003199668773775e-18"},
+  {"expm1", "1e-10", NULL, NULL, "1.00000000005e-10"},
+  {"expm1", "-1e-10", NULL, NULL, "-9.9999999995e-11"},
+  {"expm1", "0.0001", NULL, NULL, "0.00010000500016667083"},
+  {"expm1", "-0.0001", NULL, NULL, "-9.99950001666625e-5"},
+  {"expm1", "0.01", NULL, NULL, "0.010050167084168058"},
+  {"expm1", "-0.01", NULL, NULL, "-0.009950166250831946"},
+  {"expm1", "0.039", NULL, NULL, "0.039770483650157831"},
+  {"expm1", "0.040031996687737742", NULL, NULL, "0.04084407722251462"},
+  {"expm1", "-0.0041", NULL, NULL, "-0.004091606475068977"},
+  {"expm1", "-0.004003199668773775", NULL, NULL,
+   "-0.0039951975465719622"},
+  {"expm1", "0.06249999999999999", NULL, NULL, "0.06449445891785942"},
+  {"expm1", "0.0625", NULL, NULL, "0.06449445891785943"},
+  {"expm1", "-0.06249999999999999", NULL, NULL, "-0.0605869371865242"},
+  {"expm1", "-0.0625", NULL, NULL, "-0.06058693718652421"},
+  {"expm1", "0.5", NULL, NULL, "0.6487212707001281"},
+  {"expm1", "-0.5", NULL, NULL, "-0.39346934028736658"},
+  {"expm1", "1", NULL, NULL, "1.7182818284590452"},
+  {"expm1", "-1", NULL, NULL, "-0.6321205588285577"},
+  {"expm1", "0.6931471805599453", NULL, NULL, "1"},
+  {"expm1", "10", NULL, NULL, "22025.465794806717"},
+  {"expm1", "-10", NULL, NULL, "-0.9999546000702375"},
+  {"expm1", "-37", NULL, NULL, "-0.9999999999999999"},
+  {"expm1", "-38", NULL, NULL, "-1"},
+  {"expm1", "-38.99999999999999", NULL, NULL, "-1"},
+  {"expm1", "-39", NULL, NULL, "-1"},
+  {"expm1", "296.11798586178793", NULL, NULL, "4.0031996687737545e128"},
+  {"expm1", "296.11798586178794", NULL, NULL, "inf"},
+  {"expm1", "inf", NULL, NULL, "inf"}, {"expm1", "-inf", NULL, NULL, "-1"},
+  {"expm1", "nan", NULL, NULL, "nan"},
+  {"expm1", "-nan", NULL, NULL, "-nan"},
+  /* the furthest found, 0.50156 unit in the last place off: the
+     exact value is 0.00156 below the midpoint */
+  {"expm1", "0.21978316641916474", NULL, NULL, "0.24580656859904625"},
   /* logarithm: exact for the powers of ten, the subnormal one
      included, next to 1 on both sides, at both ends of the zone
      around 1, and the special values */
@@ -758,7 +803,7 @@ static da apply(const char *op, da x, da y, da z) {
                                     y, 0, DA_TIES_TO_EVEN))
                  : da_cos(x);
   case 'd': return da_degrees_of_radians(x);
-  case 'e': return !op[3] ? da_exp(x)
+  case 'e': return !op[3] ? da_exp(x) : op[3] == 'm' ? da_expm1(x)
                  : op[5] == 'm' ? da_exp10m1(x) : da_exp10(x);
   case 'l': return op[1] == 'n' ? da_ln_of_log10(x)
                  : op[5] == 'p' ? da_log10p1(x) : da_log10(x);
@@ -1428,6 +1473,12 @@ static const struct {
   {"exp10m1", "128.7", NULL, NULL, 1},
   {"exp10m1", "-inf", NULL, NULL, 0}, {"exp10m1", "inf", NULL, NULL, 0},
   {"exp10m1", "nan", NULL, NULL, 0},
+  {"expm1", "0", NULL, NULL, 0}, {"expm1", "-0", NULL, NULL, 0},
+  {"expm1", "1e-142", NULL, NULL, 1}, {"expm1", "1e-30", NULL, NULL, 1},
+  {"expm1", "0.01", NULL, NULL, 1}, {"expm1", "1", NULL, NULL, 1},
+  {"expm1", "-39", NULL, NULL, 1}, {"expm1", "296.2", NULL, NULL, 1},
+  {"expm1", "-inf", NULL, NULL, 0}, {"expm1", "inf", NULL, NULL, 0},
+  {"expm1", "nan", NULL, NULL, 0},
   {"log10", "1", NULL, NULL, 0}, {"log10", "1e-142", NULL, NULL, 0},
   {"log10", "1000", NULL, NULL, 0}, {"log10", "2", NULL, NULL, 1},
   {"log10", "0", NULL, NULL, 0}, {"log10", "-1", NULL, NULL, 0},

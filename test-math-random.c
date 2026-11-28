@@ -195,6 +195,16 @@ static int o_exp10m1(mpfr_t y, da x) {
   return !exact;
 }
 
+/* e^x - 1 is rational for x = 0 only; the limits at the infinities
+   are exact. A zero keeps its sign, which fr_of drops. */
+static int o_expm1(mpfr_t y, da x) {
+  fr_of(y, x);
+  int exact = !mpfr_number_p(y) || mpfr_zero_p(y);
+  mpfr_expm1(y, y, MPFR_RNDN);
+  if (mpfr_zero_p(y)) mpfr_setsign(y, y, x.r >> 63, MPFR_RNDN);
+  return !exact;
+}
+
 /* log10 x is rational for a power of ten only. A zero, an infinity
    and a negative x have exact results or none. */
 static int o_log10(mpfr_t y, da x) {
@@ -558,6 +568,34 @@ static da arg_exp10m1(void) {
   }
 }
 
+static da arg_expm1(void) {
+  switch (below(7)) {
+  case 0: return any();
+  case 1: /* next to 0, down to the subnormals */
+    return either_sign((da){below(enc(LO, BIAS - 16).r)});
+  case 2: /* below 0.4, down to 4e-19: the result is x below 4e-18 */
+    return either_sign(enc(sd_rand(), between(BIAS - 34, BIAS - 17)));
+  case 3: { /* next to 4.0032e-18, from where the result is not x,
+               to the ends of the interval around 0, to -39, to
+               -37.5345, where -1 + e^x starts to round to -1, and to
+               the threshold of overflow */
+    static const char *const t[] = {"4.003199668773775e-18",
+                                    "-4.003199668773775e-18", "0.0625",
+                                    "-0.0625", "-39",
+                                    "-37.53450866846468",
+                                    "296.11798586178794"};
+    return (da){strtoda(t[below(7)], NULL).r + below(1001) - 500};
+  }
+  case 4: /* within 1 of 0 */
+    return either_sign(femto(below(E16 / 10)));
+  case 5: /* from -39 to 39 */
+    return either_sign(femto(below(39 * E15)));
+  default: /* where the result is finite, or about */
+    return coin() ? femto(below(297 * E15))
+                  : (da){femto(below(40 * E15)).r | SIGN};
+  }
+}
+
 static da arg_log10(void) {
   switch (below(5)) {
   case 0: return any();
@@ -847,6 +885,7 @@ static const struct fn {
   {"exp10", da_exp10, o_exp10, arg_exp10, 0.501, &inexact_log},
   {"exp", da_exp, o_exp, arg_exp, 0.501, &inexact_log},
   {"exp10m1", da_exp10m1, o_exp10m1, arg_exp10m1, 0.503, &inexact_log},
+  {"expm1", da_expm1, o_expm1, arg_expm1, 0.502, &inexact_log},
   {"log10", da_log10, o_log10, arg_log10, 0.501, &inexact_log},
   {"log10p1", da_log10p1, o_log10p1, arg_log10p1, 0.501, &inexact_log},
   {"degrees", da_degrees_of_radians, o_degrees, arg_degrees, 0.501,

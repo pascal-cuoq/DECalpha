@@ -305,7 +305,7 @@ int main(void)
   da_print(da_exp(rate));
   puts(" (what a unit grows to in a year at 5%, compounded"
        " continuously)");
-  puts("\nlog10(1 + x) and 10^x - 1 next to 0:");
+  puts("\nlog10(1 + x), 10^x - 1 and e^x - 1 next to 0:");
   da tiny = strtoda("1e-20", NULL);
   da_print(da_log10(da_add(one, tiny)));
   puts(" (log10(1 + 1e-20), 1 + 1e-20 rounded first)");
@@ -314,6 +314,10 @@ int main(void)
   da_print(da_exp10m1(da_div(da_log10p1(strtoda("0.045", NULL)),
                              da_of_uint64(12))));
   puts(" (monthly rate of 4.5% a year, exp10m1(log10p1(0.045) / 12))");
+  da little = strtoda("1e-10", NULL);
+  da_print(da_sub(da_exp(little), one));
+  puts(" (exp(1e-10) - 1, exp(1e-10) rounded first)");
+  da_print(da_expm1(little));puts(" (expm1(1e-10))");
   puts("\nTrigonometry, in degrees:");
   da thirty = da_of_uint64(30), half = strtoda("0.5", NULL);
   da_print(da_sin(thirty));puts(" (sin(30), exact)");

@@ -400,6 +400,16 @@ da da_exp(da x);
    unless x is one of these integers or values. */
 da da_exp10m1(da x);
 
+/* e^x - 1, IEEE 754's expm1, in da_log.c, within 0.502 unit in the
+   last place of the exact value. e^x is not rounded before 1 is taken
+   off, so that the result is as precise next to 0 as elsewhere:
+   da_expm1(1e-10) is 1.00000000005e-10. A zero is returned unchanged,
+   -inf gives -1 and +inf +inf, and the result overflows as e^x does.
+   No other result is exact, e^x being irrational for any rational x
+   but 0: the inexact flag, in the build that raises it, is raised
+   unless x is a zero, an infinity or NaN. */
+da da_expm1(da x);
+
 /* log10(1 + x), IEEE 754's log10p1, in da_log.c, within 0.501 unit in
    the last place of the exact value. 1 + x is not rounded, so that
    the result is as precise next to 0 as elsewhere: da_log10p1(1e-20)

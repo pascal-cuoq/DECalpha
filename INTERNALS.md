@@ -52,6 +52,9 @@ The command `make check` builds and runs four test programs:
     starts to round to 1, for `da_exp`,
     integers, x next to 0 and to ±1/32, where the kernel of ten to
     the x takes over, and to -17 for `da_exp10m1`,
+    x next to 0, to ±4.0032e-18, up to which the result is x, to
+    ±1/16, where the same kernel takes over, to -37.5345, where the
+    result starts to round to -1, and to -39 for `da_expm1`,
     powers of ten and neighbors of 1 for `da_log10`, the x of
     `da_log10p1` whose 1 + x is a power of ten, or next to 1 or to 0,
     down to the subnormals, or at the ends of the zone around 1,

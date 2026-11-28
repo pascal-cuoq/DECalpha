@@ -346,6 +346,13 @@ branch of an `if` is invalid after it. It declares the functions:
   place: 10^x is never rounded, so that `da_exp10m1(1e-20)` is
   2.3025850929940457E-20, and the integers from −16 to 16 give exact
   results, `da_exp10m1(2)` being 99;
+* `da_expm1`, also in `da_log.c`, e^x − 1, IEEE 754's `expm1`,
+  within 0.502 unit in the last place: e^x is never rounded, so that
+  `da_expm1(1e-10)` is 1.00000000005E-10. Next to 0 it is x times a
+  polynomial of its own, and elsewhere 10^y − 1 for y = x log10 e, as
+  `da_exp(x)` is 10^y. `da_expm1` is what sinh and tanh, which the
+  library does not have, are best computed from: see
+  `hyperbolic_trig.md`;
 * `da_log10p1`, also in `da_log.c`, log10(1 + x), IEEE 754's
   `log10p1`, within 0.501 unit in the last place: 1 + x is never
   rounded, so that `da_log10p1(1e-20)` is 4.342944819032518E-21 where

@@ -63,6 +63,7 @@ da ref_da_atan2(da y, da x);
 da ref_da_exp10(da x);
 da ref_da_exp(da x);
 da ref_da_exp10m1(da x);
+da ref_da_expm1(da x);
 da ref_da_log10(da x);
 da ref_da_log10p1(da x);
 da ref_da_compound(da x, int32_t n);
@@ -274,6 +275,7 @@ static const struct {
   {"exp10", da_exp10, ref_da_exp10},
   {"exp", da_exp, ref_da_exp},
   {"exp10m1", da_exp10m1, ref_da_exp10m1},
+  {"expm1", da_expm1, ref_da_expm1},
   {"log10", da_log10, ref_da_log10},
   {"log10p1", da_log10p1, ref_da_log10p1},
 };
