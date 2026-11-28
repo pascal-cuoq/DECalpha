@@ -6,7 +6,7 @@
    - da_mul_int64 and da_ln_of_log10, which multiplies by a constant
      through it, and da_mul_q64 and its two callers, the conversions
      between degrees and radians;
-   - da_twice, which ends in da_wrap;
+   - da_twice, which ends in da_wrap or at da_neg's retq;
    - da_round and da_wrap with the functions that end in them:
      da_round_wide, da_of_uint64_and_biased_exp and the
      conversions from integers that end in them, da_add and da_sub,
@@ -386,57 +386,6 @@ da_succ:
         // CIE's rule, the return address at rsp, holds at every
         // instruction but around .Lfma_special's call, which says so
 
-/* da da_twice(da x): 2x, x in rdi, result in rax, see dec-alpha.c:
-   da_mul_int64's decoding, then both candidates, 2 sd clamped to
-   DECADE_HI at exp and floor((sd + 2) / 5) at exp + 1, one chosen by
-   a compare of sd, without a branch, and da_wrap. */
-        .globl  da_twice
-        .type   da_twice, @function
-da_twice:
-        endbr64
-        movq    %rdi, %rax
-        movabsq $DECADE_LO, %r8
-        btrq    $63, %rax
-        // rax = posx
-        movabsq $~((1 << 55) - 1), %r10
-        movq    %rdi, %r11
-        movq    %rax, %rsi
-        xorq    %rax, %r11
-        // r11 = the sign of x, that of the result
-        subq    %r8, %rsi
-        cmovbq  %rax, %rsi
-        // rsi = posx - DECADE_LO, or posx below DECADE_LO
-        andq    %rsi, %r10
-        shrq    $55, %rsi
-        // rsi = exp, 255 for a NaN or an infinity
-        subq    %r10, %rax
-        // rax = sd, as in da_mul_int64
-        cmpb    $255, %sil
-        je      .Lreturn_x              // x, in da_mul_int64
-        movabsq $0x3333333333333334, %rdx
-        leaq    2(%rax), %rcx
-        mulxq   %rcx, %r9, %rcx
-        // rcx = floor((sd + 2) / 5), the high half of the product by
-        // 2^64 / 5 + 4/5, with no shift: for n = 5q + r, r up to 4,
-        // n (2^64 / 5 + 4/5) / 2^64 is q + r/5 + (4/5) n / 2^64, below
-        // q + 1 for n below 2^62, as sd + 2 is
-        leaq    -2(%r8,%r8,4), %r9
-        // r9 = 5 DECADE_LO - 2 = (DECADE_HI + 4) / 2
-        leaq    -4(%r9,%r9), %r10
-        // r10 = DECADE_HI
-        leaq    (%rax,%rax), %rdi
-        cmpq    %r10, %rdi
-        cmovaq  %r10, %rdi
-        // rdi = min(2 sd, DECADE_HI)
-        cmpq    %rax, %r9
-        // CF = 2 sd > DECADE_HI + 4, past the midpoint of the gap
-        cmovcq  %rcx, %rdi
-        adcl    $0, %esi
-        // rdi = sd rounded, esi = its exp
-        movq    %r11, %rdx
-        jmp     .Lwrap_any              // (sd, exp, sign)
-.Lend_da_twice:
-
 /* da da_ln_of_log10(da x): x times ln 10, to 19 digits, see da_log.c */
         .globl  da_ln_of_log10
         .type   da_ln_of_log10, @function
@@ -488,7 +437,6 @@ da_mul_int64:
         // zero for x or y zero, which da_round_wide rounds to s
         movl    %r11d, %edx
         jmp     .Lround_wide            // (m, exp + e, s)
-.Lend_da_mul_int64:
 
 /* da da_radians_of_degrees(da x): x times π/180, see da_sincos.c */
         .globl  da_radians_of_degrees
@@ -645,7 +593,6 @@ da_mul_q64:
         // rsi:rdi = (hi | 1) 5^t
         movl    %r11d, %edx
         jmp     .Lround_wide_r8         // ((hi | 1) 5^t, exp - t, sign)
-.Lend_da_ilogb:
 
 /* da strtoda(const char *nptr, char **endptr): nptr in rdi, endptr in
    rsi, result in rax, as in dec-alpha.c, written for size alone: the
@@ -802,7 +749,6 @@ strtoda:
         orl     %eax, %r10d             // sticky
         incq    %r8
         jmp     .Lstrto_scale
-.Lend_da_mul_q64:
 
 /* da da_of_int64(int64_t i): da_of_int64_and_exp(i, 0), which it
    falls into, i in rdi; placed, with what follows up to
@@ -1076,7 +1022,6 @@ da_round_wide:
         // rdx:rax = m'
         subl    $16, %ecx
         jmp     .Lclamp_p
-.Lend_da_wrap:
 
 /* da_ilogb's blocks out of line, placed before it so that its jump to
    them is 8-bit, in int64_and_exp_of_da's symbol, needing none of
@@ -1692,7 +1637,54 @@ da_total_order:
         // reach of da_compare's jumps
         movl    $2, %eax                // DA_UNORDERED
         retq
-.Lend_strtoda:
+
+/* da da_twice(da x): 2x, x in rdi, result in rax, see dec-alpha.c:
+   da_mul_int64's decoding on 2 posx, as in da_quantize, which gives 2
+   sd, then both candidates, 2 sd clamped to DECADE_HI at exp and
+   floor((2 sd + 4) / 10) at exp + 1, one chosen by a compare of 2 sd
+   + 4, without a branch, and da_wrap. x stays in rax, for the sign
+   and for the exit of an infinity or a NaN, da_neg's retq, an 8-bit
+   jump away. */
+        .globl  da_twice
+        .type   da_twice, @function
+da_twice:
+        endbr64
+        movq    %rdi, %rax              // x
+        movabsq $2 * DECADE_LO, %r8
+        addq    %rdi, %rdi
+        // rdi = 2 posx, the sign shifted out
+        movabsq $~((1 << 56) - 1), %r10
+        movq    %rdi, %rsi
+        subq    %r8, %rsi
+        cmovbq  %rdi, %rsi
+        // rsi = 2 (posx - DECADE_LO), or 2 posx below DECADE_LO
+        andq    %rsi, %r10
+        shrq    $56, %rsi
+        // rsi = exp, 255 for a NaN or an infinity
+        subq    %r10, %rdi
+        // rdi = 2 sd, DECADE_LO cancelling
+        cmpb    $255, %sil
+        je      .Lneg_ret               // x, in rax
+        movabsq $0x199999999999999a, %rdx
+        leaq    4(%rdi), %rcx
+        mulxq   %rcx, %r9, %r11
+        // r11 = floor((2 sd + 4) / 10), the high half of the product
+        // by 2^64 / 10 + 2/5, with no shift: for n = 10q + r, r up to
+        // 9, n (2^64 / 10 + 2/5) / 2^64 is q + r/10 + (2/5) n / 2^64,
+        // below q + 1 for n below 2^62, as 2 sd + 4 is
+        leaq    (%r8,%r8,4), %r9        // 10 DECADE_LO = DECADE_HI + 8
+        cqto
+        leaq    -8(%r9), %r10           // DECADE_HI
+        shlq    $63, %rdx               // the sign of x
+        cmpq    %r10, %rdi
+        cmovaq  %r10, %rdi
+        // rdi = min(2 sd, DECADE_HI)
+        cmpq    %rcx, %r9
+        // CF = 2 sd > DECADE_HI + 4, past the midpoint of the gap
+        cmovcq  %r11, %rdi
+        adcl    $0, %esi
+        // rdi = sd rounded, esi = its exp
+        jmp     .Lwrap_any              // (sd, exp, sign)
 
 /* da da_neg(da x): x with its sign bit flipped, x in rdi, result in
    rax */
@@ -1702,6 +1694,8 @@ da_neg:
         endbr64
         movq    %rdi, %rax
         btcq    $63, %rax
+.Lneg_ret:
+        // also da_twice's exit for x infinite or NaN, rax = x
         retq
 
         .globl  da_min
@@ -1726,7 +1720,6 @@ da_min:
         // also the end of .Lrem_special, with rdx and rax
         movabsq $2 * INFINITY, %r11
         jmp     .Lnan_select
-.Lend_da_round_wide:
 
 /* da da_max(da x, da y) and da da_min(da x, da y): the greater and
    the lesser of x and y, the first NaN operand if any, x in rdi, y in
@@ -1743,7 +1736,6 @@ da_max:
         movq    %rsi, %r9
         movq    %rdi, %rcx
         jmp     .Lminmax
-.Lend_da_div:
 
 .Ladd_not_finite:
         // lp.exp = 255: l >= INFINITY. x if x is NaN, else y if y is
@@ -1770,7 +1762,6 @@ da_max:
         cmovaq  %rdi, %r9               // x NaN
         movq    %r9, %rax
         retq
-.Lend_da_min:
 
 .Lrem_subnormal_x:
         // x is subnormal: its significand is posx, below DECADE_LO <
@@ -1881,7 +1872,6 @@ da_remainder:
         // rdx = the sign of x, or the opposite one rounding up; for
         // a zero r, that of x
         jmp     .Lnarrow
-.Lend_da_remainder:
 
 .Lrem_subnormal_y:
         // y is subnormal: p = posy, e = 0, and x may be far above p:
@@ -1899,7 +1889,6 @@ da_remainder:
         decl    %esi
         xorl    %eax, %eax              // q = 0, even
         jmp     .Lrem_tail
-.Lend_da_add:
 .Lfma_z:
         // z alone is infinite or NaN: the result, whatever the product
         movq    %rdx, %rax
@@ -2105,7 +2094,6 @@ da_fma:
         movq    %rax, %rdi
         movabsq $DECADE_HI, %r10
         jmp     .Lround_wide_big
-.Lend_da_fma:
 .Lfma_wide_b:
         // b hi reaches q: bq exceeds 64 bits, and the high half of b
         // is divided first, its remainder, below q, starting the
@@ -2250,7 +2238,6 @@ da_sqrt:
         // r at least DECADE_HI: DECADE_HI or the next DECADE_LO, the
         // root being at most 10 DECADE_LO
         retq
-.Lend_int64_and_exp_of_da:
 
 /* int da_to_string(char buf[DA_STRING_SIZE], da d): buf in rdi, d in
    rsi, length in eax, as in dec-alpha.c, written for size alone. The
@@ -2382,7 +2369,6 @@ da_to_string:
         movl    %edi, %eax
         subl    %r9d, %eax
         retq
-.Lend_da_to_string:
 
 /* da da_abs(da x) and da da_copysign(da x, da y): x with the sign bit
    of y, x in rdi, y in rsi, result in rax; da_abs is da_copysign
@@ -2403,7 +2389,6 @@ da_copysign:
         addq    %rsi, %rsi              // CF = sign of y
         rcrq    $1, %rax
         retq
-.Lend_da_quantize:
 .Lfma_general:
         // a is below 2^64 or z subnormal, whichever is the coarser:
         // a in rcx:rax, b in r8, r10 = 0, WA in rdi, WB in rsi, d in

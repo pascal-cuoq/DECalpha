@@ -475,21 +475,44 @@ round-trip back to the same double. Printing with any of `%.17e` to
 (see https://en.wikipedia.org/wiki/Rounding#Double_rounding ).
 A single print guarantees the nearest `da` to every double only from
 `%.34e`; the algorithm provided in `conversion_from_double.md`
-obtains it from fewer digits. To illustrate, the double
-`0x1.b6c57169b81e7p-419`, which you also get when you write
-`double d = 1.26598927445239785e-126;`, is exactly:
+obtains it from fewer digits. To illustrate, the doubles
+`0x1.ed11480eb4de0p265` and `0x1.d3000353f2295p-298`, which you also
+get when you write `double d5 = 1.1418663325382416e+80;` and
+`double d4 = 3.5821045274648232e-90;`, are exactly:
 
-1.265989274452397850000000000000000353…E-126
+d5: 1.141866332538241650000000000000000156…E+80
 
-This double, printed with between 18 and 34 significant digits, ends
-in 5 followed only by zeros. The function `strtoda` then (correctly)
-rounds it to the even 1.2659892744523978E-126, whereas the nearest
-`da` would have been 1.2659892744523979E-126. No double has a longer
-run of zeros or nines after the last digit that `da` keeps. On why
-such a bound exists, see this fascinating answer by Mark Dickinson to
-a more general question of mine on Stack Overflow, about runs of 0 or
-9 anywhere in the decimal expansion of a double:
-https://stackoverflow.com/a/20302431/139746
+d4: 3.582104527464823149999999999999999125…E-90
+
+Printed with between 18 and 33 significant digits, both end in 5
+followed only by zeros: the print rounds the 4 and nines of `d4` up to
+5 and zeros, and rounds d5 down by truncating it. The function
+`strtoda` then (correctly for the information provided to it) rounds
+the ties to the even 1.1418663325382416E+80 and
+3.5821045274648232E-90, whereas the nearest `da` would have been
+1.1418663325382417E+80 and 3.5821045274648231E-90
+
+Printing with 34 significant digits (`%.33e`) is enough to show that
+`d4` is below the midpoint 3.58210452746482315E-90: the print ends in
+4 followed by nines, so strtoda gives the correct
+`3.5821045274648231E-90`. The double `d5`, however, still prints as
+1.14186633253824165 followed by zeros (with exponent E+80), which
+looks like exactly a DEC α midpoint, so strtoda breaks the apparent
+tie toward the even `1.1418663325382416E+80`. This is wrong, because
+`d5` is slightly above that midpoint and the nearest DEC α is
+`1.1418663325382417E+80`.
+
+It is only with 35 significant digits (`%.34e`) that d5 and nine
+other `double` numbers can be seen to round the way they should round
+instead of being apparent ties that need to go to the even choice. No
+double need more than this number of digits printed when being
+converted to DEC α. Note that the search for them took advantage of
+the restricted range of DEC α. For a decimal format that captures the
+full range of `double`, there are a few more candidates below 5E-143
+or above 4.0032E+128. On why such bounds exists, see this fascinating
+answer by Mark Dickinson to a more general question of mine on Stack
+Overflow, about runs of 0 or 9 anywhere in the decimal expansion of a
+double: https://stackoverflow.com/a/20302431/139746
 
 ### Conversion to or from IEEE 754 decimal floating-point
 
