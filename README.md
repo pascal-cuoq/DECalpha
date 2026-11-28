@@ -186,12 +186,12 @@ The library is the files `dec-alpha.c`, `da_printing.c`,
 and what they share among themselves in `da_internal.h`, and `demo.c`
 is a program that shows it off. On x86-64 ELF targets, `da_add`,
 `da_sub`, `da_mul`, `da_quantize`, `da_remainder`, `da_min` and
-`da_max`, with the rounding that they end in, and `da_mul_int64`,
-`da_mul_q64` and the functions that call them with a constant,
-`da_ln_of_log10`, `da_degrees_of_radians` and `da_radians_of_degrees`,
-come instead from `x86-64.S`, written in assembly, unless
-the C files are compiled with `DA_INEXACT` (see below), since the
-assembly does not raise the flag.
+`da_max`, with the rounding that they end in, `da_twice`, and
+`da_mul_int64`, `da_mul_q64` and the functions that call them with a
+constant, `da_ln_of_log10`, `da_degrees_of_radians` and
+`da_radians_of_degrees`, come instead from `x86-64.S`, written in
+assembly, unless the C files are compiled with `DA_INEXACT` (see
+below), since the assembly does not raise the flag.
 `dec-alpha.c` holds the arithmetic, the comparisons and the conversions
 from and to strings, and depends on nothing beyond `sqrt` from
 `math.h`, whose binary floating-point root seeds `da_sqrt`.[^fenv]
@@ -213,8 +213,8 @@ language mode, and otherwise the `__uint128_t` extension of older GCC
 and Clang, from GCC 4.6 and Clang 3.3 on, which only 64-bit targets
 provide.
 
-With either type, the 64×64→128 multiplication compiles to a single
-instruction on 64-bit processors. The division does not compile to the
+With either type, the 64×64→128 multiplication compiles to one or two
+instructions on 64-bit processors. The division does not compile to the
 processor's 128/64→64 division, which faults when the quotient exceeds
 64 bits: compilers cannot prove that it does not, and call the 128-bit
 division of their runtime library instead, `__udivti3` in libgcc and
@@ -241,10 +241,10 @@ representation of `m` × 10^`e` as a constant expression, all of type
 `uint64_t` so that they initialize static objects in C11, as in
 `static const da pi = {DA_R(31415927, -7)};`. Compilation fails unless
 `m` and `e` have integer types, |`m`| is at most `DA_DECADE_HI` and
-`m` × 10^`e` is zero or normal. The header defines no
-compound literal of type `da`: one written in a function lives only
-until the end of the enclosing block, so that its address taken in a
-branch of an `if` is invalid after it. It declares the functions:
+`m` × 10^`e` is zero or normal. The header defines no compound literal
+of type `da`: one written in a function lives only until the end of
+the enclosing block, so that its address taken in a branch of an `if`
+is invalid after it. It declares the functions:
 
 * `da_of_uint64(uint64_t)` and `da_of_int64(int64_t)`, which round an
   integer to nearest, 0 giving +0;
@@ -273,7 +273,8 @@ branch of an `if` is invalid after it. It declares the functions:
   form and the setting of `errno`;
 * `da_neg`, `da_abs` and `da_copysign(da x, da y)`, IEEE 754's
   `negate`, `abs` and `copySign`, which change only the sign bit, of
-  NaNs too;
+  NaNs too, defined `inline` in the header so that they cost one
+  instruction where the compiler expands them;
 * `da_add`, `da_sub`, `da_mul`, `da_div`, `da_sqrt` and `da_fma`,
   correctly rounded for all inputs, including special values;
 * `da_remainder(da x, da y)`, IEEE 754's `remainder`: `x` − n × `y`
@@ -288,6 +289,7 @@ branch of an `if` is invalid after it. It declares the functions:
   prepared beforehand. The contract of this function is quite
   convoluted, it is intended for statically prepared constants. The
   library uses it for conversions between radians and degrees;
+* `da_twice(da x)`, 2 times `x`, as `da_add(x, x)` gives it but faster;
 * `da_quantize(da x, int e, int mode)`, `x` rounded to a multiple of
   10^`e`, which is IEEE 754's `quantize` without the restriction on the
   number of digits of the result: a value too large to have digits below
@@ -309,70 +311,61 @@ branch of an `if` is invalid after it. It declares the functions:
 * `da_succ` and `da_pred`, the next value toward +inf and toward −inf,
   as IEEE 754's `nextUp` and `nextDown`;
 * `da_sin` and `da_cos`, in `da_sincos.c`, the sine and cosine of an
-  angle in degrees, within 0.504 unit in the last place of the exact
-  value. The reduction of the argument is exact, so the angles that
-  are exact in degrees give the expected results, `da_cos(90)` being
-  0 and `da_sin(30)` 0.5, and a zero result has the sign that IEEE
-  754's `sinPi` and `cosPi` give it;
-* `da_tan`, the tangent of an angle in degrees, within 0.519 unit in
-  the last place. `da_tan(45)` is 1, and the zeros and infinities have
-  the signs of IEEE 754's `tanPi`, `da_tan(90)` being +inf and
-  `da_tan(180)` −0;
+  angle in degrees, within 0.504 unit in the last place (ULP) of the
+  exact value. The reduction of the argument is exact, so the angles
+  that are exact in degrees give the expected results, `da_cos(90)`
+  being 0 and `da_sin(30)` 0.5, and a zero result has the sign that
+  IEEE 754's `sinPi` and `cosPi` give it;
+* `da_tan`, the tangent of an angle in degrees, within 0.519 ULP.
+  `da_tan(45)` is 1, and the zeros and infinities have the signs of
+  IEEE 754's `tanPi`, `da_tan(90)` being +inf and `da_tan(180)` −0;
 * `da_sincos`, the sine and the cosine of one angle, as a `da_pair`
   of the values `da_sin` and `da_cos` return, which costs about a
   third more than one of them;
 * `da_atan2`, `da_asin` and `da_acos`, the inverse functions in
   degrees, IEEE 754's `atan2Pi`, `asinPi` and `acosPi` times 180,
-  within 0.505, 0.507 and 0.507 unit in the last place. Their exact
-  results are the multiples of 45 and of 30, with the signed zeros
-  and the limits at the infinities of `atan2Pi`;
+  within 0.505, 0.507 and 0.507 ULP. Their exact results are the
+  multiples of 45 and of 30, with the signed zeros and the limits at
+  the infinities of `atan2Pi`;
 * `da_degrees_of_radians` and `da_radians_of_degrees`, also in
   `da_sincos.c`, a small angle in radians converted for the
   functions above, and one in degrees for the radians their results
   may be wanted in: one `da_mul_q64` by 180/π or π/180 as Q64
-  fractions, both within 0.501 unit in the last place;
+  fractions, both within 0.501 ULP;
 * `da_exp10` and `da_log10`, in `da_log.c`, ten to the power x and the
-  logarithm in base ten, both within 0.501 unit in the last place.
-  The base makes the reduction of the argument exact, as degrees do for the
-  angles: `da_exp10` of an integer is the power of ten, `da_log10` of
-  a power of ten is the integer, and they are otherwise inexact;
+  logarithm in base ten, both within 0.501 ULP. The base makes the
+  reduction of the argument exact, as degrees do for the angles:
+  `da_exp10` of an integer is the power of ten, `da_log10` of a power
+  of ten is the integer, and they are otherwise inexact;
 * `da_exp`, also in `da_log.c`, e to the power x, IEEE 754's `exp`,
-  within 0.501 unit in the last place: 10^y for y = x log10 e, which
-  one product by a table of log10(e) 10^−16−t takes to 118 bits, so
-  that the reduction costs no more than that of `da_exp10`. It is
-  exact for 0 only, e^x being irrational elsewhere;
+  within 0.501 ULP. It is exact for 0 only, e^x being irrational
+  elsewhere;
 * `da_exp10m1`, also in `da_log.c`, 10^x − 1, IEEE 754's `exp10m1`
-  and the inverse of `da_log10p1`, within 0.503 unit in the last
-  place: 10^x is never rounded, so that `da_exp10m1(1e-20)` is
-  2.3025850929940457E-20, and the integers from −16 to 16 give exact
-  results, `da_exp10m1(2)` being 99;
-* `da_expm1`, also in `da_log.c`, e^x − 1, IEEE 754's `expm1`,
-  within 0.502 unit in the last place: e^x is never rounded, so that
-  `da_expm1(1e-10)` is 1.00000000005E-10. Next to 0 it is x times a
-  polynomial of its own, and elsewhere 10^y − 1 for y = x log10 e, as
-  `da_exp(x)` is 10^y. `da_expm1` is what sinh and tanh, which the
-  library does not have, are best computed from: see
-  `hyperbolic_trig.md`;
+  and the inverse of `da_log10p1`, within 0.503 ULP: no intermediate
+  rounding, so that `da_exp10m1(1e-20)` is 2.3025850929940457E-20,
+  and the integers from −16 to 16 give exact results, `da_exp10m1(2)`
+  being 99;
+* `da_expm1`, also in `da_log.c`, e^x − 1, IEEE 754's `expm1`, within
+  0.502 ULP: no intermediate rounding, so that `da_expm1(1e-10)` is
+  1.00000000005E-10;
 * `da_log10p1`, also in `da_log.c`, log10(1 + x), IEEE 754's
-  `log10p1`, within 0.501 unit in the last place: 1 + x is never
-  rounded, so that `da_log10p1(1e-20)` is 4.342944819032518E-21 where
-  `da_log10` of 1 + 1e-20 rounded is 0;
+  `log10p1`, within 0.501 ULP: no intermediate rounding, so that
+  `da_log10p1(1e-20)` is 4.342944819032518E-21;
 * `da_ln_of_log10`, also in `da_log.c`, a logarithm in base ten
-  converted to the natural one: one `da_mul_int64` by ln 10 to 19
-  digits, within 0.501 unit in the last place. Applied to `da_log10`
-  and `da_log10p1`, it gives ln x and ln(1 + x) within 1.66 units in
-  the last place;
+  converted to the natural one: one `da_mul_int64` by the constant
+  ln 10 represented with 19 digits, giving a result within 0.501 ULP.
+  Applied to `da_log10` and `da_log10p1`, it gives ln x and ln(1 + x)
+  within 1.66 ULPs;
 * `da_compound(x, n)`, also in `da_log.c`, (1 + `x`)^`n` for an
   `int32_t` `n`, IEEE 754's `compound`: what a unit grows to in `n`
   periods at the rate `x`, from which annuities and loan payments
-  follow, within 0.508 unit in the last place. The results that are
-  DEC α values are exact, `da_compound(0.05, 3)` being 1.157625 and
+  follow, within 0.508 ULP. The results that are DEC α values are
+  exact, `da_compound(0.05, 3)` being 1.157625 and
   `da_compound(0.25, -1)` 0.8, and `da_compound(NaN, 0)` is 1, as in
   IEEE 754;
 * `da_powr(x, y)`, also in `da_log.c`, `x`^`y` for `x` ≥ 0,
-  IEEE 754's `powr`, within 0.507 unit in the last place. The results
-  that are representable in DEC α are exact, `da_powr(6.25, 1.5)` being
-  15.625;
+  IEEE 754's `powr`, within 0.507 ULP. The results that are
+  representable in DEC α are exact, `da_powr(6.25, 1.5)` being 15.625;
 * `da_compare`, returning −1, 0, 1 or `DA_UNORDERED` (which is 2, so
   that comparing the result to 0 with `<`, `<=`, `==` or `!=` gives the
   IEEE 754 quiet predicate of that name, and `>` and `>=` are obtained by
@@ -460,19 +453,18 @@ This works in the default C locale, and if the locale is not C in your
 program, it means you already know how to make `strtod` work in the C
 locale for this conversion.
 
-`da_to_string` is exact and its cost will probably not stand out
-compared to the inherent difficulty of finding the nearest double to a
-number of the form n × 10^e for e not close to 0, whatever the method
-used.
+`da_to_string` is exact and uses only straightforward arithmetic. Its
+cost will probably not stand out compared to the inherent difficulty
+of finding the nearest double to a number of the form n × 10^e for e
+not close to 0, whatever the method used.
 
 Conversion from binary floating-point raises many questions that you
 had better answer explicitly by choosing the exact formatter you pass
 to `snprintf` to print your floating-point value into a buffer, which
 can then be converted, losslessly or not depending on choices you'll
-have made, to `da`.
-
-If you have `0.1f`, do you want the `da` 0.1 or 0.10000000149011612?
-Both are correct results depending on what you intended.
+have made, to `da`. Starting from `0.1f`, do you want the `da` 0.1 or
+0.10000000149011612? Both are correct results depending on what you
+intended.
 
 If you print your doubles with `%.16e`, the classic round-trip
 formatter, be aware that those whose 17 digits form an integer above
@@ -480,11 +472,12 @@ formatter, be aware that those whose 17 digits form an integer above
 rounded again upon conversion to `da`, and that some of those will not
 round-trip back to the same double. Printing with any of `%.17e` to
 `%.33e` before parsing as a `da` also rounds twice
-(see https://en.wikipedia.org/wiki/Rounding#Double_rounding).
+(see https://en.wikipedia.org/wiki/Rounding#Double_rounding ).
 A single print guarantees the nearest `da` to every double only from
 `%.34e`; the algorithm provided in `conversion_from_double.md`
 obtains it from fewer digits. To illustrate, the double
-`0x1.b6c57169b81e7p-419` is exactly:
+`0x1.b6c57169b81e7p-419`, which you also get when you write
+`double d = 1.26598927445239785e-126;`, is exactly:
 
 1.265989274452397850000000000000000353…E-126
 
@@ -505,7 +498,9 @@ it throughout? Neither DEC α's values nor decimal64's are a subset of
 the other's, so a conversion between them rounds or overflows in both
 directions. decimal32 converts exactly to DEC α, and DEC α exactly to
 decimal128. Keeping that in mind, you can always go through printing
-in ASCII as a workaround.
+in ASCII as a workaround. To avoid double rounding, always convert the
+starting number exactly to ASCII, regardless of whether the
+destination format will be able to capture all the digits.
 
 ### ln and trigonometric functions in radians
 
@@ -522,10 +517,27 @@ return radians. Before the direct functions, this is for small angles
 only: applied to a million radians, the conversion naturally causes a
 large error in the result.
 
-No such conversion is provided for `exp`, because it would come before
+The dual conversion, to express `exp` from `exp10`, would come before
 the function and result in very large relative error for arguments
-away from 0. Instead, `da_exp` makes that conversion itself, to 118
-bits, which keeps it within 0.501 unit in the last place.
+away from 0. Because this is not practical, the library offers
+`da_exp` and `da_expm1`, which make that conversion themselves, to
+118 bits, keeping the results within 0.501 and 0.502 ULP
+respectively.
+
+### Hyperbolic functions
+
+The library has no sinh, cosh or tanh. The tutorial
+`hyperbolic_trig.md` shows how to compute them from `da_expm1` and
+`da_exp`, in a few lines each. Composed from several rounded
+operations, they are accurate to a handful of ULPs.
+
+The inverse functions, asinh, acosh and atanh, are not in the
+tutorial, but the library provides what they can similarly be built
+from: `da_log10p1` followed by `da_ln_of_log10` for ln(1 + x) without
+cancellation next to 0, `da_sqrt` and `da_fma` for the square roots of
+x² + 1 and x² − 1, and `da_mul_q64` for a product by a constant such
+as ln 10 / 2. Implemented this way, they would reach a similar
+accuracy.
 
 ### Other rounding modes
 

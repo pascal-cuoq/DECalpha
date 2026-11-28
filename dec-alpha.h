@@ -160,10 +160,23 @@ int da_ilogb(da x);
 da strtoda(const char *nptr, char **endptr);
 
 /* -x, |x| and x with the sign of y, IEEE 754's negate, abs and
-   copySign: they change only the sign bit, of NaNs too. */
-da da_neg(da x);
-da da_abs(da x);
-da da_copysign(da x, da y);
+   copySign: they change only the sign bit, of NaNs too. They are C99
+   inline definitions, which the compiler may expand where they are
+   called; the library holds their external definitions. */
+inline da da_neg(da x)
+{
+  return (da){x.r ^ DA_R_MINUS_ZERO};
+}
+
+inline da da_abs(da x)
+{
+  return (da){x.r & ~DA_R_MINUS_ZERO};
+}
+
+inline da da_copysign(da x, da y)
+{
+  return (da){x.r & ~DA_R_MINUS_ZERO | y.r & DA_R_MINUS_ZERO};
+}
 
 /* x + y, x - y, x * y, x / y and the square root of x, with the special
    cases of IEEE 754. A sum that is exactly zero is +0, except that
@@ -228,6 +241,10 @@ da da_mul_int64(da x, int64_t y, int e);
   disjoint behaviors;
 */
 da da_mul_q64(da x, int e, int t, uint64_t c);
+
+/* 2x, as da_add(x, x) gives it, sooner: rounded once, infinite when
+   too large, and x itself when zero, infinite or NaN. */
+da da_twice(da x);
 
 /* x rounded to a multiple of 10^e in the rounding mode given, one of the
    constants below, or infinite when that exceeds the largest finite value.

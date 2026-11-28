@@ -1013,6 +1013,24 @@ static void test_mul_int64(long n) {
   }
 }
 
+/* 2x against x * 2 from the exact rational: any x, 2 sd around
+   DECADE_HI, its gap and the gap's midpoint, and at exp 254, where
+   past the midpoint 2x overflows */
+static void test_twice(long n) {
+  for (long i = 0; i < n; i++) {
+    uint64_t sd = (HI + 4) / 2 + between(-4, 4);
+    da x;
+    switch (i % 4) {
+    case 0: case 1: x = da_rand(); break;
+    case 2: x = signed_da(enc(sd, exp_rand()).r, coin()); break;
+    default:
+      x = signed_da(enc(coin() ? sd : sd_rand(), 254).r, coin());
+      break;
+    }
+    ROUNDING(check1("twice", x, da_twice(x), o_mul_int64(x, 2, 0)));
+  }
+}
+
 static const int modes[] = {
   DA_TIES_TO_EVEN, DA_TIES_TO_AWAY, DA_TOWARD_ZERO,
   DA_TOWARD_POSITIVE, DA_TOWARD_NEGATIVE, DA_AWAY_FROM_ZERO,
@@ -1248,6 +1266,7 @@ int main(int argc, char **argv) {
   section("compare", test_compare, n);
   section("fma", test_fma, n);
   section("mul_int64", test_mul_int64, n);
+  section("twice", test_twice, n);
   section("remainder", test_remainder, n);
   section("quantize", test_quantize, n);
   section("int64_of_da", test_int64_of_da, n);

@@ -95,12 +95,11 @@ da da_tanh(da x)
   /* At tiny, the formula is closer to tanh a than a is, and below,
      a is at least as close. The representations of non-negative
      values, NaN above them, are in their order. */
-  static const da tiny = {DA_R(11447142427256676, -24)},
-    minus_two = {DA_R(-2, 0)};
+  static const da tiny = {DA_R(11447142427256676, -24)};
   da a = da_abs(x);
   if (a.r < tiny.r)
     return x;
-  da u = da_expm1(da_mul(a, minus_two));
+  da u = da_expm1(da_twice(da_neg(a)));
   /* u / (u + 2) is -tanh |x|, and da_copysign replaces its sign. */
   return da_copysign(da_div(u, da_add(u, two)), x);
 }
@@ -141,7 +140,7 @@ da da_cosh(da x)
 ## Accuracy
 
 `da_sinh` rounds five times, twice above 18.8, `da_tanh` four, its
-product by −2 included, and `da_cosh` three, twice above 296.118. Over
+doubling included, and `da_cosh` three, twice above 296.118. Over
 a million random arguments of both signs, from 1e-30 to 296.1 in
 magnitude, the largest relative errors measured are 2.28 unit
 roundoffs for `da_sinh`, 2.10 for `da_tanh` and 1.50 for `da_cosh`.

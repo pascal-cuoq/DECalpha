@@ -6,7 +6,7 @@ CFLAGS = -std=c11 -O2 -Wall -Wextra -Wno-parentheses -fno-math-errno
 # which checks x86-64.o against the C of the second, renamed.
 # x86-64.o holds da_mul_int64 and da_mul_q64 with the functions
 # that call them with a constant, da_ln_of_log10 and the conversions
-# between degrees and radians, and da_round, da_wrap and the
+# between degrees and radians, da_twice, and da_round, da_wrap and the
 # functions that end in them, da_add and da_sub, with da_min and
 # da_max, which share da_add's NaN tail, da_mul and da_div, which
 # share da_round_any_exp, da_of_uint64_and_biased_exp and

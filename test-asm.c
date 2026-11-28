@@ -38,6 +38,7 @@ da ref_da_succ(da x);
 da ref_da_pred(da x);
 da ref_da_mul_int64(da x, int64_t y, int e);
 da ref_da_mul_q64(da x, int e, int t, uint64_t c);
+da ref_da_twice(da x);
 da ref_da_quantize(da x, int e, int mode);
 int64_t ref_int64_of_da(da x, int e, int mode);
 int ref_da_ilogb(da x);
@@ -267,6 +268,7 @@ static const struct {
   {"ln_of_log10", da_ln_of_log10, ref_da_ln_of_log10},
   {"degrees", da_degrees_of_radians, ref_da_degrees_of_radians},
   {"radians", da_radians_of_degrees, ref_da_radians_of_degrees},
+  {"twice", da_twice, ref_da_twice},
   {"sin", da_sin, ref_da_sin},
   {"cos", da_cos, ref_da_cos},
   {"tan", da_tan, ref_da_tan},

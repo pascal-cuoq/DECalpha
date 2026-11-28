@@ -414,6 +414,29 @@ static const struct { const char *op, *x, *y, *z, *want; } cases[] = {
   {"radians", "2.2936644556890634", NULL, NULL,
    "0.040031996687737741"},
   {"radians", "2.293664455689064", NULL, NULL, "0.04003199668773775"},
+  /* doubling: the special values unchanged, exact products, 2 sd at
+     DECADE_HI, in the gap above it, on the gap's midpoint and past
+     it, a rounding in the decade above, the subnormals and the
+     largest values next to the overflow */
+  {"twice", "0", NULL, NULL, "0"}, {"twice", "-0", NULL, NULL, "-0"},
+  {"twice", "inf", NULL, NULL, "inf"},
+  {"twice", "-inf", NULL, NULL, "-inf"},
+  {"twice", "nan", NULL, NULL, "nan"},
+  {"twice", "-nan", NULL, NULL, "-nan"},
+  {"twice", "1.5", NULL, NULL, "3"}, {"twice", "-7", NULL, NULL, "-14"},
+  {"twice", "-2.0015998343868871", NULL, NULL, "-4.0031996687737742"},
+  {"twice", "2.0015998343868872", NULL, NULL, "4.0031996687737742"},
+  {"twice", "2.0015998343868873", NULL, NULL, "4.0031996687737742"},
+  {"twice", "2.0015998343868874", NULL, NULL, "4.003199668773775"},
+  {"twice", "3.0000000000000001", NULL, NULL, "6"},
+  {"twice", "3.0000000000000003", NULL, NULL, "6.000000000000001"},
+  {"twice", "1e-142", NULL, NULL, "2e-142"},
+  {"twice", "-4.003199668773774e-127", NULL, NULL,
+   "-8.006399337547548e-127"},
+  {"twice", "2.0015998343868873e128", NULL, NULL,
+   "4.0031996687737742e128"},
+  {"twice", "2.0015998343868874e128", NULL, NULL, "inf"},
+  {"twice", "-4e128", NULL, NULL, "-inf"},
   /* base ten to natural logarithms: the special values unchanged,
      ln 10, ln 100 and ln 2 from their logarithms in base ten, the
      subnormals, results at the top of a decade and in its gap, and
@@ -811,7 +834,7 @@ static da apply(const char *op, da x, da y, da z) {
   case 'p': return op[1] == 'o' ? da_powr(x, y) : da_pred(x);
   case 'r': return op[1] == 'a' ? da_radians_of_degrees(x)
                                  : da_remainder(x, y);
-  case 't': return da_tan(x);
+  case 't': return op[1] == 'w' ? da_twice(x) : da_tan(x);
   default: return op[1] == 'q' ? da_sqrt(x) : op[1] == 'i' ? da_sin(x)
                                                            : da_succ(x);
   }
@@ -1530,6 +1553,13 @@ static const struct {
   {"radians", "-0", NULL, NULL, 0}, {"radians", "inf", NULL, NULL, 0},
   {"radians", "nan", NULL, NULL, 0}, {"radians", "180", NULL, NULL, 1},
   {"radians", "1e-142", NULL, NULL, 1},
+  {"twice", "1.5", NULL, NULL, 0}, {"twice", "nan", NULL, NULL, 0},
+  {"twice", "1e-142", NULL, NULL, 0},
+  {"twice", "2.0015998343868871", NULL, NULL, 0},
+  {"twice", "2.0015998343868872", NULL, NULL, 1},
+  {"twice", "3.0000000000000001", NULL, NULL, 1},
+  {"twice", "3.0000000000000005", NULL, NULL, 0},
+  {"twice", "4e128", NULL, NULL, 1},
   {"rem", "1e128", "7e-142", NULL, 0}, {"rem", "1", "3", NULL, 0},
   {"rem", "1", "0", NULL, 0},
 };

@@ -6,6 +6,7 @@
    - da_mul_int64 and da_ln_of_log10, which multiplies by a constant
      through it, and da_mul_q64 and its two callers, the conversions
      between degrees and radians;
+   - da_twice, which ends in da_wrap;
    - da_round and da_wrap with the functions that end in them:
      da_round_wide, da_of_uint64_and_biased_exp and the
      conversions from integers that end in them, da_add and da_sub,
@@ -384,6 +385,57 @@ da_succ:
         // one unwinding entry for all the code of this file: the
         // CIE's rule, the return address at rsp, holds at every
         // instruction but around .Lfma_special's call, which says so
+
+/* da da_twice(da x): 2x, x in rdi, result in rax, see dec-alpha.c:
+   da_mul_int64's decoding, then both candidates, 2 sd clamped to
+   DECADE_HI at exp and floor((sd + 2) / 5) at exp + 1, one chosen by
+   a compare of sd, without a branch, and da_wrap. */
+        .globl  da_twice
+        .type   da_twice, @function
+da_twice:
+        endbr64
+        movq    %rdi, %rax
+        movabsq $DECADE_LO, %r8
+        btrq    $63, %rax
+        // rax = posx
+        movabsq $~((1 << 55) - 1), %r10
+        movq    %rdi, %r11
+        movq    %rax, %rsi
+        xorq    %rax, %r11
+        // r11 = the sign of x, that of the result
+        subq    %r8, %rsi
+        cmovbq  %rax, %rsi
+        // rsi = posx - DECADE_LO, or posx below DECADE_LO
+        andq    %rsi, %r10
+        shrq    $55, %rsi
+        // rsi = exp, 255 for a NaN or an infinity
+        subq    %r10, %rax
+        // rax = sd, as in da_mul_int64
+        cmpb    $255, %sil
+        je      .Lreturn_x              // x, in da_mul_int64
+        movabsq $0x3333333333333334, %rdx
+        leaq    2(%rax), %rcx
+        mulxq   %rcx, %r9, %rcx
+        // rcx = floor((sd + 2) / 5), the high half of the product by
+        // 2^64 / 5 + 4/5, with no shift: for n = 5q + r, r up to 4,
+        // n (2^64 / 5 + 4/5) / 2^64 is q + r/5 + (4/5) n / 2^64, below
+        // q + 1 for n below 2^62, as sd + 2 is
+        leaq    -2(%r8,%r8,4), %r9
+        // r9 = 5 DECADE_LO - 2 = (DECADE_HI + 4) / 2
+        leaq    -4(%r9,%r9), %r10
+        // r10 = DECADE_HI
+        leaq    (%rax,%rax), %rdi
+        cmpq    %r10, %rdi
+        cmovaq  %r10, %rdi
+        // rdi = min(2 sd, DECADE_HI)
+        cmpq    %rax, %r9
+        // CF = 2 sd > DECADE_HI + 4, past the midpoint of the gap
+        cmovcq  %rcx, %rdi
+        adcl    $0, %esi
+        // rdi = sd rounded, esi = its exp
+        movq    %r11, %rdx
+        jmp     .Lwrap_any              // (sd, exp, sign)
+.Lend_da_twice:
 
 /* da da_ln_of_log10(da x): x times ln 10, to 19 digits, see da_log.c */
         .globl  da_ln_of_log10

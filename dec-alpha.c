@@ -528,17 +528,10 @@ static da da_sub_pos_pos(da dx, da dy, uint64_t sign) {
   return da_round_narrow(m, d - 1, yp.exp, sign);
 }
 
-da da_neg(da x) {
-  return (da){x.r ^ UINT64_C(0x8000000000000000)};
-}
-
-da da_abs(da x) {
-  return (da){x.r & ~SIGN_MASK};
-}
-
-da da_copysign(da x, da y) {
-  return (da){x.r & ~SIGN_MASK | y.r & SIGN_MASK};
-}
+/* The external definitions of the inline functions of dec-alpha.h: */
+extern inline da da_neg(da x);
+extern inline da da_abs(da x);
+extern inline da da_copysign(da x, da y);
 
 da da_add(da dx, da dy) {
   uint64_t x = dx.r, y = dy.r;
@@ -694,6 +687,27 @@ da da_mul_q64(da dx, int e, int t, uint64_t c) {
   uint64_t h = hi >> t;
   int j = 1 + (h >= DECADE_LO * 100) + (h >= DECADE_LO * 1000);
   return da_round(hi, da_powers[j] << t, exp + j, sign);
+}
+
+/* 2x. 2 sd fits in the decade of sd or reaches the one above, in
+   which 2 sd / 10 = sd / 5 is never a tie: rounded to nearest, it is
+   floor((sd + 2) / 5), one multiplication by the inverse of 5. The
+   decade above starts at DECADE_HI + 8, past a gap whose midpoint,
+   DECADE_HI + 4, 2 sd reaches, for which that quotient would be
+   DECADE_LO, rounding up instead of to the even DECADE_HI: 2 sd up to
+   there stays at exp, at most DECADE_HI. A subnormal or zero x stays
+   at exp 0, 2 sd being below 2 DECADE_LO. */
+da da_twice(da dx) {
+  uint64_t x = dx.r, posx = x & ~SIGN_MASK, sign = x & SIGN_MASK;
+  if (posx >= DA_R_INFINITY) return dx;
+  da_parts xp = da_split(posx);
+  if (xp.sd > (DECADE_HI + 4) / 2) {
+    INEXACT(xp.sd % 5 != 0);
+    return da_wrap((xp.sd + 2) / 5, xp.exp + 1, sign);
+  }
+  uint64_t p = 2 * xp.sd;
+  INEXACT(p > DECADE_HI);
+  return da_wrap(p < DECADE_HI ? p : DECADE_HI, xp.exp, sign);
 }
 
 /* divide two positive normal or subnormal das, neither of which is zero */
