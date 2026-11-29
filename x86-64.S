@@ -1,4 +1,4 @@
-/* The arithmetic for x86-64 with BMI2 and the System V ABI that
+/* The arithmetic for x86-64 with BMI2, LZCNT and the System V ABI that
    ends in a rounding or is a product by a constant, and the
    functions on representations, replacing the C of dec-alpha.c,
    da_log.c and da_sincos.c, which leave it out under the same
@@ -2163,8 +2163,7 @@ da_fma:
         // 126, M = sd 10^16 reaching DECADE_LO^2 once sd reaches T0 =
         // ceil(DECADE_LO^2 / 10^16): sd is multiplied by 100 until it
         // does, below 9 times, staying below 100 T0 < 2^63, and E
-        // goes down by 2 each time
-        movq    (%r10), %rdx          // 10^16
+        // goes down by 2 each time; rdx = 10^16 already
         movl    $63, %r11d              // E / 2
         movabsq $1602560758807047, %rsi // T0
         jmp     .Lsqrt_test
@@ -2201,6 +2200,7 @@ da_sqrt:
         leaq    da_powers + 16 * 8(%rip), %r10
         // r10 = &da_powers[16], which 10^15, 10^16 and 10^17 are
         // reached from without a 32-bit displacement
+        movq    (%r10), %rdx            // 10^16, also for a subnormal
         movabsq $-DECADE_LO, %rax
         addq    %rdi, %rax
         jnc     .Lsqrt_subnormal
@@ -2211,7 +2211,6 @@ da_sqrt:
         subq    %rsi, %rdi              // sd
         movq    %rax, %r11
         shrq    $56, %r11               // exp >> 1, CF = exp & 1
-        movq    (%r10), %rdx          // 10^16
         cmovcq  -8(%r10), %rdx        // 10^15 for an odd exp
         adcl    $63, %r11d              // E / 2
         shlq    $8, %rax
@@ -2227,25 +2226,22 @@ da_sqrt:
         // also the end of .Lsqrt_subnormal: rdi = sd, rdx = 10^j,
         // r11d = E / 2
         mulxq   %rdi, %rdi, %rsi        // rsi:rdi = M = sd 10^j
-        bsrq    %rsi, %rcx
-        xorl    $63, %ecx
+        lzcntq  %rsi, %rcx
         andl    $62, %ecx
         // ecx = 2k, from 16 to 24: X = M 4^k is from 2^126 to
         // (2^64 - 1)^2, as in the C
         shlq    $55, %r11
         // r11 = E << 54, the exponent bits of the root
-        movabsq $DECADE_HI, %r9
-        addq    %r11, %r9
         cmpq    %rdi, OFF_SQRT_SQUARE_LO - 16 * 8(%r10)
         movabsq $86874992811930, %rdx
         sbbq    %rsi, %rdx
         // CF = M > (DECADE_HI + 4)^2: a root above DECADE_HI rounds to
         // the DECADE_LO of the next decade, the next representation,
-        // rather than to DECADE_HI, whose representation is r9
-        adcq    $0, %r9
-        movq    %r9, -16(%rsp)
-        // in the red zone, below the return address of the call,
-        // which da_root leaves alone
+        // rather than to DECADE_HI
+        adcq    $0, %r11
+        // r11 = E << 54 + CF, at no cost to n + r11 below: when CF is
+        // set, n is above DECADE_HI and gives way to the cap
+        // DECADE_HI + r11, the next DECADE_LO
         shldq   %cl, %rdi, %rsi
         shlxq   %rcx, %rdi, %rdi        // rsi:rdi = X
         shrl    %ecx
@@ -2263,8 +2259,10 @@ da_sqrt:
         sbbq    %rsi, %r10
         // CF = X > R²: n = r + 1
         adcq    %r11, %rax              // n, at the exponent of the root
-        cmpq    -16(%rsp), %rax
-        cmovaq  -16(%rsp), %rax
+        movabsq $DECADE_HI, %r9
+        addq    %r11, %r9
+        cmpq    %r9, %rax
+        cmovaq  %r9, %rax
         // n above DECADE_HI: DECADE_HI or the next DECADE_LO, the root
         // being at most 10 DECADE_LO
         retq
