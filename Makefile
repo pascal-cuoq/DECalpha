@@ -1,5 +1,5 @@
 CC = gcc
-CFLAGS = -std=c11 -O2 -Wall -Wextra -Wno-parentheses -fno-math-errno
+CFLAGS = -std=c11 -O2 -Wall -Wextra -Wno-parentheses
 
 # The library is built without and with the inexact flag (see the
 # README), and each test program is linked with both, but test-asm,
@@ -14,10 +14,11 @@ CFLAGS = -std=c11 -O2 -Wall -Wextra -Wno-parentheses -fno-math-errno
 # da_of_uint64, da_of_int64, da_of_uint64_and_exp and
 # da_of_int64_and_exp, da_quantize and int64_of_da, da_remainder,
 # da_fma, da_succ, da_pred, da_compare and da_total_order, da_neg,
-# da_abs and da_copysign, da_sqrt, int64_and_exp_of_da and da_ilogb,
-# strtoda and da_to_string, on x86-64 ELF targets and x86-64 macOS,
-# where dec-alpha.o, da_log.o and da_sincos.o leave them out, and
-# nothing elsewhere. None raises the flag, so the -inexact objects
+# da_abs and da_copysign, da_sqrt and da_root, which da_asin and
+# da_acos call too, int64_and_exp_of_da and da_ilogb, strtoda and
+# da_to_string, on x86-64 ELF targets and x86-64 macOS, where
+# dec-alpha.o, da_log.o and da_sincos.o leave them out, and nothing
+# elsewhere. None raises the flag, so the -inexact objects
 # keep the C ones.
 LIB = dec-alpha.o x86-64.o da_printing.o da_sincos.o da_log.o
 LIB_INEXACT = dec-alpha-inexact.o da_printing-inexact.o \
@@ -98,6 +99,9 @@ gen_log: gen_log.c gen_approx.c
 
 gen_sincos gen_log: gen_approx.h
 
+gen_root: gen_root.c
+	$(CC) $(CFLAGS) -o $@ $^ -lmpfr -lgmp -lm
+
 .PHONY: check clean
 check: $(TESTS)
 	./test-fixed
@@ -111,4 +115,4 @@ check: $(TESTS)
 	./test-asm
 
 clean:
-	rm -f demo $(TESTS) gen_sincos gen_log *.o print.out ref.h
+	rm -f demo $(TESTS) gen_sincos gen_log gen_root *.o print.out ref.h

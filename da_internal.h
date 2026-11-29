@@ -68,10 +68,11 @@ static inline int bit_width(uint64_t x) {
    da_mul_int64 and da_mul_q64 with da_ln_of_log10,
    da_degrees_of_radians and da_radians_of_degrees, which call them
    with a constant, da_succ, da_pred, da_compare and da_total_order,
-   da_neg, da_abs and da_copysign, da_sqrt, int64_and_exp_of_da and
-   da_ilogb, and strtoda and da_to_string; the C leaves them out,
-   with the helpers that only they use, and da_powers, which the
-   assembly defines preceded by its own constants. The assembly does
+   da_neg, da_abs and da_copysign, da_sqrt and da_root,
+   int64_and_exp_of_da and da_ilogb, and strtoda and da_to_string;
+   the C leaves them out, with the helpers and tables that only they
+   use, and da_powers, which the assembly defines preceded by its own
+   constants. The assembly does
    not raise the inexact flag, so the C stays with DA_INEXACT. */
 #if defined(__x86_64__) && (defined(__ELF__) || defined(__APPLE__)) \
     && !defined(DA_INEXACT)
@@ -163,5 +164,14 @@ static inline da nearest(ulll n, int exp) {
   sd += (rem | sd & 1) > HALF; // ties to even, without a branch
   return WRAP(sd, exp);
 }
+
+/* The integer nearest to √x, or either of the two nearest when √x is
+   within 2^-19 of their midpoint, for x from 2^126 to (2^64 - 1)²,
+   with neither floating point nor division: the results of da_sqrt,
+   da_asin and da_acos depend on no rounding mode, and they raise no
+   flag of <fenv.h>. Defined in dec-alpha.c, or in x86-64.S on
+   x86-64. */
+/*@ requires (ulll)1 << 126 <= x <= (ulll)UINT64_MAX * UINT64_MAX; */
+uint64_t da_root(ulll x);
 
 #endif

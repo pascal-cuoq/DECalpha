@@ -82,7 +82,6 @@
    serve both, the second one costing the turn that the tangent
    divides by, or the other formula below 4.0032 degrees, and its own
    rounding. */
-#include <math.h>
 #include "da_internal.h"
 
 #define E15Q14 (E15 << 14) // 10^15 in Q14
@@ -552,15 +551,17 @@ da da_atan2(da dy, da dx) {
    s = √(1 - x²). x is m 10^e, and m is cut to mc 10^ec with ec at
    least -18, exactly unless x is below 0.004, where the cut moves s
    by 4e-21 of its value at most. Then s is √w 10^ec for the integer
-   w = 10^-2ec - mc², below 2^120, from the root of w shifted to
-   [2^124, 2^126) by an even number of bits, as a double, and one
-   Newton step, rounded: r = 2√w 2^(sh/2), from 2^63 to 2^64, within
-   2^-64 of its value. t is x / s or s / x, whichever is below 1: the
-   second when m² exceeds w. The error of r adds 0.5 unit of 2^-64
-   radians to the 1.13 of the arctangent in the table, and 0.0022
-   unit in the last place without the table: the results are within
-   0.507 unit in the last place of the exact values. By Niven's
-   theorem, they are inexact unless x is 0, ±0.5 or ±1. */
+   w = 10^-2ec - mc², below 2^120. Shifted left by an even number sh
+   of bits, w is from 2^126 to (2^64 - 1)², as no square mc² lies
+   within 2^(2l-63) above 10^-2ec - 2^2l, and da_root gives the nearest
+   integer r to √w 2^(sh/2), from 2^63 to 2^64, within 1/2 + 2^-19:
+   within 2^-64 (1 + 2^-18) of its value. t is x / s or s / x,
+   whichever is below 1: the second when m² exceeds w. The error of r
+   adds 0.5 unit of 2^-64 radians, and 2^-19 of one, to the 1.13 of
+   the arctangent in the table, and 0.0022 unit in the last place
+   without the table: the results are within 0.507 unit in the last
+   place of the exact values. By Niven's theorem, they are inexact
+   unless x is 0, ±0.5 or ±1. */
 static da arcsine(da dx, int cosine) {
   uint64_t x = dx.r, pos = x & ~SIGN_MASK, sign = x - pos;
   if (pos > DA_R(1, 0)) return pos > DA_R_INFINITY ? dx : (da){DA_R_NAN};
@@ -568,28 +569,18 @@ static da arcsine(da dx, int cosine) {
   if (pos - 1 >= DA_R(1, 0) - 1) // 0 or 1, and s 1 or 0
     return exact(0, cosine ? lt | neg : !lt, cosine ? 0 : sign);
   INEXACT(pos != ONE_HALF);
-  uint64_t m, tm, r, q;
+  uint64_t m, tm;
   int e = unpack(pos, &m), ec = e < -18 ? -18 : e;
   uint64_t mc = m;
   if (e < -18) mc = -18 - e < 20 ? m / da_powers[-18 - e] : 0;
   ulll w = (ulll)da_powers[-ec] * da_powers[-ec] - (ulll)mc * mc;
   lt = e < -16 || (ulll)m * m < w;
   uint64_t hi = w >> 64;
-  int sh = (126 - (hi ? 64 + bit_width(hi) : bit_width((uint64_t)w)))
+  int sh = (128 - (hi ? 64 + bit_width(hi) : bit_width((uint64_t)w)))
          & ~1;
-  w <<= sh;
-  r = (uint64_t)sqrt((double)(int64_t)(w >> 64) * 0x1p64);
-  uint64_t rem;
-#ifdef X86_64_DIVQ
-  // the quotient is close to the root, below 2^63
-  X86_64_DIVQ(q, rem, w >> 64, w, r);
-#else
-  q = w / r;
-  rem = (uint64_t)w - q * r;
-#endif
-  r += q + (rem >= r - rem); // the quotient rounded
+  uint64_t r = da_root(w << sh);
   // √w = r 2^bs and x / s = (m / r) 2^-bs 10^(e-ec)
-  int bs = -1 - sh / 2;
+  int bs = -sh / 2;
   int z = lt ? quotient(m, r, &tm) + bs : quotient(r, m, &tm) - bs;
   int fold = cosine ? lt | neg : !lt;
   return arctan(tm, z, ec - e, fold, cosine ? 0 : sign);

@@ -70,6 +70,7 @@ test-asm
 ref.h
 gen_sincos
 gen_log
+gen_root
 
 # Claude Code project instructions, kept local
 CLAUDE.md

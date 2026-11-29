@@ -40,6 +40,15 @@ and though it does not implement `_BitInt` there, it provides
 `_Thread_local` needs GCC 4.9). `test-fixed`, cross-compiled with
 GCC 11, passes under QEMU.
 
+DEC α does not rely on binary floating-point instructions. A given
+version computes the same results everywhere, regardless of rounding
+mode or other state (its x86-64 assembly functions return results
+bit-identical to the C), though results may change from one version to
+the next. It can run on a RV64IM processor without floating-point, and
+if you were going to embed binary floating-point emulation only for a
+few computations where decimal is at least as appropriate, you can
+embed DEC α in its place: it is small and featureful.
+
 ## Representation
 
 A DEC α value is a 64-bit unsigned integer `r`. Bit 63 is the sign and
@@ -184,21 +193,25 @@ integers the representations transformed by
 The library is the files `dec-alpha.c`, `da_printing.c`,
 `da_sincos.c` and `da_log.c`, with their interface in `dec-alpha.h`
 and what they share among themselves in `da_internal.h`, and `demo.c`
-is a program that shows it off. On x86-64 ELF targets, `da_add`,
-`da_sub`, `da_mul`, `da_quantize`, `da_remainder`, `da_min` and
-`da_max`, with the rounding that they end in, `da_twice`, and
+is a program that shows it off. On x86-64 ELF targets and x86-64
+macOS, `da_add`, `da_sub`, `da_mul`, `da_div`, `da_fma`, `da_sqrt`,
+`da_quantize`, `da_remainder`, `da_min` and `da_max`, with the
+rounding that they end in, `da_twice`, `da_neg`, `da_abs` and
+`da_copysign`, `da_succ` and `da_pred`, `da_compare` and
+`da_total_order`, the conversions `da_of_uint64`, `da_of_int64`,
+`da_of_uint64_and_exp`, `da_of_int64_and_exp`, `int64_of_da` and
+`int64_and_exp_of_da`, `da_ilogb`, `strtoda` and `da_to_string`, and
 `da_mul_int64`, `da_mul_q64` and the functions that call them with a
 constant, `da_ln_of_log10`, `da_degrees_of_radians` and
-`da_radians_of_degrees`, come instead from `x86-64.S`, written in
-assembly, unless the C files are compiled with `DA_INEXACT` (see
-below), since the assembly does not raise the flag.
+`da_radians_of_degrees`, come instead from `x86-64.S` (on macOS from
+`x86-64-macOS.S`, generated from it), written in assembly, unless the
+C files are compiled with `DA_INEXACT` (see below), since the assembly
+does not raise the flag.
 `dec-alpha.c` holds the arithmetic, the comparisons and the conversions
-from and to strings, and depends on nothing beyond `sqrt` from
-`math.h`, whose binary floating-point root seeds `da_sqrt`.[^fenv]
-
-[^fenv]: The rounding mode does not affect the result, but `da_sqrt` can
-         raise `FE_INEXACT` even when the root is exact. No other
-         floating-point flag is ever raised by the library.
+from and to strings. The library uses no binary floating point:
+`da_sqrt`, `da_asin` and `da_acos` take their square roots in
+integers, so that no result depends on the rounding mode of the
+processor, and no flag of `<fenv.h>` is ever raised.
 
 `da_printing.c` holds everything that writes to a stream or
 allocates, so that programs that need neither can leave it out. The
@@ -225,12 +238,7 @@ exceeds 64 bits, and the call costs a few cycles over the instruction
 alone.
 
 The command `make` builds the demonstration with the project's warning
-flags and with `-fno-math-errno`, which lets compilers inline `sqrt` as
-a single instruction on processors that have one, so that no math
-library is needed at link time. Without this flag, GCC keeps a fallback
-call for a negative argument that cannot occur, and the program must be
-linked with `-lm`, as it must on processors without a square root
-instruction.
+flags. No math library is needed at link time.
 
 The header defines the type `da`, whose representation `r` is public,
 the constants `DA_DECADE_LO` and `DA_DECADE_HI`, the representations

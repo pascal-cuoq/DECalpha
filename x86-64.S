@@ -19,7 +19,8 @@
    - da_succ and da_pred, which share a body, da_compare and
      da_total_order, which it falls into, da_neg, and da_abs,
      which falls into da_copysign;
-   - da_sqrt;
+   - da_sqrt, which calls da_root, the integer root that da_asin
+     and da_acos call too;
    - int64_and_exp_of_da and da_ilogb;
    - strtoda, which ends in da_round_wide, and da_to_string, the
      two written for size rather than speed.
@@ -32,7 +33,10 @@
    every build, which keeps the layout the same with and without CET.
    Only the property note, which tells the linker that this object
    supports IBT and the shadow stack, depends on the build, and
-   cet.h emits it. */
+   cet.h emits it. The linker reads that note, not the code, so an
+   entry can do without endbr64 if no indirect branch reaches it:
+   da_root, internal and .hidden, which no PLT entry would reach even
+   in a shared library, and whose address is never taken. */
 #ifdef __CET__
 #include <cet.h>
 #endif
@@ -46,10 +50,19 @@
    that fits in 64 bits, which dec-alpha.c defines when the C stays,
    preceded by this file's constant, which code holding the address
    of da_powers in a register reaches at a fixed offset, of one byte
-   if within 128 bytes below it, and followed by da_sqrt's, which
-   da_sqrt reaches the same way from &da_powers[16]. Aligned to 8, no
-   load crosses a line; one object to phasic, which then keeps it as
-   written. */
+   if within 128 bytes below it, and followed by da_sqrt's, and by
+   the seed of da_root, which it reaches the same way from
+   &da_powers[16]. Aligned to 8, no load crosses a line; one object
+   to phasic, which then keeps it as written. The offsets from
+   da_powers are numbers, checked against the labels at the end:
+   LLVM's assembler, that of macOS, gives a label difference a 32-bit
+   displacement, and the layout would differ between the two
+   systems. */
+#define OFF_DECADE17_HI -8
+#define OFF_SQRT_T 160
+#define OFF_SQRT_SQUARE_LO 168
+#define OFF_RSQRT_DROP 176
+#define OFF_RSQRT 224
         .section .rodata
         .p2align 3
 .Lrodata:
@@ -73,7 +86,33 @@ da_powers:
 .Lsqrt_square_lo:
         // the low half of (DECADE_HI + 4)^2, da_sqrt's other threshold
         .quad   -2202649417751969980
+        // the drops and the values of the seed of da_root, the
+        // tables da_rsqrt_drop and da_rsqrt of dec-alpha.c, made by
+        // gen_root.c: entry i - 16 of each at r10 + 32 + i and r10 +
+        // 64 + 2i, r10 being &da_powers[16]
+.Lrsqrt_drop:
+        .byte   244, 224, 206, 190, 177, 164, 154, 144, 135, 127, 120, 114
+        .byte   108, 102, 97, 93, 88, 84, 81, 77, 74, 71, 69, 66
+        .byte   64, 61, 59, 57, 55, 53, 52, 50, 49, 47, 46, 44
+        .byte   43, 42, 41, 40, 39, 38, 37, 36, 35, 34, 33, 32
+.Lrsqrt:
+        .short  65511, 63560, 61771, 60123, 58605, 57191, 55880, 54652
+        .short  53501, 52420, 51403, 50444, 49535, 48672, 47854, 47079
+        .short  46334, 45627, 44954, 44305, 43686, 43091, 42524, 41974
+        .short  41447, 40936, 40447, 39974, 39516, 39074, 38650, 38235
+        .short  37837, 37447, 37072, 36704, 36351, 36007, 35672, 35347
+        .short  35030, 34721, 34421, 34128, 33842, 33563, 33290, 33024
         .size   .Lrodata, .-.Lrodata
+        .macro  offset label, off
+        .if     \label - da_powers - \off
+        .error  "\label is not at da_powers + \off"
+        .endif
+        .endm
+        offset  .Ldecade17_hi, OFF_DECADE17_HI
+        offset  .Lsqrt_t, OFF_SQRT_T
+        offset  .Lsqrt_square_lo, OFF_SQRT_SQUARE_LO
+        offset  .Lrsqrt_drop, OFF_RSQRT_DROP
+        offset  .Lrsqrt, OFF_RSQRT
 
         .text
         .p2align 6
@@ -2144,10 +2183,11 @@ da_fma:
    odd one unless that leaves M below DECADE_LO^2, where it is 17, so
    that M is from DECADE_LO^2 to 100 DECADE_LO^2 and its root in the
    decade or the holes above it: one product by a power of ten, chosen
-   without a branch. A first root r0 from the doubles of sd and 10^j,
-   then one division of M by r0, give the nearest integer to the
-   root, as in the C, whose comments explain why. Zero, infinite, NaN
-   and negative operands, and subnormal ones, out of line, above. */
+   without a branch. da_root, on X = M 4^k from 2^126 up, gives the
+   nearest integer n to the root of M or the one below, r, as in the
+   C, whose comments explain why: n is r + 1 when M exceeds r² + r,
+   that is when X exceeds R² for R = (2r + 1) 2^(k-1). Zero, infinite,
+   NaN and negative operands, and subnormal ones, out of line, above. */
         .globl  da_sqrt
         .type   da_sqrt, @function
 da_sqrt:
@@ -2179,64 +2219,114 @@ da_sqrt:
         // below the signed constant for an odd exp and sd below T =
         // ceil(DECADE_LO^2 / 10^15), where sd 10^15 is below
         // DECADE_LO^2
-        cmpq    .Lsqrt_t - da_powers - 16 * 8(%r10), %rax
+        cmpq    OFF_SQRT_T - 16 * 8(%r10), %rax
         cmovlq  8(%r10), %rdx         // 10^17
         leal    -1(%r11), %esi
         cmovll  %esi, %r11d
 .Lsqrt_sd:
         // also the end of .Lsqrt_subnormal: rdi = sd, rdx = 10^j,
         // r11d = E / 2
-        xorps   %xmm0, %xmm0
-        cvtsi2sdq %rdi, %xmm0
-        xorps   %xmm1, %xmm1
-        cvtsi2sdq %rdx, %xmm1
-        mulsd   %xmm1, %xmm0
-        sqrtsd  %xmm0, %xmm0
-        // xmm0 = sqrt(M) within 2^-52, sd and the product being
-        // rounded once each, 10^j being exact, and the root: within 9
-        // as sqrt(M) is below 10 DECADE_LO < 2^56; the conversion
-        // runs alongside the product, from sd rather than from M
-        mulxq   %rdi, %rax, %rdx        // rdx:rax = M = sd 10^j
+        mulxq   %rdi, %rdi, %rsi        // rsi:rdi = M = sd 10^j
+        bsrq    %rsi, %rcx
+        xorl    $63, %ecx
+        andl    $62, %ecx
+        // ecx = 2k, from 16 to 24: X = M 4^k is from 2^126 to
+        // (2^64 - 1)^2, as in the C
         shlq    $55, %r11
         // r11 = E << 54, the exponent bits of the root
         movabsq $DECADE_HI, %r9
         addq    %r11, %r9
-        // r9 = DECADE_HI at the exponent of the root
-        cmpq    %rax, .Lsqrt_square_lo - da_powers - 16 * 8(%r10)
-        leaq    (%r9,%r9), %r10
-        // r10 = twice r9, no longer &da_powers[16]; lea and movabs
-        // leave the flags
-        movabsq $86874992811930, %rcx
-        sbbq    %rdx, %rcx
+        cmpq    %rdi, OFF_SQRT_SQUARE_LO - 16 * 8(%r10)
+        movabsq $86874992811930, %rdx
+        sbbq    %rsi, %rdx
         // CF = M > (DECADE_HI + 4)^2: a root above DECADE_HI rounds to
         // the DECADE_LO of the next decade, the next representation,
         // rather than to DECADE_HI, whose representation is r9
         adcq    $0, %r9
-        cvttsd2siq %xmm0, %r8           // r0
-        leaq    (%r8,%r11,2), %rdi      // r0 + (E << 55)
-        divq    %r8
-        // rax = q = M / r0, rdx = rem, the quotient fitting in 64
-        // bits as it is close to sqrt(M), below 2^56
-        subq    %rax, %r8               // d = r0 - q, |d| < 20
-        addq    %rax, %rdi              // s = r0 + q, + (E << 55)
-        // The C's Newton step r = floor(s / 2) rounds up to the
-        // nearest integer n when M > r^2 + r. With M = q r0 + rem,
-        // M - r^2 - r is rem - (d^2 - 1) / 4 for an odd s, and
-        // negative for an even one, where floor((s + 1) / 2) is r:
-        // n = floor((s + up) / 2) for up = 4 rem > d^2, d^2 being odd
-        // for an odd s
-        imulq   %r8, %r8                // d^2
-        shlq    $2, %rdx                // 4 rem
-        leaq    1(%rdi), %rcx
-        movq    %rdi, %rax
-        shrq    %rax                    // r, at the exponent of the root
-        shrq    %rcx                    // r + (s & 1)
-        cmpq    %rdx, %r8
-        cmovbq  %rcx, %rax              // 4 rem > d^2: n
-        cmpq    %r10, %rdi
-        cmovaeq %r9, %rax
-        // r at least DECADE_HI: DECADE_HI or the next DECADE_LO, the
-        // root being at most 10 DECADE_LO
+        movq    %r9, -16(%rsp)
+        // in the red zone, below the return address of the call,
+        // which da_root leaves alone
+        shldq   %cl, %rdi, %rsi
+        shlxq   %rcx, %rdi, %rdi        // rsi:rdi = X
+        shrl    %ecx
+        decl    %ecx                    // k - 1, from 7 to 11
+        callq   .Lroot
+        // rax = F, within 1/2 + 2^-19 of the root of X; da_root keeps
+        // rsi:rdi, rcx and r11
+        shrxq   %rcx, %rax, %rax        // q = F >> (k - 1)
+        movq    %rax, %rdx
+        orq     $1, %rdx
+        shlxq   %rcx, %rdx, %rdx        // R = (2r + 1) 2^(k-1)
+        mulxq   %rdx, %r9, %r10         // r10:r9 = R²
+        shrq    %rax                    // r = q >> 1 = F >> k
+        cmpq    %rdi, %r9
+        sbbq    %rsi, %r10
+        // CF = X > R²: n = r + 1
+        adcq    %r11, %rax              // n, at the exponent of the root
+        cmpq    -16(%rsp), %rax
+        cmovaq  -16(%rsp), %rax
+        // n above DECADE_HI: DECADE_HI or the next DECADE_LO, the root
+        // being at most 10 DECADE_LO
+        retq
+
+/* uint64_t da_root(ulll x): the integer root of dec-alpha.c, x in
+   rsi:rdi, result in rax, by the C's steps, bit for bit. da_sqrt
+   calls .Lroot with r10 = &da_powers[16], and relies on more than
+   the ABI promises: da_root writes only rax, rdx and r8 to r10,
+   touches no memory but the seed and its return address, and needs
+   no alignment of rsp. */
+        .globl  da_root
+        .hidden da_root
+        .type   da_root, @function
+da_root:
+        leaq    da_powers + 16 * 8(%rip), %r10
+.Lroot:
+        movq    %rsi, %rax
+        movq    %rsi, %r8
+        shrq    $58, %rax               // i = m >> 58, from 16 to 63
+        shlq    $6, %r8
+        movzbl  OFF_RSQRT_DROP - 16 - 16 * 8(%r10,%rax), %edx
+        movzwl  OFF_RSQRT - 32 - 16 * 8(%r10,%rax,2), %eax
+        // rdx = D, rax = V, entry i - 16 of the seed, m = rsi
+        shrq    $14, %r8                // φ_t, 50 bits
+        imulq   %rdx, %r8               // D φ_t, Q63
+        shlq    $47, %rax
+        subq    %rdx, %rax              // V << 47 - D
+        subq    %r8, %rax               // y, Q63
+        leaq    -32(%rsi), %rdx
+        mulxq   %rax, %r8, %r8
+        shlq    $2, %r8                 // s = 4 hi((m - 32) y), Q63
+        movabsq $0xbfffffffffffffff, %r10
+        // r10 = K = 3 2^62 - 1, every bit set but bit 62: d below
+        // 2^62, s y staying below 1, has its bits among those of K,
+        // and K - d is K ^ d
+        // the C's two steps
+        movq    %r8, %rdx
+        mulxq   %rax, %rdx, %rdx        // d = hi(s y), Q62
+        xorq    %r10, %rdx              // u = K - d, Q63
+        mulxq   %r8, %r8, %r8
+        mulxq   %rax, %rax, %rax
+        addq    %r8, %r8                // s = 2 hi(s u)
+        addq    %rax, %rax              // y = 2 hi(y u)
+        movq    %r8, %rdx
+        mulxq   %rax, %rdx, %rdx        // d = hi(s y), Q62
+        xorq    %r10, %rdx              // u = K - d, Q63
+        mulxq   %r8, %r8, %r8
+        mulxq   %rax, %rax, %rax
+        addq    %r8, %r8                // s = 2 hi(s u)
+        addq    %rax, %rax              // y = 2 hi(y u)
+        // e = X - s², below 2^86, then F = s + (e >> 24) y 2^-103
+        // rounded, within 1/2 + 2^-19 of the root of X
+        movq    %r8, %rdx
+        mulxq   %r8, %r10, %r9          // r9:r10 = s²
+        movq    %rdi, %rdx
+        subq    %r10, %rdx
+        movq    %rsi, %r10
+        sbbq    %r9, %r10               // r10:rdx = e
+        shrdq   $24, %r10, %rdx         // e >> 24
+        mulxq   %rax, %rax, %rax        // c = hi((e >> 24) y)
+        shrq    $39, %rax               // CF = bit 38 of c
+        adcq    %r8, %rax               // F
         retq
 
 /* int da_to_string(char buf[DA_STRING_SIZE], da d): buf in rdi, d in
@@ -2447,7 +2537,7 @@ da_copysign:
         mulxq   %rax, %rax, %r9
         imulq   %rdx, %rcx
         addq    %r9, %rcx               // A0 = a 10^K0
-        cmpq    .Ldecade17_hi - da_powers(%r11), %rcx
+        cmpq    OFF_DECADE17_HI(%r11), %rcx
         // CF = A0 hi < that of DECADE_LO 10^17, mov, mulx and lea
         // leaving the flags
         movl    $10, %edx

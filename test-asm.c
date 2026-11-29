@@ -49,6 +49,7 @@ da ref_da_of_uint64_and_exp(uint64_t m, int e);
 da ref_da_of_int64_and_exp(int64_t m, int e);
 da ref_da_of_uint64_and_biased_exp(uint64_t i, int exp, uint64_t sign);
 da ref_da_round_wide(ulll m, int exp, uint64_t sign);
+uint64_t ref_da_root(ulll x);
 da ref_strtoda(const char *nptr, char **endptr);
 int ref_da_to_string(char buf[DA_STRING_SIZE], da x);
 da ref_da_ln_of_log10(da x);
@@ -538,6 +539,34 @@ static void test_rounding(long n) {
   }
 }
 
+/* da_root, which da_sqrt checks only after rounding, on x anywhere
+   in its range, at its ends, at the ends of the intervals of the
+   seed, and next to the squares of integers and of midpoints */
+static void test_root(long n) {
+  const ulll lo = (ulll)1 << 126, hi = (ulll)UINT64_MAX * UINT64_MAX;
+  for (long i = 0; i < n; i++) {
+    ulll x;
+    uint64_t r = rnd() | SIGN;
+    int d = between(-2, 2);
+    switch (below(4)) {
+    case 0: x = lo + (((ulll)rnd() << 64 | rnd()) % (hi - lo + 1)); break;
+    case 1: x = ((ulll)between(16, 64) << 122) + d; break;
+    case 2: x = (ulll)r * r + (coin() ? r : 0) + d; break;
+    default: x = coin() ? lo + below(3) : hi - below(3); break;
+    }
+    if (x < lo) x = lo;
+    if (x > hi) x = hi;
+    uint64_t got = da_root(x), want = ref_da_root(x);
+    checks++;
+    if (likely(got == want)) continue;
+    failure("root", "differs from the C");
+    printf("  x 0x%016" PRIx64 "%016" PRIx64 "\n", (uint64_t)(x >> 64),
+           (uint64_t)x);
+    printf("  got 0x%016" PRIx64 ", want 0x%016" PRIx64 "\n", got, want);
+    stop();
+  }
+}
+
 /* characters at the edges of the classes strtoda tells apart: the
    spaces, between \b and \x0e, the digits, the letters, either case,
    and the characters of the syntax */
@@ -649,6 +678,7 @@ int main(int argc, char **argv) {
   section("decompose", test_decompose, n);
   section("of_integer", test_of_integer, n);
   section("rounding", test_rounding, n);
+  section("root", test_root, n);
   section("strtoda", test_strtoda, n);
   section("to_string", test_to_string, n);
   section("compound", test_compound, n);

@@ -13,13 +13,14 @@
      doesn't use them: the assembler splits a section into atoms at
      each label that isn't temporary and leaves every reference from
      one atom to another to the linker, making each jump across a
-     function's entry 32-bit and Ldecade17_hi - da_powers a pair of
+     function's entry 32-bit and a difference of labels a pair of
      relocations. Code uses L_name instead, a temporary label defined
      where name was, and _name is its alias by .set, which starts no
      atom: the object is the same as in ELF, byte for byte, but for
      the fields that ELF leaves to the linker and Mach-O doesn't.
      Comments keep name, the C name;
-   - .type and .size, which Mach-O lacks, are removed;
+   - .type and .size, which Mach-O lacks, are removed, and .hidden
+     becomes .private_extern;
    - .rodata becomes __TEXT,__const;
    - the blocks under #ifdef __ELF__ (the .note.GNU-stack section)
      and #ifdef __CET__ (cet.h, whose property note is ELF's) are
@@ -200,6 +201,10 @@ let () =
          | None, ".section" :: _ -> fail n "unknown section: %s" code
          | None, (".globl" | ".global") :: _ ->
            emit ~global:(( ^ ) "_") n ps
+         | None, ".hidden" :: _ ->
+           emit ~global:(( ^ ) "_") n
+             (map_code (fun s -> replace s ".hidden"
+                          ".private_extern") ps)
          | None, [ l ]
            when l.[String.length l - 1] = ':'
              && Hashtbl.mem globals
