@@ -1143,6 +1143,49 @@ static void test_to_string(long n) {
   }
 }
 
+#ifdef __APPLE__
+/* macOS's printf can leave trailing zeros in a %g: "%g" of 5976605 is
+   "5.97660e+06". Its dtoa, FreeBSD's gdtoa, strips them on its fast
+   path, which gives up near a tie, but not on its small-integer path,
+   taken next for an integer below 10^15, when the last digit kept
+   rounds to 0. Strip them from s, the output of a %g without #, and pad
+   it back to the width of spec. Returns the new length. */
+static int strip_g_zeros(char *s, const char *spec) {
+  int i = 0, left = 0, zero = 0, alt = 0;
+  char c;
+  while (c = spec[i], c && strchr("-+ #0", c)) {
+    left |= c == '-';
+    zero |= c == '0';
+    alt |= c == '#';
+    i++;
+  }
+  int width = atoi(spec + i);
+  size_t n = strlen(s);
+  c = spec[strlen(spec) - 1];
+  char *dot = strchr(s, '.');
+  if (alt || c != 'g' && c != 'G' || !dot) return (int)n;
+  char *end = dot + 1, *z;
+  while (c = *end, c >= '0' && c <= '9') end++;
+  for (z = end; z[-1] == '0'; z--) {}
+  if (z == dot + 1) z = dot;
+  memmove(z, end, strlen(end) + 1);
+  n = strlen(s);
+  if ((int)n >= width) return (int)n;
+  size_t pad = (size_t)width - n;
+  if (left) {
+    memset(s + n, ' ', pad);
+    s[width] = 0;
+  }
+  else {
+    c = s[0];
+    size_t at = zero && (c == '-' || c == '+' || c == ' ');
+    memmove(s + at + pad, s + at, n - at + 1);
+    memset(s + at, zero ? '0' : ' ', pad);
+  }
+  return width;
+}
+#endif
+
 /* da_snprintf and da_asprintf against glibc's printf, which is exact on a
    double and rounds its ties to even. The values are exact both as doubles
    and as DEC α values: m * 2^e with m below 2^53 and the integer m * 2^e,
@@ -1207,6 +1250,7 @@ static void test_snprintf(long n) {
       char *i = strpbrk(want, "iI");
       memcpy(i, *i == 'i' ? "nan" : "NAN", 3);
     }
+    wn = strip_g_zeros(want, spec);
 #endif
     da_inexact = 0;
     int gn = da_snprintf(got, sizeof got, spec, x);
