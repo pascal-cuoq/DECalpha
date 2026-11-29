@@ -121,7 +121,13 @@ static inline void show(const char *what, da d) {
   puts("");
 }
 
-/* ---- random inputs ---- */
+/* ---- random inputs ----
+
+   C leaves unspecified the order in which the arguments of a call and
+   the operands of most operators are evaluated: at most one of them
+   draws from the generator, or a seed would give a run that depends on
+   the compiler. Helpers such as either_sign draw after their
+   argument. */
 
 static uint64_t state;
 
@@ -144,6 +150,15 @@ static inline da signed_da(uint64_t m, int neg) {
   return (da){m | (neg ? SIGN : 0)};
 }
 
+/* rnd() >> s, drawn after s */
+static inline uint64_t rnd_shr(int s) { return rnd() >> s; }
+
+/* x, a magnitude, with a sign drawn after it */
+static inline da either_sign(da x) { return (da){x.r | rnd() & SIGN}; }
+
+/* a normal value of biased exponent e, its significand drawn after e */
+static inline da normal_rand(int e) { return enc(sd_rand(), e); }
+
 /* a significand at a decade edge, a round number or the boundary
    midpoint */
 static inline uint64_t sd_edge(void) {
@@ -151,7 +166,8 @@ static inline uint64_t sd_edge(void) {
     LO, HI, UINT64_C(5000000000000000), UINT64_C(10000000000000000),
     UINT64_C(20000000000000000), UINT64_C(20015998343868873),
     UINT64_C(10007999171934436), UINT64_C(8006399337547550)};
-  uint64_t sd = base[below(8)] + below(5) - 2;
+  uint64_t sd = base[below(8)];
+  sd += below(5) - 2;
   return sd < LO ? LO : sd > HI ? HI : sd;
 }
 
@@ -188,7 +204,7 @@ static inline void exps(int *e1, int *e2, int sign, int lo, int hi) {
 
 /* an integer of any number of bits up to 63, of either sign */
 static inline int64_t y_rand(void) {
-  int64_t a = (int64_t)(rnd() >> between(1, 63));
+  int64_t a = (int64_t)rnd_shr(between(1, 63));
   return coin() ? a : -a;
 }
 
@@ -212,19 +228,25 @@ static inline void random_numeral(char *buf) {
   case 2: /* a midpoint */
     n = sprintf(mant, "%" PRIu64 "5", coin() ? sd_rand() : sd_edge());
     break;
-  case 3: /* a midpoint followed by digits, decisive or not */
-    n = sprintf(mant, "%" PRIu64 "5%0*d%d", coin() ? sd_rand() : sd_edge(),
-                between(0, 30), 0, (int)below(2));
+  case 3: { /* a midpoint followed by digits, decisive or not */
+    uint64_t sd = coin() ? sd_rand() : sd_edge();
+    int zeros = between(0, 30);
+    n = sprintf(mant, "%" PRIu64 "5%0*d%d", sd, zeros, 0, (int)below(2));
     break;
-  default: n = sprintf(mant, "%" PRIu64 "%" PRIu64, rnd(), rnd()); break;
+  }
+  default: {
+    uint64_t a = rnd();
+    n = sprintf(mant, "%" PRIu64 "%" PRIu64, a, rnd());
+    break;
+  }
   }
   int point = coin() ? -1 : between(0, n);
   p += point < 0 ? sprintf(p, "%s", mant)
                  : sprintf(p, "%.*s.%s", point, mant, mant + point);
   if (coin()) {
     int e = coin() ? between(-160, 145) : between(-400, 400);
-    p += sprintf(p, "%c%s%d", coin() ? 'e' : 'E',
-                 e >= 0 && coin() ? "+" : "", e);
+    char c = coin() ? 'e' : 'E';
+    p += sprintf(p, "%c%s%d", c, e >= 0 && coin() ? "+" : "", e);
   }
   *p = 0;
 }

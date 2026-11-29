@@ -391,31 +391,32 @@ static void check3(const char *op, da x, da y, da z, da got, da want) {
 
 /* a magnitude (no sign bit), finite, infinite or NaN */
 static uint64_t mag_rand(void) {
-  switch (below(8)) {
+  int c = (int)below(8), e = exp_rand(); /* cases 3, 5, default */
+  switch (c) {
   case 0: return rnd() >> 1; /* anything, NaNs included */
   case 1: return below(INF + 1); /* uniform in representation */
   case 2: return below(LO); /* zero or subnormal */
-  case 3: return enc(sd_edge(), exp_rand()).r;
-  case 4: return enc(sd_rand(), between(120, 165)).r; /* 1e-22 .. 1e23 */
-  case 5: return mk(1 + below(999), exp_rand()).r; /* 1 to 3 digits */
+  case 3: return enc(sd_edge(), e).r;
+  case 4: return normal_rand(between(120, 165)).r; /* 1e-22 .. 1e23 */
+  case 5: return mk(1 + below(999), e).r; /* 1 to 3 digits */
   case 6: {
     static const uint64_t s[] = {0, 1, 2, LO - 1, LO, INF - 1, INF, NAN_R};
     return coin() ? s[below(8)] : INF + 1 + below(1000);
   }
-  default: return enc(sd_shaped(), exp_rand()).r;
+  default: return enc(sd_shaped(), e).r;
   }
 }
 
-static da da_rand(void) { return signed_da(mag_rand(), coin()); }
+static da da_rand(void) { return either_sign((da){mag_rand()}); }
 static da finite_rand(void) {
   uint64_t m;
   do m = mag_rand(); while (m >= INF);
-  return signed_da(m, coin());
+  return either_sign((da){m});
 }
 static da special_rand(void) {
   static const uint64_t s[] = {0, SIGN, INF, INF | SIGN, NAN_R};
   return coin() ? (da){s[below(5)]}
-                : signed_da(INF + 1 + below(1 << 20), coin());
+                : either_sign((da){INF + 1 + below(1 << 20)});
 }
 
 /* ---- the tests ---- */
@@ -440,12 +441,15 @@ static void test_of_uint64(long n) {
     uint64_t v;
     switch (i % 5) {
     case 0: v = rnd(); break;
-    case 1: v = coin() ? below(1000000) : rnd() >> below(64); break;
+    case 1: v = coin() ? below(1000000) : rnd_shr((int)below(64)); break;
     case 2:
       v = 10 * (LO + below(UINT64_C(20000000000000000) - LO)) + 5;
       break;
-    case 3: v = (HI + between(1, 9)) * mpz_get_ui(pow10z[below(3)]); break;
-    default: v = sd_edge() * mpz_get_ui(pow10z[below(4)]); break;
+    case 3:
+      v = HI + between(1, 9);
+      v *= mpz_get_ui(pow10z[below(3)]);
+      break;
+    default: v = sd_edge(); v *= mpz_get_ui(pow10z[below(4)]); break;
     }
     int e = i % 3 == 0 ? exp_rand() : between(0, 2) * 127;
     ROUNDING(check2("of_uint64_and_biased_exp", (da){v},
@@ -490,8 +494,10 @@ static void test_int64_and_exp(long n) {
   mpz_inits(z, w, NULL);
   for (long i = 0; i < n; i++) {
     da x = da_rand();
-    if (i % 4 == 0)
-      x = signed_da(mk(1, between(0, 270)).r + between(-1, 1), coin());
+    if (i % 4 == 0) {
+      x = mk(1, between(0, 270));
+      x = either_sign((da){x.r + between(-1, 1)});
+    }
     uint64_t r = mag(x.r);
     da_inexact = 0;
     da_int64_and_exp p = int64_and_exp_of_da(x);
@@ -555,25 +561,26 @@ static void test_add(long n) {
       break;
     case 2: /* y is half a unit of x, or less: ties and near-ties */
       e = between(1, 254);
-      x = signed_da(enc(sd_rand(), e).r, coin());
-      y = signed_da(mk(coin() ? 5 : between(1, 9),
-                       e - (coin() ? 1 : between(1, 4))).r, coin());
+      x = either_sign(normal_rand(e));
+      e -= coin() ? 1 : between(1, 4);
+      y = either_sign(mk(coin() ? 5 : between(1, 9), e));
       break;
     case 3: /* around a decade boundary */
       e = between(1, 254);
-      x = signed_da(enc(coin() ? HI : LO, e).r, coin());
-      y = signed_da(mk(between(1, 9), e - coin()).r, coin());
+      x = either_sign(enc(coin() ? HI : LO, e));
+      e -= coin();
+      y = either_sign(mk(between(1, 9), e));
       break;
     case 4: /* exponent gaps around the cutoff */
       e = between(20, 254);
-      x = signed_da(enc(coin() ? sd_edge() : sd_rand(), e).r, coin());
-      y = signed_da(enc(coin() ? sd_edge() : sd_rand(),
-                        e - between(14, 19)).r, coin());
+      x = either_sign(enc(coin() ? sd_edge() : sd_rand(), e));
+      e -= between(14, 19);
+      y = either_sign(enc(coin() ? sd_edge() : sd_rand(), e));
       break;
     case 5: /* subnormals and the lowest decades */
-      x = signed_da(below(LO), coin());
-      y = signed_da(coin() ? below(LO) : enc(sd_rand(), between(0, 2)).r,
-                    coin());
+      x = either_sign((da){below(LO)});
+      y = either_sign(coin() ? (da){below(LO)}
+                             : normal_rand(between(0, 2)));
       break;
     default: x = special_rand(); y = da_rand(); break;
     }
@@ -593,28 +600,28 @@ static void test_mul(long n) {
     case 0: x = da_rand(); y = da_rand(); break;
     case 1: /* (2t+1) * 5 = 10t + 5, the midpoint between t and t+1 */
       exps(&e1, &e2, 1, 125 - 17, 125 + 255);
-      x = signed_da(enc(2 * (LO + below(UINT64_C(20000000000000000) - LO))
-                        + 1, e1).r, coin());
-      y = signed_da(mk(5, e2).r, coin());
+      x = either_sign(
+        enc(2 * (LO + below(UINT64_C(20000000000000000) - LO)) + 1, e1));
+      y = either_sign(mk(5, e2));
       break;
     case 2: /* decade boundaries: HI * m, LO * m, 2 * 20015998343868873 */
       exps(&e1, &e2, 1, 125 - 17, 125 + 255);
-      x = signed_da(enc(sd_edge(), e1).r, coin());
-      y = signed_da(mk(between(1, 99), e2).r, coin());
+      x = either_sign(enc(sd_edge(), e1));
+      y = either_sign(mk(between(1, 99), e2));
       break;
     case 3: /* subnormal results */
       exps(&e1, &e2, 1, 100, 145);
-      x = signed_da(enc(coin() ? sd_edge() : sd_rand(), e1).r, coin());
-      y = signed_da(enc(coin() ? sd_edge() : sd_rand(), e2).r, coin());
+      x = either_sign(enc(coin() ? sd_edge() : sd_rand(), e1));
+      y = either_sign(enc(coin() ? sd_edge() : sd_rand(), e2));
       break;
     case 4: /* near overflow */
       exps(&e1, &e2, 1, 372, 384);
-      x = signed_da(enc(coin() ? sd_edge() : sd_rand(), e1).r, coin());
-      y = signed_da(enc(coin() ? sd_edge() : sd_rand(), e2).r, coin());
+      x = either_sign(enc(coin() ? sd_edge() : sd_rand(), e1));
+      y = either_sign(enc(coin() ? sd_edge() : sd_rand(), e2));
       break;
     case 5: /* a subnormal operand */
-      x = signed_da(below(LO), coin());
-      y = signed_da(enc(sd_rand(), between(200, 254)).r, coin());
+      x = either_sign((da){below(LO)});
+      y = either_sign(normal_rand(between(200, 254)));
       break;
     default: x = special_rand(); y = da_rand(); break;
     }
@@ -634,25 +641,25 @@ static void test_div(long n) {
       uint64_t t =
         LO + below(UINT64_C(40000000000000000) / (2 << (k - 1)) - LO);
       exps(&e1, &e2, -1, 255 - 127, 17 - 127 + 1);
-      x = signed_da(enc((2 * t + 1) << (k - 1), e1).r, coin());
-      y = signed_da(mk(UINT64_C(1) << k, e2).r, coin());
+      x = either_sign(enc((2 * t + 1) << (k - 1), e1));
+      y = either_sign(mk(UINT64_C(1) << k, e2));
       break;
     }
     case 2: /* decade boundaries, including 20015998343868873 / 5 */
       exps(&e1, &e2, -1, 255 - 127, 17 - 127 + 1);
-      x = signed_da(enc(sd_edge(), e1).r, coin());
-      y = signed_da(mk(between(1, 99), e2).r, coin());
+      x = either_sign(enc(sd_edge(), e1));
+      y = either_sign(mk(between(1, 99), e2));
       break;
     case 3: /* subnormal divisor or dividend */
-      x = signed_da(1 + below(LO - 1), coin());
-      y = signed_da(enc(coin() ? sd_edge() : sd_rand(), between(0, 254)).r,
-                    coin());
+      x = either_sign((da){1 + below(LO - 1)});
+      e1 = exp_rand();
+      y = either_sign(enc(coin() ? sd_edge() : sd_rand(), e1));
       break;
     case 4: /* results near the underflow and overflow thresholds */
       if (coin()) exps(&e1, &e2, -1, -17 - 127, 2 - 127);
       else exps(&e1, &e2, -1, 252 - 127, 256 - 127);
-      x = signed_da(enc(coin() ? sd_edge() : sd_rand(), e1).r, coin());
-      y = signed_da(enc(coin() ? sd_edge() : sd_rand(), e2).r, coin());
+      x = either_sign(enc(coin() ? sd_edge() : sd_rand(), e1));
+      y = either_sign(enc(coin() ? sd_edge() : sd_rand(), e2));
       break;
     case 5: /* exact quotients: m * y / y */
       y = finite_rand();
@@ -685,13 +692,14 @@ static void test_sqrt(long n) {
       uint64_t t = i % 6 == 2 ? sd_rand() : sd_edge();
       set_u64(z, 2 * t + 1);
       mpz_mul(z, z, z);
-      set_q(q, z, 2 * between(0, 126) + coin() - BIAS);
+      int e = 2 * between(0, 126);
+      set_q(q, z, e + coin() - BIAS);
       mpq_div_2exp(q, q, 2);
       x = (da){nearest(q, 0) + below(3) - 1};
       break;
     }
     case 4:
-      x = (da){coin() ? below(LO) : enc(sd_rand(), between(0, 3)).r};
+      x = (da){coin() ? below(LO) : normal_rand(between(0, 3)).r};
       break;
     default: x = coin() ? special_rand() : signed_da(mag_rand(), 1); break;
     }
@@ -869,36 +877,36 @@ static void test_fma(long n) {
       break;
     case 2: /* a product on a midpoint, z deciding the tie or absent */
       exps(&e1, &e2, 1, 125 - 17, 125 + 255);
-      x = signed_da(enc(2 * (LO + below(UINT64_C(20000000000000000) - LO))
-                        + 1, e1).r, coin());
-      y = signed_da(mk(5, e2).r, coin());
-      z = coin() ? signed_da(coin() ? 1 : mag_rand() % (INF + 1), coin())
+      x = either_sign(
+        enc(2 * (LO + below(UINT64_C(20000000000000000) - LO)) + 1, e1));
+      y = either_sign(mk(5, e2));
+      z = coin() ? either_sign((da){coin() ? 1 : mag_rand() % (INF + 1)})
                  : (da){coin() ? 0 : SIGN};
       break;
     case 3: { /* z large, the product at half a unit of z or nearby */
       int e = between(17, 254);
-      z = signed_da(enc(coin() ? sd_edge() : sd_rand(), e).r, coin());
-      x = signed_da(mk(5, e - 1 - below(3)).r, coin());
-      y = signed_da(mk(1 + below(3) * 4, BIAS).r, coin()); /* 1, 5 or 9 */
+      z = either_sign(enc(coin() ? sd_edge() : sd_rand(), e));
+      x = either_sign(mk(5, e - 1 - below(3)));
+      y = either_sign(mk(1 + below(3) * 4, BIAS)); /* 1, 5 or 9 */
       if (coin()) x = coin() ? da_succ(x) : da_pred(x);
       break;
     }
     case 4: /* small products and subnormal results */
-      x = signed_da(below(LO), coin());
-      y = signed_da(enc(sd_rand(), between(100, 200)).r, coin());
-      z = signed_da(coin() ? below(LO) : enc(sd_rand(), between(0, 20)).r,
-                    coin());
+      x = either_sign((da){below(LO)});
+      y = either_sign(normal_rand(between(100, 200)));
+      z = either_sign(coin() ? (da){below(LO)}
+                             : normal_rand(between(0, 20)));
       break;
     case 5: /* overflow region */
       exps(&e1, &e2, 1, 372, 384);
-      x = signed_da(enc(sd_rand(), e1).r, coin());
-      y = signed_da(enc(sd_rand(), e2).r, coin());
-      z = signed_da(enc(sd_rand(), between(240, 254)).r, coin());
+      x = either_sign(normal_rand(e1));
+      y = either_sign(normal_rand(e2));
+      z = either_sign(normal_rand(between(240, 254)));
       break;
     case 6: /* wide exponent gaps in both directions */
-      x = signed_da(enc(sd_rand(), exp_rand()).r, coin());
-      y = signed_da(enc(sd_rand(), exp_rand()).r, coin());
-      z = signed_da(enc(sd_rand(), exp_rand()).r, coin());
+      x = either_sign(normal_rand(exp_rand()));
+      y = either_sign(normal_rand(exp_rand()));
+      z = either_sign(normal_rand(exp_rand()));
       break;
     default:
       x = special_rand(); y = da_rand(); z = da_rand();
@@ -918,29 +926,31 @@ static void test_remainder(long n) {
     case 0: x = da_rand(); y = da_rand(); break;
     case 1: /* exponents close, either above */
       exps(&e1, &e2, -1, -2, 2);
-      x = signed_da(enc(coin() ? sd_edge() : sd_rand(), e1).r, coin());
-      y = signed_da(enc(coin() ? sd_shaped() : sd_rand(), e2).r, coin());
+      x = either_sign(enc(coin() ? sd_edge() : sd_rand(), e1));
+      y = either_sign(enc(coin() ? sd_shaped() : sd_rand(), e2));
       break;
-    case 2: /* gaps up to the whole range, one loop step or many */
-      exps(&e1, &e2, -1, coin() ? 0 : 15, coin() ? 40 : 254);
-      x = signed_da(enc(sd_rand(), e1).r, coin());
-      y = signed_da(coin() ? mk(1 + below(999), e2).r
-                           : enc(sd_shaped(), e2).r, coin());
+    case 2: { /* gaps up to the whole range, one loop step or many */
+      int lo = coin() ? 0 : 15;
+      exps(&e1, &e2, -1, lo, coin() ? 40 : 254);
+      x = either_sign(normal_rand(e1));
+      y = either_sign(coin() ? mk(1 + below(999), e2)
+                             : enc(sd_shaped(), e2));
       break;
+    }
     case 3: { /* ties at a gap of k: odd 10^k / 2^(k+1) is a half */
       int k = between(0, 54), e = between(0, 254 - 17 - k);
-      x = signed_da(mk((rnd() >> 11) | 1, e + k).r, coin());
-      y = signed_da(mk(UINT64_C(2) << k, e).r, coin());
+      x = either_sign(mk((rnd() >> 11) | 1, e + k));
+      y = either_sign(mk(UINT64_C(2) << k, e));
       break;
     }
     case 4: /* a subnormal divisor or both subnormal */
-      y = signed_da(1 + below(LO - 1), coin());
-      x = coin() ? finite_rand() : signed_da(below(LO), coin());
+      y = either_sign((da){1 + below(LO - 1)});
+      x = coin() ? finite_rand() : either_sign((da){below(LO)});
       break;
     case 5: /* amounts: cents by 5, 25 or 100 cents, or by 3 or 7 */
-      x = signed_da(mk(below(UINT64_C(1) << 40), BIAS - 2).r, coin());
-      y = signed_da(mk((uint64_t[]){5, 25, 100, 3, 7}[below(5)],
-                       BIAS - 2).r, coin());
+      x = either_sign(mk(below(UINT64_C(1) << 40), BIAS - 2));
+      y = either_sign(mk((uint64_t[]){5, 25, 100, 3, 7}[below(5)],
+                         BIAS - 2));
       break;
     default: /* exact multiples, and special values */
       y = finite_rand();
@@ -971,27 +981,28 @@ static void test_mul_int64(long n) {
     case 0: x = da_rand(); z = between(-60, 60); break;
     case 1: { /* (2t+1) * 5 = 10t + 5, a midpoint, in every decade */
       int k = (int)below(19);
-      x = signed_da(enc(2 * (LO + below(UINT64_C(20000000000000000) - LO))
-                        + 1, e).r, coin());
+      x = either_sign(
+        enc(2 * (LO + below(UINT64_C(20000000000000000) - LO)) + 1, e));
       y = (int64_t)(5 * mpz_get_ui(pow10z[k])) * (coin() ? 1 : -1);
       z = between(-20, 260) - e - k;
       break;
     }
     case 2: /* decade boundaries: HI * m, LO * m, 2 * 20015998343868873 */
-      x = signed_da(enc(sd_edge(), e).r, coin());
-      y = between(-99, 99) * (int64_t)mpz_get_ui(pow10z[below(17)]);
+      x = either_sign(enc(sd_edge(), e));
+      y = between(-99, 99);
+      y *= (int64_t)mpz_get_ui(pow10z[below(17)]);
       z = between(-3, 3);
       break;
     case 3: /* subnormal results and underflow */
-      x = signed_da(enc(coin() ? sd_edge() : sd_rand(), e).r, coin());
+      x = either_sign(enc(coin() ? sd_edge() : sd_rand(), e));
       z = between(-20, 4) - e - digits(y);
       break;
     case 4: /* near overflow */
-      x = signed_da(enc(coin() ? sd_edge() : sd_rand(), e).r, coin());
+      x = either_sign(enc(coin() ? sd_edge() : sd_rand(), e));
       z = 254 + between(-3, 3) - e - digits(y);
       break;
     case 5: /* a subnormal operand */
-      x = signed_da(below(LO), coin());
+      x = either_sign((da){below(LO)});
       z = between(-20, 160);
       break;
     case 6: /* the product by a small integer */
@@ -1022,9 +1033,9 @@ static void test_twice(long n) {
     da x;
     switch (i % 4) {
     case 0: case 1: x = da_rand(); break;
-    case 2: x = signed_da(enc(sd, exp_rand()).r, coin()); break;
+    case 2: x = either_sign(enc(sd, exp_rand())); break;
     default:
-      x = signed_da(enc(coin() ? sd : sd_rand(), 254).r, coin());
+      x = either_sign(enc(coin() ? sd : sd_rand(), 254));
       break;
     }
     ROUNDING(check1("twice", x, da_twice(x), o_mul_int64(x, 2, 0)));
@@ -1044,7 +1055,7 @@ static da quantize_args(long i, int *e, int *mode) {
   case 4: { /* a tie: the dropped digits of x are 5 followed by zeros */
     int d = between(1, 16), ex = exp_rand();
     uint64_t p = mpz_get_ui(pow10z[d]), sd = sd_rand() / p * p + p / 2;
-    x = signed_da(enc(sd < LO ? sd + p : sd, ex).r, coin());
+    x = either_sign(enc(sd < LO ? sd + p : sd, ex));
     *e = ex - BIAS + d;
     break;
   }

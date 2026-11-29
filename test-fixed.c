@@ -668,6 +668,9 @@ static const struct { const char *op, *x, *y, *z, *want; } cases[] = {
   {"log", "-inf", NULL, NULL, "nan"},
   {"log", "nan", NULL, NULL, "nan"},
   {"log", "-nan", NULL, NULL, "-nan"},
+  /* the furthest found, 0.50015 unit in the last place off: the
+     exact value is 0.00015 below the midpoint */
+  {"log", "0.018261393886550736", NULL, NULL, "-4.002966071211157"},
   /* ln(1 + x): x itself below 4.0032e-18, precise above it, at both
      ends of the zone around 1, where the result of the zone goes
      from one decade to the next, and the special values */
@@ -697,6 +700,9 @@ static const struct { const char *op, *x, *y, *z, *want; } cases[] = {
   {"log1p", "inf", NULL, NULL, "inf"},
   {"log1p", "nan", NULL, NULL, "nan"},
   {"log1p", "-nan", NULL, NULL, "-nan"},
+  /* the furthest found, 0.50015 unit in the last place off: the
+     exact value is 0.00015 below the midpoint */
+  {"log1p", "-0.9817424553286648", NULL, NULL, "-4.0031768777341171"},
   /* (1 + x)^n, n as the second operand: exact results, of positive
      and negative n, overflow, underflow, the largest n, x next to 0
      and to -1, and the special values, n = 0 and x = 0 first */

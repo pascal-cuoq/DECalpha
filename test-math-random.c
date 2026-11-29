@@ -492,8 +492,6 @@ static int o_atan2(mpfr_t r, da y, da x) {
 
 /* ---- random arguments ---- */
 
-static da either_sign(da x) { return (da){x.r | rnd() & SIGN}; }
-
 /* v 10^-15, rounded when v has more than 17 digits */
 static da femto(uint64_t v) {
   return da_of_uint64_and_exp(v, -15);
@@ -506,23 +504,26 @@ static da any(void) {
   case 0: return (da){rnd()}; /* any representation, 1 NaN in 256 */
   case 1: return either_sign((da){below(LO)}); /* 0 or subnormal */
   case 2: return either_sign((da){s[below(7)]});
-  default: /* 1 to 3 digits */
-    return either_sign(
-      da_of_uint64_and_exp(below(1000), exp_rand() - BIAS));
+  default: { /* 1 to 3 digits */
+    int e = exp_rand() - BIAS;
+    return either_sign(da_of_uint64_and_exp(below(1000), e));
+  }
   }
 }
 
 static da arg_trig(void) {
   switch (below(5)) {
   case 0: return any();
-  case 1: /* a multiple of 15 degrees, where the exact results are */
-    return either_sign(
-      da_of_uint64_and_exp(15 * below(1 << 26), (int)below(3)));
-  case 2: /* next to a multiple of 45 degrees: the folds, the poles */
-    return either_sign(
-      femto(45 * E15 * (1 + below(255)) + below(2001) - 1000));
+  case 1: { /* a multiple of 15 degrees, where the exact results are */
+    int e = (int)below(3);
+    return either_sign(da_of_uint64_and_exp(15 * below(1 << 26), e));
+  }
+  case 2: { /* next to a multiple of 45 degrees: the folds, the poles */
+    uint64_t v = 45 * E15 * (1 + below(255));
+    return either_sign(femto(v + below(2001) - 1000));
+  }
   case 3: /* below 4.0032 degrees, down to 4e-45 */
-    return either_sign(enc(sd_rand(), between(BIAS - 60, BIAS - 16)));
+    return either_sign(normal_rand(between(BIAS - 60, BIAS - 16)));
   default: /* within a turn */
     return either_sign(femto(below(360 * E15)));
   }
@@ -534,7 +535,7 @@ static da arg_exp10(void) {
   case 1: /* an integer, where the result is exact or out of range */
     return either_sign(da_of_uint64(below(150)));
   case 2: /* below 0.04, down to 4e-27 */
-    return either_sign(enc(sd_rand(), between(BIAS - 42, BIAS - 18)));
+    return either_sign(normal_rand(between(BIAS - 42, BIAS - 18)));
   case 3: { /* next to the thresholds of overflow and of underflow */
     da t = strtoda(coin() ? "128.6024072520796" : "-142.301029995664",
                    NULL);
@@ -549,13 +550,14 @@ static da arg_exp(void) {
   switch (below(4)) {
   case 0: return any();
   case 1: /* below 4, down to 4e-21, where the result rounds to 1 */
-    return either_sign(enc(sd_rand(), between(BIAS - 36, BIAS - 16)));
+    return either_sign(normal_rand(between(BIAS - 36, BIAS - 16)));
   case 2: { /* next to the thresholds of overflow and of underflow,
                and to 5e-17, where the result starts to round to 1 */
     static const char *const t[] = {"296.11798586178794",
                                     "-327.66023038571444", "5e-17",
                                     "-5e-17"};
-    return (da){strtoda(t[below(4)], NULL).r + below(1001) - 500};
+    const char *s = t[below(4)];
+    return (da){strtoda(s, NULL).r + below(1001) - 500};
   }
   default: /* where the result is finite and not 0, or about */
     return either_sign(femto(below(330 * E15)));
@@ -575,7 +577,8 @@ static da arg_exp10m1(void) {
     static const char *const t[] = {"0.03125", "-0.03125", "-17",
                                     "-16.30102999566398",
                                     "128.6024072520796"};
-    return (da){strtoda(t[below(5)], NULL).r + below(1001) - 500};
+    const char *s = t[below(5)];
+    return (da){strtoda(s, NULL).r + below(1001) - 500};
   }
   case 4: /* within 1 of 0 */
     return either_sign(femto(below(E16 / 10)));
@@ -593,7 +596,7 @@ static da arg_expm1(void) {
   case 1: /* next to 0, down to the subnormals */
     return either_sign((da){below(enc(LO, BIAS - 16).r)});
   case 2: /* below 0.4, down to 4e-19: the result is x below 4e-18 */
-    return either_sign(enc(sd_rand(), between(BIAS - 34, BIAS - 17)));
+    return either_sign(normal_rand(between(BIAS - 34, BIAS - 17)));
   case 3: { /* next to 4.0032e-18, from where the result is not x,
                to the ends of the interval around 0, to -39, to
                -37.5345, where -1 + e^x starts to round to -1, and to
@@ -603,7 +606,8 @@ static da arg_expm1(void) {
                                     "-0.0625", "-39",
                                     "-37.53450866846468",
                                     "296.11798586178794"};
-    return (da){strtoda(t[below(7)], NULL).r + below(1001) - 500};
+    const char *s = t[below(7)];
+    return (da){strtoda(s, NULL).r + below(1001) - 500};
   }
   case 4: /* within 1 of 0 */
     return either_sign(femto(below(E16 / 10)));
@@ -618,12 +622,14 @@ static da arg_expm1(void) {
 static da arg_log10(void) {
   switch (below(5)) {
   case 0: return any();
-  case 1: /* a power of ten or next to one */
-    return (da){enc(E16, exp_rand()).r + below(5) - 2};
+  case 1: { /* a power of ten or next to one */
+    da t = enc(E16, exp_rand());
+    return (da){t.r + below(5) - 2};
+  }
   case 2: /* a subnormal power of ten */
     return (da){mpz_get_ui(pow10z[below(16)])};
   case 3: { /* next to 1, by 1e-16 to 0.45 */
-    uint64_t k = rnd() >> between(12, 63);
+    uint64_t k = rnd_shr(between(12, 63));
     return enc(coin() ? E16 + k : E16 - k, BIAS - 16);
   }
   default: return (da){below(INF + 1)}; /* positive */
@@ -655,8 +661,8 @@ static da arg_log10p1(void) {
    threshold 0.40032, 4.0032 or 40.032 of the rounding of a natural
    logarithm, or next to it */
 static da ln_threshold(void) {
-  return either_sign(
-    (da){enc(LO, BIAS - 16 + between(0, 2)).r + below(2001) - 1000});
+  da t = enc(LO, BIAS - 16 + between(0, 2));
+  return either_sign((da){t.r + below(2001) - 1000});
 }
 
 static da arg_log(void) {
@@ -693,10 +699,12 @@ static void arg_compound(da *x, int32_t *n) {
     *x = da_of_uint64_and_exp(below(200001), -6);
     *n = between(-1200, 1200);
     return;
-  case 2: /* a short decimal, where most exact results are */
-    *x = either_sign(da_of_uint64_and_exp(below(1000), -between(0, 4)));
+  case 2: { /* a short decimal, where most exact results are */
+    int e = -between(0, 4);
+    *x = either_sign(da_of_uint64_and_exp(below(1000), e));
     *n = between(-60, 60);
     return;
+  }
   case 3: { /* a result next to overflow, to underflow, or to 1e16 */
     *x = arg_log10p1();
     mpfr_t l;
@@ -709,10 +717,12 @@ static void arg_compound(da *x, int32_t *n) {
     *n = (int32_t)m + between(-2, 2);
     return;
   }
-  case 4: /* x next to 0, n anything */
+  case 4: { /* x next to 0, n anything */
     *x = either_sign((da){below(enc(LO, BIAS - 16).r)});
-    *n = (int32_t)rnd() >> between(0, 31);
+    int s = between(0, 31);
+    *n = (int32_t)rnd() >> s;
     return;
+  }
   default:
     *x = arg_log10p1();
     *n = between(-100, 100);
@@ -724,11 +734,13 @@ static da arg_degrees(void) {
   case 0: return any();
   case 1: /* 0 or subnormal */
     return either_sign((da){below(LO)});
-  case 2: /* a result next to the top of a decade, where the error of
-             the constant weighs the most, or to the largest value */
-    return either_sign((da){enc(UINT64_C(6986901483484879),
-                                exp_rand()).r - (rnd() >> 24)});
-  default: return either_sign(enc(sd_rand(), exp_rand()));
+  case 2: { /* a result next to the top of a decade, where the error
+               of the constant weighs the most, or to the largest
+               value */
+    da t = enc(UINT64_C(6986901483484879), exp_rand());
+    return either_sign((da){t.r - (rnd() >> 24)});
+  }
+  default: return either_sign(normal_rand(exp_rand()));
   }
 }
 
@@ -738,11 +750,12 @@ static da arg_radians(void) {
   case 1: /* a subnormal or zero result, or one of the smallest
              normal ones */
     return either_sign((da){below(enc(LO, 2).r)});
-  case 2: /* a result next to the top of a decade, where the error of
-             the constant weighs the most */
-    return either_sign((da){enc(UINT64_C(22936644556890634),
-                                exp_rand()).r - (rnd() >> 24)});
-  default: return either_sign(enc(sd_rand(), exp_rand()));
+  case 2: { /* a result next to the top of a decade, where the error
+               of the constant weighs the most */
+    da t = enc(UINT64_C(22936644556890634), exp_rand());
+    return either_sign((da){t.r - (rnd() >> 24)});
+  }
+  default: return either_sign(normal_rand(exp_rand()));
   }
 }
 
@@ -751,11 +764,13 @@ static da arg_ln(void) {
   case 0: return any();
   case 1: /* 0 or subnormal */
     return either_sign((da){below(LO)});
-  case 2: /* a result next to the top of a decade, where the error of
-             the constant weighs the most, or to the largest value */
-    return either_sign((da){enc(UINT64_C(17385675261053757),
-                                exp_rand()).r - (rnd() >> 24)});
-  default: return either_sign(enc(sd_rand(), exp_rand()));
+  case 2: { /* a result next to the top of a decade, where the error
+               of the constant weighs the most, or to the largest
+               value */
+    da t = enc(UINT64_C(17385675261053757), exp_rand());
+    return either_sign((da){t.r - (rnd() >> 24)});
+  }
+  default: return either_sign(normal_rand(exp_rand()));
   }
 }
 
@@ -774,11 +789,12 @@ static da arg_arcsine(void) {
   case 0: return any();
   case 1: /* from -1 to 1 */
     return either_sign(da_of_uint64_and_exp(below(E16 + 1), -16));
-  case 2: /* next to those */
-    return either_sign(near(t[below(5)], between(-1000, 1000)));
+  case 2: { /* next to those */
+    const char *s = t[below(5)];
+    return either_sign(near(s, between(-1000, 1000)));
+  }
   case 3: /* next to 1, by 1e-16 to 0.5 */
-    return either_sign(enc(E16 - (rnd() >> between(10, 63)),
-                           BIAS - 16));
+    return either_sign(enc(E16 - rnd_shr(between(10, 63)), BIAS - 16));
   case 4: /* below 0.4, down to the subnormals */
     return either_sign((da){below(enc(LO, BIAS - 16).r)});
   default: /* where the results are exact */
@@ -813,12 +829,12 @@ static void arg_powr(da *x, da *y) {
   case 1: /* any positive x, and y within 10 of 0 */
     return;
   case 2: /* x within a few decades of 1 */
-    *x = enc(sd_rand(), BIAS + between(-20, -12));
+    *x = normal_rand(BIAS + between(-20, -12));
     return;
   case 3: case 4: { /* y for a given y log10 x, x being anywhere or
                        next to 1, by 1e-16 to 0.45 */
     if (c == 4) {
-      uint64_t k = rnd() >> between(12, 63);
+      uint64_t k = rnd_shr(between(12, 63));
       *x = enc(coin() ? E16 + k : E16 - k, BIAS - 16);
     }
     mpfr_t l;
@@ -871,14 +887,14 @@ static void arg_atan2(da *y, da *x) {
     "0.573170731707317", "0.6707317073170732", "0.7682926829268293",
     "0.8658536585365854"};
   int e = between(20, 240);
-  *x = either_sign(enc(sd_rand(), e));
+  *x = either_sign(normal_rand(e));
   switch (below(7)) {
   case 0: /* anything */
     *y = any();
     *x = any();
     break;
   case 1: /* exponents a few decades apart, the table and next to it */
-    *y = enc(sd_rand(), e + between(-3, 3));
+    *y = normal_rand(e + between(-3, 3));
     break;
   case 2: /* next to the ratios above */
     *y = near(r[below(23)], 0);
@@ -886,12 +902,12 @@ static void arg_atan2(da *y, da *x) {
     break;
   case 3: /* exponents far apart: a result next to 0, 90 or 180,
              subnormal or zero */
-    *y = enc(sd_rand(), e - between(3, 20));
-    if (coin()) *y = enc(sd_rand(), between(0, e - 3));
+    *y = normal_rand(e - between(3, 20));
+    if (coin()) *y = normal_rand(between(0, e - 3));
     break;
   case 4: /* a subnormal operand */
     *y = (da){below(LO)};
-    if (coin()) *x = enc(sd_rand(), between(0, 40));
+    if (coin()) *x = normal_rand(between(0, 40));
     break;
   case 5: { /* a uniform angle */
     da_pair p = da_sincos(femto(below(360 * E15)));

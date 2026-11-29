@@ -114,38 +114,38 @@ static int expo(da x) {
 
 /* a magnitude (no sign bit), finite, infinite or NaN */
 static uint64_t mag_rand(void) {
-  switch (below(8)) {
+  int c = (int)below(8), e = exp_rand(); /* cases 3, 4, 5 */
+  switch (c) {
   case 0: return rnd() >> 1; /* anything, NaNs included */
   case 1: return below(INF + 1); /* uniform in representation */
   case 2: return below(LO); /* zero or subnormal */
-  case 3: return enc(sd_edge(), exp_rand()).r;
-  case 4: return enc(sd_shaped(), exp_rand()).r;
-  case 5: return mk(1 + below(999), exp_rand()).r; /* 1 to 3 digits */
+  case 3: return enc(sd_edge(), e).r;
+  case 4: return enc(sd_shaped(), e).r;
+  case 5: return mk(1 + below(999), e).r; /* 1 to 3 digits */
   case 6: {
     static const uint64_t s[] = {0, 1, 2, LO - 1, LO, INF - 1, INF, NAN_R};
     return coin() ? s[below(8)] : INF + 1 + below(1000);
   }
-  default: return enc(sd_rand(), between(110, 160)).r; /* 1e-16..1e34 */
+  default: return normal_rand(between(110, 160)).r; /* 1e-16..1e34 */
   }
 }
 
-static da da_rand(void) { return signed_da(mag_rand(), coin()); }
+static da da_rand(void) { return either_sign((da){mag_rand()}); }
 static da finite_rand(void) {
   uint64_t m;
   do m = mag_rand(); while (m >= INF);
-  return signed_da(m, coin());
+  return either_sign((da){m});
 }
 static da special_rand(void) {
   static const uint64_t s[] = {0, SIGN, INF, INF | SIGN, NAN_R};
   return coin() ? (da){s[below(5)]}
-                : signed_da(INF + 1 + below(1 << 20), coin());
+                : either_sign((da){INF + 1 + below(1 << 20)});
 }
 
 /* from 1e-10 to 1e4 or so, where the functions of da_sincos.c and
    da_log.c compute rather than return a limit */
 static da moderate(void) {
-  return signed_da(enc(sd_rand(), between(BIAS - 26, BIAS - 12)).r,
-                   coin());
+  return either_sign(normal_rand(between(BIAS - 26, BIAS - 12)));
 }
 
 /* the argument of a unary function: anything, moderate, or for sqrt
@@ -156,7 +156,8 @@ static da arg_rand(void) {
   case 0: case 1: return da_rand();
   case 2: return moderate();
   default: {
-    da r = enc(coin() ? sd_edge() : sd_rand(), between(70, 190));
+    int e = between(70, 190);
+    da r = enc(coin() ? sd_edge() : sd_rand(), e);
     da x = ref_da_mul(r, coin() ? r : ref_da_succ(r));
     for (int k = between(-2, 2); k; k -= k > 0 ? 1 : -1)
       x = k > 0 ? ref_da_succ(x) : ref_da_pred(x);
@@ -188,32 +189,32 @@ static void pair_rand(da *x, da *y) {
     break;
   case 5: /* equal, opposite or neighbors */
     *x = finite_rand();
-    *y = signed_da(mag(x->r) + below(3) - (mag(x->r) > 0), coin());
+    *y = either_sign((da){mag(x->r) + below(3) - (mag(x->r) > 0)});
     return;
   case 6: /* (2t+1) * 5 = 10t + 5, a midpoint, or y of a few digits */
     exps(&e1, &e2, 1, 125 - 17, 125 + 255);
-    *x = signed_da(enc(coin() ? sd_edge()
-                              : 2 * (LO + below(UINT64_C(20000000000000000)
-                                                - LO)) + 1, e1).r,
-                   coin());
-    *y = signed_da(mk(coin() ? 5 : between(1, 99), e2).r, coin());
+    *x = either_sign(
+      enc(coin() ? sd_edge()
+                 : 2 * (LO + below(UINT64_C(20000000000000000) - LO)) + 1,
+          e1));
+    *y = either_sign(mk(coin() ? 5 : between(1, 99), e2));
     return;
   case 7: { /* half a unit of x, and the ties of remainder */
     int k = between(0, 54), e = between(0, 254 - 17 - k);
     if (coin()) {
-      *x = signed_da(mk((rnd() >> 11) | 1, e + k).r, coin());
-      *y = signed_da(mk(UINT64_C(2) << k, e).r, coin());
+      *x = either_sign(mk((rnd() >> 11) | 1, e + k));
+      *y = either_sign(mk(UINT64_C(2) << k, e));
     }
     else {
-      *x = signed_da(enc(sd_rand(), e + 4).r, coin());
-      *y = signed_da(mk(coin() ? 5 : between(1, 9),
-                        e + 3 - below(4)).r, coin());
+      *x = either_sign(normal_rand(e + 4));
+      e += 3 - (int)below(4);
+      *y = either_sign(mk(coin() ? 5 : between(1, 9), e));
     }
     return;
   }
   case 8: /* a subnormal operand or two */
-    *x = signed_da(below(LO), coin());
-    *y = coin() ? signed_da(below(LO), coin()) : finite_rand();
+    *x = either_sign((da){below(LO)});
+    *y = coin() ? either_sign((da){below(LO)}) : finite_rand();
     return;
   case 9: /* both moderate, for atan2 and powr */
     *x = moderate();
@@ -221,8 +222,8 @@ static void pair_rand(da *x, da *y) {
     return;
   default: *x = special_rand(); *y = da_rand(); return;
   }
-  *x = signed_da(enc(coin() ? sd_edge() : sd_shaped(), e1).r, coin());
-  *y = signed_da(enc(coin() ? sd_edge() : sd_rand(), e2).r, coin());
+  *x = either_sign(enc(coin() ? sd_edge() : sd_shaped(), e1));
+  *y = either_sign(enc(coin() ? sd_edge() : sd_rand(), e2));
 }
 
 /* pair_rand in either order */
@@ -354,13 +355,13 @@ static void test_fma(long n) {
       break;
     case 2: { /* at the exponent of the product or near it */
       int e = expo(a[0]) + expo(a[1]) - BIAS + between(-20, 20);
-      a[2] = signed_da(enc(coin() ? sd_edge() : sd_rand(),
-                           e < 0 ? 0 : e > 254 ? 254 : e).r, coin());
+      a[2] = either_sign(enc(coin() ? sd_edge() : sd_rand(),
+                             e < 0 ? 0 : e > 254 ? 254 : e));
       break;
     }
     case 3: a[2] = (da){coin() ? 0 : SIGN}; break;
     default:
-      a[2] = coin() ? special_rand() : signed_da(below(LO), coin());
+      a[2] = coin() ? special_rand() : either_sign((da){below(LO)});
       break;
     }
     if (below(4) == 0) {
@@ -381,7 +382,8 @@ static void test_mul_int64(long n) {
     case 0: y = y_rand(); break;
     case 1: y = between(-1000, 1000); break;
     case 2: /* a power of ten times a few digits */
-      y = between(-99, 99) * (int64_t)da_powers[below(17)];
+      y = between(-99, 99);
+      y *= (int64_t)da_powers[below(17)];
       break;
     default: {
       static const int64_t ys[] = {0, 1, -1, INT64_MIN, INT64_MAX};
@@ -428,7 +430,7 @@ static da quantize_args(int *e, int *mode) {
   case 1: { /* a tie: the dropped digits of x are 5 followed by zeros */
     int d = between(1, 16), ex = exp_rand();
     uint64_t p = da_powers[d], sd = sd_rand() / p * p + p / 2;
-    x = signed_da(enc(sd < LO ? sd + p : sd, ex).r, coin());
+    x = either_sign(enc(sd < LO ? sd + p : sd, ex));
     *e = ex - BIAS + d;
     break;
   }
@@ -476,8 +478,15 @@ static void test_decompose(long n) {
 
 /* an integer of any width, often next to a power of ten */
 static uint64_t u_rand(void) {
-  if (coin()) return rnd() >> below(64);
-  return da_powers[below(20)] + below(5) - 2;
+  if (coin()) return rnd_shr((int)below(64));
+  uint64_t p = da_powers[below(20)];
+  return p + below(5) - 2;
+}
+
+/* 128 random bits */
+static ulll rnd128(void) {
+  ulll h = rnd();
+  return h << 64 | rnd();
 }
 
 static void test_of_integer(long n) {
@@ -521,9 +530,13 @@ static void test_rounding(long n) {
     }
     ulll m;
     switch (below(4)) {
-    case 0: m = ((ulll)rnd() << 64 | rnd()) >> below(128); break;
-    case 1: m = (ulll)sd_rand() * da_powers[below(20)]; break;
-    case 2: m = (ulll)sd_edge() * da_powers[below(4)] + below(3); break;
+    case 0: m = rnd128(); m >>= below(128); break;
+    case 1: m = sd_rand(); m *= da_powers[below(20)]; break;
+    case 2:
+      m = sd_edge();
+      m *= da_powers[below(4)];
+      m += below(3);
+      break;
     default: m = below(4); break;
     }
     if (m >= bound) m %= bound;
@@ -549,7 +562,7 @@ static void test_root(long n) {
     uint64_t r = rnd() | SIGN;
     int d = between(-2, 2);
     switch (below(4)) {
-    case 0: x = lo + (((ulll)rnd() << 64 | rnd()) % (hi - lo + 1)); break;
+    case 0: x = lo + rnd128() % (hi - lo + 1); break;
     case 1: x = ((ulll)between(16, 64) << 122) + d; break;
     case 2: x = (ulll)r * r + (coin() ? r : 0) + d; break;
     default: x = coin() ? lo + below(3) : hi - below(3); break;
@@ -644,8 +657,7 @@ static void test_to_string(long n) {
 static void test_compound(long n) {
   for (long i = 0; i < n; i++) {
     da x = coin() ? da_rand()
-         : signed_da(enc(sd_rand(), between(BIAS - 40, BIAS - 14)).r,
-                     coin());
+         : either_sign(normal_rand(between(BIAS - 40, BIAS - 14)));
     int32_t k = coin() ? between(-1000, 1000) : (int32_t)rnd();
     da got = da_compound(x, k), want = ref_da_compound(x, k);
     checks++;
