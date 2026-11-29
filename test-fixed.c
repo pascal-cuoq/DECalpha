@@ -647,6 +647,56 @@ static const struct { const char *op, *x, *y, *z, *want; } cases[] = {
   {"log10p1", "inf", NULL, NULL, "inf"},
   {"log10p1", "nan", NULL, NULL, "nan"},
   {"log10p1", "-nan", NULL, NULL, "-nan"},
+  /* ln x: 0 for 1 only, the largest results at the ends of the
+     range, next to 1 the ln(1 + x) of x - 1, at both ends of the zone
+     around 1, and the special values */
+  {"log", "1", NULL, NULL, "0"},
+  {"log", "10", NULL, NULL, "2.3025850929940457"},
+  {"log", "2", NULL, NULL, "0.6931471805599453"},
+  {"log", "0.5", NULL, NULL, "-0.6931471805599453"},
+  {"log", "2.718281828459045", NULL, NULL, "0.9999999999999999"},
+  {"log", "1e128", NULL, NULL, "294.73089190323785"},
+  {"log", "1e-142", NULL, NULL, "-326.96708320515449"},
+  {"log", "40031996687737742e112", NULL, NULL, "296.11798586178793"},
+  {"log", "1.0000000000000001", NULL, NULL, "1e-16"},
+  {"log", "0.9999999999999999", NULL, NULL, "-1.0000000000000001e-16"},
+  {"log", "1.126", NULL, NULL, "0.11867152971749864"},
+  {"log", "0.9007199254740992", NULL, NULL, "-0.10456091822762955"},
+  {"log", "0.9007199254740991", NULL, NULL, "-0.10456091822762966"},
+  {"log", "0", NULL, NULL, "-inf"}, {"log", "-0", NULL, NULL, "-inf"},
+  {"log", "-1", NULL, NULL, "nan"}, {"log", "inf", NULL, NULL, "inf"},
+  {"log", "-inf", NULL, NULL, "nan"},
+  {"log", "nan", NULL, NULL, "nan"},
+  {"log", "-nan", NULL, NULL, "-nan"},
+  /* ln(1 + x): x itself below 4.0032e-18, precise above it, at both
+     ends of the zone around 1, where the result of the zone goes
+     from one decade to the next, and the special values */
+  {"log1p", "1e-10", NULL, NULL, "9.9999999995e-11"},
+  {"log1p", "9", NULL, NULL, "2.3025850929940457"},
+  {"log1p", "1.718281828459045", NULL, NULL, "0.9999999999999999"},
+  {"log1p", "0.05", NULL, NULL, "0.048790164169432"},
+  {"log1p", "-0.05", NULL, NULL, "-0.05129329438755053"},
+  {"log1p", "1e-16", NULL, NULL, "1e-16"},
+  {"log1p", "4.0032e-18", NULL, NULL, "4.0032e-18"},
+  {"log1p", "4.0031996687737742e-18", NULL, NULL,
+   "4.0031996687737742e-18"},
+  {"log1p", "3e-142", NULL, NULL, "3e-142"},
+  {"log1p", "-3e-142", NULL, NULL, "-3e-142"},
+  {"log1p", "0.0400319966877377", NULL, NULL, "0.039251478725917848"},
+  {"log1p", "-0.0400319966877377", NULL, NULL, "-0.04085532495876813"},
+  {"log1p", "0.12589990684262399", NULL, NULL, "0.1185826330865802"},
+  {"log1p", "0.125899906842624", NULL, NULL, "0.11858263308658021"},
+  {"log1p", "-0.0992800745259008", NULL, NULL, "-0.10456091822762955"},
+  {"log1p", "-0.0992800745259009", NULL, NULL, "-0.10456091822762966"},
+  {"log1p", "-0.9999999999999999", NULL, NULL, "-36.841361487904731"},
+  {"log1p", "40031996687737742e112", NULL, NULL, "296.11798586178793"},
+  {"log1p", "0", NULL, NULL, "0"}, {"log1p", "-0", NULL, NULL, "-0"},
+  {"log1p", "-1", NULL, NULL, "-inf"},
+  {"log1p", "-1.5", NULL, NULL, "nan"},
+  {"log1p", "-inf", NULL, NULL, "nan"},
+  {"log1p", "inf", NULL, NULL, "inf"},
+  {"log1p", "nan", NULL, NULL, "nan"},
+  {"log1p", "-nan", NULL, NULL, "-nan"},
   /* (1 + x)^n, n as the second operand: exact results, of positive
      and negative n, overflow, underflow, the largest n, x next to 0
      and to -1, and the special values, n = 0 and x = 0 first */
@@ -829,6 +879,7 @@ static da apply(const char *op, da x, da y, da z) {
   case 'e': return !op[3] ? da_exp(x) : op[3] == 'm' ? da_expm1(x)
                  : op[5] == 'm' ? da_exp10m1(x) : da_exp10(x);
   case 'l': return op[1] == 'n' ? da_ln_of_log10(x)
+                 : !op[3] ? da_log(x) : op[4] == 'p' ? da_log1p(x)
                  : op[5] == 'p' ? da_log10p1(x) : da_log10(x);
   case 'n': return da_neg(x);
   case 'p': return op[1] == 'o' ? da_powr(x, y) : da_pred(x);

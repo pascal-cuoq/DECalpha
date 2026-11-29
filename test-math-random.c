@@ -249,6 +249,25 @@ static int o_log10p1(mpfr_t y, da x) {
   return inexact != 0;
 }
 
+/* ln x is rational for x = 1 only, where it is 0. A zero, an
+   infinity and a negative x have exact results or none. */
+static int o_log(mpfr_t y, da x) {
+  fr_of(y, x);
+  int inexact = x.r - 1 < INF - 1 && x.r != DA_R(1, 0);
+  mpfr_log(y, y, MPFR_RNDN);
+  return inexact;
+}
+
+/* ln(1 + x), irrational for a finite nonzero x above -1. A zero keeps
+   its sign, which fr_of drops. */
+static int o_log1p(mpfr_t y, da x) {
+  fr_of(y, x);
+  int inexact = mpfr_regular_p(y) && mpfr_cmp_si(y, -1) > 0;
+  mpfr_log1p(y, y, MPFR_RNDN);
+  if (mpfr_zero_p(y)) mpfr_setsign(y, y, x.r >> 63, MPFR_RNDN);
+  return inexact;
+}
+
 /* Whether the positive rational v is a DEC alpha value: v is S 10^J
    for an S without trailing zeros, which must then fit in a decade,
    J being at least -142 and v at most the largest finite value. */
@@ -632,6 +651,36 @@ static da arg_log10p1(void) {
   }
 }
 
+/* t, within a few units of the representation, either sign: a
+   threshold 0.40032, 4.0032 or 40.032 of the rounding of a natural
+   logarithm, or next to it */
+static da ln_threshold(void) {
+  return either_sign(
+    (da){enc(LO, BIAS - 16 + between(0, 2)).r + below(2001) - 1000});
+}
+
+static da arg_log(void) {
+  switch (below(3)) {
+  case 0: { /* a result next to a threshold of its rounding */
+    da t = da_exp(ln_threshold());
+    return (da){t.r + below(5) - 2};
+  }
+  default: return arg_log10();
+  }
+}
+
+static da arg_log1p(void) {
+  switch (below(4)) {
+  case 0: { /* a result next to a threshold of its rounding */
+    da t = da_expm1(ln_threshold());
+    return (da){t.r + below(5) - 2};
+  }
+  case 1: /* next to 4.0032e-18, below which x is the result */
+    return either_sign((da){enc(LO, 109).r + below(2001) - 1000});
+  default: return arg_log10p1();
+  }
+}
+
 /* an x and an n for compound */
 static void arg_compound(da *x, int32_t *n) {
   switch (below(6)) {
@@ -893,6 +942,8 @@ static const struct fn {
   {"radians", da_radians_of_degrees, o_radians, arg_radians, 0.501,
    &inexact_arith},
   {"ln", da_ln_of_log10, o_ln, arg_ln, 0.501, &inexact_arith},
+  {"log", da_log, o_log, arg_log, 0.501, &inexact_log},
+  {"log1p", da_log1p, o_log1p, arg_log1p, 0.501, &inexact_log},
   {"asin", da_asin, o_asin, arg_arcsine, 0.507, &inexact_sincos},
   {"acos", da_acos, o_acos, arg_arcsine, 0.507, &inexact_sincos},
 };

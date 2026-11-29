@@ -351,11 +351,17 @@ is invalid after it. It declares the functions:
 * `da_log10p1`, also in `da_log.c`, log10(1 + x), IEEE 754's
   `log10p1`, within 0.501 ULP: no intermediate rounding, so that
   `da_log10p1(1e-20)` is 4.342944819032518E-21;
+* `da_log` and `da_log1p`, also in `da_log.c`, ln x and ln(1 + x),
+  IEEE 754's `log` and `logp1`, within 0.501 ULP: the logarithm in
+  base ten, multiplied by ln 10 before it is rounded, and no
+  intermediate rounding of 1 + x, so that `da_log1p(1e-10)` is
+  9.9999999995E-11;
 * `da_ln_of_log10`, also in `da_log.c`, a logarithm in base ten
   converted to the natural one: one `da_mul_int64` by the constant
   ln 10 represented with 19 digits, giving a result within 0.501 ULP.
   Applied to `da_log10` and `da_log10p1`, it gives ln x and ln(1 + x)
-  within 1.66 ULPs;
+  within 1.66 ULPs, the two roundings that `da_log` and `da_log1p`
+  avoid;
 * `da_compound(x, n)`, also in `da_log.c`, (1 + `x`)^`n` for an
   `int32_t` `n`, IEEE 754's `compound`: what a unit grows to in `n`
   periods at the rate `x`, from which annuities and loan payments
@@ -494,10 +500,10 @@ the ties to the even 1.1418663325382416E+80 and
 
 Printing with 34 significant digits (`%.33e`) is enough to show that
 `d4` is below the midpoint 3.58210452746482315E-90: the print ends in
-4 followed by nines, so strtoda gives the correct
+4 followed by nines, so `strtoda` gives the correct
 `3.5821045274648231E-90`. The double `d5`, however, still prints as
 1.14186633253824165 followed by zeros (with exponent E+80), which
-looks like exactly a DEC α midpoint, so strtoda breaks the apparent
+looks like exactly a DEC α midpoint, so `strtoda` breaks the apparent
 tie toward the even `1.1418663325382416E+80`. This is wrong, because
 `d5` is slightly above that midpoint and the nearest DEC α is
 `1.1418663325382417E+80`.
@@ -525,27 +531,18 @@ in ASCII as a workaround. To avoid double rounding, always convert the
 starting number exactly to ASCII, regardless of whether the
 destination format will be able to capture all the digits.
 
-### ln and trigonometric functions in radians
+### Trigonometric functions in radians
 
 Honestly, if you need these functions at some point of your
 computation, you might be better off doing the entire computation in
 binary floating-point. See the opening paragraph of this README about
-constants not chosen by humans, such as π and e. This said,
-`da_ln_of_log10` converts the result of `da_log10` or `da_log10p1` to
-a natural logarithm, at the cost of an additional rounding, and
-`da_degrees_of_radians` and `da_radians_of_degrees` can similarly be
-applied before the direct trigonometric functions to make them take
-radians, or after the inverse trigonometric functions to make them
-return radians. Before the direct functions, this is for small angles
-only: applied to a million radians, the conversion naturally causes a
-large error in the result.
-
-The dual conversion, to express `exp` from `exp10`, would come before
-the function and result in very large relative error for arguments
-away from 0. Because this is not practical, the library offers
-`da_exp` and `da_expm1`, which make that conversion themselves, to
-118 bits, keeping the results within 0.501 and 0.502 ULP
-respectively.
+constants not chosen by humans, such as π. This said,
+`da_degrees_of_radians` and `da_radians_of_degrees` can be applied
+before the direct trigonometric functions to make them take radians,
+or after the inverse trigonometric functions to make them return
+radians. Before the direct functions, this is for small angles only:
+applied to a million radians, the conversion naturally causes a large
+error in the result.
 
 ### Hyperbolic functions
 
@@ -556,11 +553,10 @@ operations, they are accurate to a handful of ULPs.
 
 The inverse functions, asinh, acosh and atanh, are not in the
 tutorial, but the library provides what they can similarly be built
-from: `da_log10p1` followed by `da_ln_of_log10` for ln(1 + x) without
-cancellation next to 0, `da_sqrt` and `da_fma` for the square roots of
-x² + 1 and x² − 1, and `da_mul_q64` for a product by a constant such
-as ln 10 / 2. Implemented this way, they would reach a similar
-accuracy.
+from: `da_log` and `da_log1p`, the latter for ln(1 + x) without
+cancellation next to 0, `da_sqrt` and `da_fma` for the square roots
+of x² + 1 and x² − 1, and `da_twice` for the 2x/(1 − x) of atanh.
+Implemented this way, they would reach a similar accuracy.
 
 ### Other rounding modes
 

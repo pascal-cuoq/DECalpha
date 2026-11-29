@@ -219,6 +219,8 @@ int main(void)
   puts(" (2 times ln 10 to 19 digits: ln 100)");
   da_print(da_ln_of_log10(two));
   puts(" (the same by da_ln_of_log10)");
+  da_print(da_log(da_of_uint64(100)));
+  puts(" (ln 100 by da_log, rounded once)");
   puts("\nProduct by a constant of 64 bits:");
   da seven = da_of_uint64(7);
   da_print(da_mul(seven, pi));
@@ -305,7 +307,7 @@ int main(void)
   da_print(da_exp(rate));
   puts(" (what a unit grows to in a year at 5%, compounded"
        " continuously)");
-  puts("\nlog10(1 + x), 10^x - 1 and e^x - 1 next to 0:");
+  puts("\nlog10(1 + x), ln(1 + x), 10^x - 1 and e^x - 1 next to 0:");
   da tiny = strtoda("1e-20", NULL);
   da_print(da_log10(da_add(one, tiny)));
   puts(" (log10(1 + 1e-20), 1 + 1e-20 rounded first)");
@@ -318,6 +320,7 @@ int main(void)
   da_print(da_sub(da_exp(little), one));
   puts(" (exp(1e-10) - 1, exp(1e-10) rounded first)");
   da_print(da_expm1(little));puts(" (expm1(1e-10))");
+  da_print(da_log1p(little));puts(" (log1p(1e-10))");
   puts("\nTrigonometry, in degrees:");
   da thirty = da_of_uint64(30), half = strtoda("0.5", NULL);
   da_print(da_sin(thirty));puts(" (sin(30), exact)");

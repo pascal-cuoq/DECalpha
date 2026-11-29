@@ -437,14 +437,34 @@ da da_expm1(da x);
    is a power of ten or x one of these values. */
 da da_log10p1(da x);
 
+/* The natural logarithm, IEEE 754's log, in da_log.c, within 0.501
+   unit in the last place of the exact value: the logarithm in base
+   ten of da_log10, multiplied by ln 10 before it is rounded.
+   da_log(1) is +0, and every other result is inexact, ln x being
+   irrational for any rational x but 1. da_log is -inf for a zero of
+   either sign, NaN for a negative x, and +inf for +inf. The inexact
+   flag, in the build that raises it, is raised unless x is 1, a zero,
+   an infinity or NaN. */
+da da_log(da x);
+
+/* ln(1 + x), IEEE 754's logp1 and C's log1p, in da_log.c, within
+   0.501 unit in the last place of the exact value. 1 + x is not
+   rounded, so that the result is as precise next to 0 as elsewhere:
+   da_log1p(1e-10) is 9.9999999995e-11. A zero is returned unchanged,
+   -1 gives -inf, an x below -1 NaN, and +inf +inf. No other result
+   is exact: the inexact flag, in the build that raises it, is raised
+   unless x is a zero, -1, an infinity or NaN. */
+da da_log1p(da x);
+
 /* x times ln 10, in da_log.c, within 0.501 unit in the last place of
    the exact value: for a logarithm x in base ten, the natural one.
    da_ln_of_log10(da_log10(x)) is ln x within 1.66 units in the last
    place, and da_ln_of_log10(da_log10p1(x)) ln(1 + x) as well: the
    second rounding adds 0.5, and the error of the first, counted
    in units in the last place, grows by up to ln 10 when the product
-   stays in the decade of x. The inexact flag is raised unless x is a
-   zero, an infinity or NaN, when dec-alpha.c is built to raise it. */
+   stays in the decade of x. da_log and da_log1p, which round once,
+   are within 0.501. The inexact flag is raised unless x is a zero,
+   an infinity or NaN, when dec-alpha.c is built to raise it. */
 da da_ln_of_log10(da x);
 
 /* (1 + x)^n, IEEE 754's compound, in da_log.c, within 0.508 unit in
