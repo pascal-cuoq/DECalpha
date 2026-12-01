@@ -7,7 +7,8 @@ needs to implement the kernels of the trigonometric functions,
 **because they are in degrees**: π/180 in `K69`, by which the sine of
 a small angle is its argument times `K69` sin θ/θ, and in the table
 `T`, which converts that angle to radians θ for the polynomials, and
-180/π in `R14` and `R15`, which convert the arctangent back.
+180/π in `R14`, `R15` and the coefficients of `H`, which give the
+arctangent in degrees.
 
 ## Code generation
 
@@ -48,8 +49,10 @@ fit:
   - `(1 - atan t/t) / t²`, the polynomial of `da_atan2`, `da_asin`
     and `da_acos`, for the absolute error of t² times the polynomial,
     which is relative to the result, for t up to 9/128, where the
-    table takes over: 6.3e-22 at degree 5, all its coefficients in
-    Q65.
+    table takes over: 6.3e-22 at degree 5. Its coefficients are
+    stored times 180/π 10^14, in Q13, so that t² times the
+    polynomial is in degrees like `R14` and `R15`, from which it is
+    taken: the arctangent costs no product by 180/π of its own.
 
   - `(10^d - 1) / (10 d)`, the polynomial of `da_exp10`, `da_exp`,
     `da_exp10m1` and `da_compound`, for d from -1/32 to 1/32, in
@@ -126,11 +129,13 @@ tried, those whose result is next to a midpoint being checked.
   - `R15`, 180/π 10^15 in Q8, by which the arctangent of a small
     t is multiplied when it keeps its relative precision, is half a
     unit above its value, which the generator then rounds to the
-    integer above: the truncation of t and of the product that takes
-    the polynomial off it then leave the result between 2.3e-20 of
-    its value below and 1e-19 above, instead of 1.1e-19 below and
-    6.6e-20 above, and the largest error before rounding found went
-    from 0.0050 unit in the last place to 0.0042. In the table, the
+    integer above, 0.54 unit above the value. The truncation of t
+    and the rounding of the polynomial, which is taken off `R15`,
+    then leave the result between 1.07e-19 of its value below and
+    9e-20 above, instead of 1.75e-19 below and 2.1e-20 above with
+    the integer below, and the largest error before rounding found
+    at the top of a decade, on 300000 arguments, goes from 0.0064
+    unit in the last place to 0.0037. In the table, the
     sines and cosines turn the point by 0.04 to 0.59 unit of 2^-64
     radians more than the angle of their entry, and the code adds
     half a unit, `R14 >> 12` in its units of 10^-14 degrees, to
@@ -174,8 +179,8 @@ as the end of the next section tells, and their searches were shorter.
 | `da_sin`   | 0.504 | 0.50396 |  8.506801566365325   |
 | `da_cos`   | 0.504 | 0.50394 | 81.49319846235657    |
 | `da_tan`   | 0.519 | 0.51807 | 88.56894477291725    |
-| `da_asin`  | 0.507 | 0.50329 | -0.0562443509196055  |
-| `da_acos`  | 0.507 | 0.50339 |  0.998273511330837   |
+| `da_asin`  | 0.507 | 0.50474 | -0.06920440490005753 |
+| `da_acos`  | 0.507 | 0.50498 |  0.9975625374023649  |
 | `da_log10` | 0.501 | 0.50001 |  1.0830357635006636  |
 | `da_log`   | 0.501 | 0.50015 |  0.018261393886550736 |
 
@@ -193,9 +198,9 @@ as the end of the next section tells, and their searches were shorter.
 |------------|-------|---------|--------------------|---------------------|
 | `da_powr`  | 0.507 | 0.50220 | 0.999999999999079  | -321517887351316.48 |
 
-| function   | bound | error   | y                  | x                 |
-|------------|-------|---------|--------------------|-------------------|
-| `da_atan2` | 0.505 | 0.50303 | -4.608739586690449 | 7155.498413165627 |
+| function   | bound | error   | y                    | x                 |
+|------------|-------|---------|----------------------|-------------------|
+| `da_atan2` | 0.505 | 0.50351 | 3.177170939598876E-6 | 4.646365843129711 |
 
 `da_sincos` returns what `da_sin` and `da_cos` do. The results
 returned, each the neighbor of the nearest value:
@@ -205,8 +210,8 @@ returned, each the neighbor of the nearest value:
 | `da_sin(8.506801566365325)`               |  0.14792681589137195     |
 | `da_cos(81.49319846235657)`               |  0.14792681539559537     |
 | `da_tan(88.56894477291725)`               | 40.029108327406578       |
-| `da_asin(-0.0562443509196055)`            | -3.2242654100198378      |
-| `da_acos(0.998273511330837)`              |  3.3673014702098879      |
+| `da_asin(-0.06920440490005753)`           | -3.9682921569271604      |
+| `da_acos(0.9975625374023649)`             |  4.0012424210264019      |
 | `da_log10(1.0830357635006636)`            |  0.034642797931456556    |
 | `da_log(0.018261393886550736)`            | -4.002966071211157       |
 | `da_exp10(0.6024072520298856)`            |  4.0031996683151447      |
@@ -302,11 +307,17 @@ table as MPFR gives it: 0.0043 unit in the last place before rounding
 for the arctangent of a small quotient, which keeps its relative
 precision, and 0.0035 in the table, to which the root of `da_asin` and
 `da_acos` adds up to 0.0022. Their errors before rounding were mapped
-on a million arguments in each of five ranges of the quotient, and of
-four of x, the largest found being 0.0042, 0.0021 and 0.0055, at the
-top of a decade below 4.022 degrees. Their largest errors were only
-searched at random, over 4 million arguments of each, of the kinds
-`test-math-random.c` draws.
+with an instrumented copy of the library on 1.5 million small
+quotients and 300000 arguments of each function whose result is in
+the top 2.5% of a decade below 4 degrees, the largest found being
+0.0037 for `da_atan2`, 0.0051 for `da_asin` and 0.0053 for
+`da_acos`, and 0.0021 in the table. Their largest errors were then
+searched on 640 million arguments drawn so, 320 million of
+`da_atan2` and 160 million of each of the others, and 80 million
+whose results are from 4.022 to 40.032 degrees, 30 million of
+`da_atan2` and of `da_asin` and 20 million of `da_acos`. Those whose
+value before rounding was within 0.0015 unit of a midpoint were
+checked against MPFR.
 
 ### Where they are
 
@@ -325,6 +336,11 @@ relative.
     kept of the divisor and two other truncations all make the
     result larger, by up to 0.018. The same happens below 89.857
     and 89.9857 degrees.
+
+  - Arctangent, arcsine and arccosine: a result just below 4.0032
+    times a power of ten, where the table is not used and the error
+    before rounding is relative, the arcsine and the arccosine
+    adding that of their integer root.
 
   - Ten to the x: no place stands out. The error before rounding,
     within 0.0005 everywhere it was mapped, is that of the rounding
@@ -384,14 +400,14 @@ log10    bound 0.501, worst 0.50000 at 1.0000000000121571
 log10p1  bound 0.501, worst 0.50000 at 3.4586617860384404E+54
 log      bound 0.501, worst 0.50010 at 3.1233426400744051E+113
 log1p    bound 0.501, worst 0.50007 at 2048148948980.0351
-asin     bound 0.507, worst 0.50255 at -0.000618583949475001
-acos     bound 0.507, worst 0.50234 at 0.9999999999880681
+asin     bound 0.507, worst 0.50194 at 0.3866534607671543
+acos     bound 0.507, worst 0.50288 at 0.9980133840516895
 compound bound 0.508, worst 0.50460 at 0.035146
          with n = 906
 powr     bound 0.507, worst 0.50167 at 0.9999999999951506
          with y = -61062805337988.48
-atan2    bound 0.505, worst 0.50257 at -2.6306619552961196E+26
-         with x = 3.7590051686619235E+27
+atan2    bound 0.505, worst 0.50188 at -3.340855524418652E-127
+         with x = 4.977992571874423E-112
 ```
 
 Instead, an instrumented version of the library records the 128-bit

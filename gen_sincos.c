@@ -171,19 +171,24 @@ int main(void)
     fprintf(stderr, "%c: error %.2e, %.4f unit of Q64\n",
             poly[k].name, err, err * 0x1p64);
   }
-  // the arctangent, for t up to TAU/128: all its coefficients in Q65
+  // the arctangent, for t up to TAU/128: all its coefficients
+  // times 180/pi 10^14 in Q13, two bits under the Q11 of R14
   mpfr_set_ui(t, TAU, MPFR_RNDN);
   mpfr_div_ui(t, t, 128, MPFR_RNDN);
   mpfr_sqr(t, t, MPFR_RNDN);
   double err = remez(c4, h_over, times_u, t, NH);
+  mpfr_ui_div(f, 1, K, MPFR_RNDN);
+  mpfr_mul_ui(f, f, 100000000000000, MPFR_RNDN);
   printf("// (1 - atan t/t) / t² as a polynomial in t² up to (%d/128)²,\n"
          "// by Remez's exchange: the magnitudes of its coefficients, of\n"
-         "// alternating signs, highest degree first, in Q65\n", TAU);
+         "// alternating signs, highest degree first, times 180/pi\n"
+         "// 10^14 in Q13\n", TAU);
   printf("static const uint64_t H[%d] = {\n", NH);
   for (int j = 0; j < NH; j++) {
     assert(mpfr_sgn(c4[j]) == ((NH - 1 - j) % 2 ? -1 : 1));
     mpfr_abs(v, c4[j], MPFR_RNDN);
-    q(i, v, 65);
+    mpfr_mul(v, v, f, MPFR_RNDN);
+    q(i, v, 13);
     gmp_printf("  UINT64_C(%Zd),\n", i);
   }
   puts("};");

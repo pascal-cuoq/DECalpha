@@ -126,14 +126,15 @@ static const uint64_t V[4] = {
 
 // (1 - atan t/t) / t² as a polynomial in t² up to (9/128)²,
 // by Remez's exchange: the magnitudes of its coefficients, of
-// alternating signs, highest degree first, in Q65
+// alternating signs, highest degree first, times 180/pi
+// 10^14 in Q13
 static const uint64_t H[6] = {
-  UINT64_C(2796331164222747571),
-  UINT64_C(3353676276862237201),
-  UINT64_C(4099275551537424136),
-  UINT64_C(5270498305265282102),
-  UINT64_C(7378697629482669216),
-  UINT64_C(12297829382473034118),
+  UINT64_C(3557553670116394235),
+  UINT64_C(4266620312994930135),
+  UINT64_C(5215188018420517433),
+  UINT64_C(6705243223382809478),
+  UINT64_C(9387340515421942577),
+  UINT64_C(15645567525705678715),
 };
 
 // the table has t = i 2^SHIFT - OFFSET femtodegrees, for i from 1 to 10
@@ -405,7 +406,9 @@ da da_radians_of_degrees(da x) {
    (C + t S, t C - S) for (S, C) the sine and cosine of t_i, and ψ is
    the arctangent of their quotient δ. Below 9/128, δ is t itself and
    t_i 0. ψ = R δ (1 - u h(u)), R being 180/π, u = δ² and h a
-   polynomial of degree 5 in u fitted up to (9/128)². The sum of t_i
+   polynomial of degree 5 in u fitted up to (9/128)², whose
+   coefficients have R in them: R u h(u) is in degrees, and taken
+   off R, ψ needs no other product by R. The sum of t_i
    and ψ is taken in units of 10^-14 degrees, in Q64, the folds with
    it, and the result is its rounding, or that of ten times it below
    40.032. Below 9/128 and with no fold, the result keeps the
@@ -418,11 +421,16 @@ da da_radians_of_degrees(da x) {
    its divisor move ψ by -1.05 to 0.18 unit: half a unit added to t_i
    leaves the sum between -1.13 and 0.64 unit, 0.0035 unit in the
    last place below 40.032 and a tenth of that above. Without the
-   table, the truncation of tm takes up to 2^-63 of the result, and
-   that of R 10^15 (1 - u h(u)), raised by half a unit in Q8, puts
-   it between 2.3e-20 below and 1e-19 above: within 0.0043 unit in
-   the last place at the top of a decade. da_atan2 is so within
-   0.505 unit in the last place of the exact value. */
+   table, the truncation of tm takes up to 2^-63 of the result off
+   it, 1.59 unit of R15. R15 is 0.54 unit above R 10^15 in Q8, and
+   R 10^15 u h(u) is taken off it from 0.51 unit above its value to
+   0.77 below: the result is from 1.56 unit of R15 below its value
+   to 1.31 above, 1.07e-19 of it below and 9e-20 above, within
+   0.0043 unit in the last place at the top of a decade. R15 is the
+   integer above R 10^15 plus half a unit, the one that centres that
+   best: the integer below would leave the result from 2.56 units
+   below to 0.31 above. da_atan2 is so within 0.505 unit in the last
+   place of the exact value. */
 #define TAU (UINT64_C(9) << 57) // 9/128, Q64
 // the t_i, i 2^SHIFT - OFFSET femtodegrees, in units of 10^-14
 // degrees in Q64, and 90 and 180 degrees
@@ -430,11 +438,15 @@ da da_radians_of_degrees(da x) {
 #define OFFSET14 (((ulll)OFFSET << 64) / 10)
 #define DEG14(n) ((ulll)(UINT64_C(n) * E14) << 64)
 
-/* r (1 - u h(u)) for u = d², d in Q67, r being R in some Q */
-static uint64_t atan_scale(uint64_t d, uint64_t r) {
+/* R 10^14 u h(u) in Q(13 - s), for u = d², d in Q67, from 0.01
+   unit above its value to 1.05 below: H has R 10^14 h in Q13. R14
+   is in Q11, and R15, 1.25 times R14 in Q8, takes the term of s = 0
+   plus a quarter of it, rounded in shifting by 2: from 0.51 unit
+   of R15 above R 10^15 u h(u) to 0.77 below, where the truncated
+   shift would leave it from 0 to 1.27 below. */
+static uint64_t atan_w(uint64_t d, int s) {
   uint64_t u = (ulll)d * d >> 64; // Q70
-  uint64_t w = (ulll)u * horner(H, 6, 70, u) >> 63; // u h(u), Q72
-  return r - ((ulll)r * w >> 72);
+  return (ulll)u * horner(H, 6, 70, u) >> (70 + s);
 }
 
 /* n 2^-64 10^-j units of 10^-142, a subnormal or zero result,
@@ -469,18 +481,19 @@ static da arctan(uint64_t tm, int z, int G, int fold, uint64_t sign) {
 #else
     d = (y << 3) / (uint64_t)(x >> 64);
 #endif
-    ulll psi = (ulll)d * atan_scale(d, R14) >> 14;
+    ulll psi = (ulll)d * (R14 - atan_w(d, 2)) >> 14;
     phi = i * STEP14 - OFFSET14 + (R14 >> 12);
     phi = a < b ? phi - psi : phi + psi;
   } else {
     t = tm >> (z - 4); // Q67
     if (G) t = G < 20 ? t / da_powers[G] : 0;
     if (fold == 0) {
-      ulll n = (ulll)tm * atan_scale(t, R15) >> (7 + z);
+      uint64_t w = atan_w(t, 0);
+      ulll n = (ulll)tm * (R15 - (w + (w >> 2) + 2 >> 2)) >> (7 + z);
       return 127 - G < 0 ? tiny(n, G - 127, sign)
                          : finish(n, 127 - G, sign);
     }
-    phi = (ulll)t * atan_scale(t, R14) >> 14;
+    phi = (ulll)t * (R14 - atan_w(t, 2)) >> 14;
   }
   return finish(minus ? base - phi : base + phi, 128, sign);
 }
