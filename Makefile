@@ -20,9 +20,9 @@ CFLAGS = -std=c11 -O2 -Wall -Wextra -Wno-parentheses
 # dec-alpha.o, da_log.o and da_sincos.o leave them out, and nothing
 # elsewhere. None raises the flag, so the -inexact objects
 # keep the C ones.
-LIB = dec-alpha.o x86-64.o da_printing.o da_sincos.o da_log.o
+LIB = dec-alpha.o x86-64.o da_printing.o da_sincos.o da_log.o da_acc.o
 LIB_INEXACT = dec-alpha-inexact.o da_printing-inexact.o \
-              da_sincos-inexact.o da_log-inexact.o
+              da_sincos-inexact.o da_log-inexact.o da_acc-inexact.o
 TESTS = test-fixed test-fixed-inexact test-random test-random-inexact \
         test-math-random test-math-random-inexact test-asm
 # The -inexact objects, which keep the C of the functions of x86-64.S,

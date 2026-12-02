@@ -231,13 +231,13 @@ static da o_fma(da dx, da dy, da dz) {
   return d;
 }
 
-/* x * y * 10^z from the exact rational, y being a positive zero when
-   it is 0 */
-static da o_mul_int64(da dx, int64_t y, int e) {
+/* x * y * 10^z from the exact rational, y being of magnitude my,
+   negative when yneg, and a positive zero when my is 0 */
+static da o_mul_magnitude(da dx, uint64_t my, int yneg, int e) {
   uint64_t x = dx.r;
   if (is_nan(x)) return dx;
-  int neg = ((x & SIGN) != 0) != (y < 0);
-  if (is_inf(x)) return y ? signed_da(INF, neg) : (da){DA_R_NAN};
+  int neg = ((x & SIGN) != 0) != yneg;
+  if (is_inf(x)) return my ? signed_da(INF, neg) : (da){DA_R_NAN};
   /* beyond these, a nonzero result is infinite or zero whatever x and y
      are, as it already is at them */
   if (e > 400) e = 400;
@@ -247,13 +247,22 @@ static da o_mul_int64(da dx, int64_t y, int e) {
   mpz_init(n);
   mpq_inits(q, t, NULL);
   q_of(q, mag(x));
-  set_u64(n, y < 0 ? -(uint64_t)y : (uint64_t)y);
+  set_u64(n, my);
   set_q(t, n, e);
   mpq_mul(q, q, t);
   da d = signed_da(nearest(q, 0), neg);
   mpz_clear(n);
   mpq_clears(q, t, NULL);
   return d;
+}
+
+static da o_mul_int64(da dx, int64_t y, int e) {
+  return o_mul_magnitude(dx, y < 0 ? -(uint64_t)y : (uint64_t)y, y < 0,
+                         e);
+}
+
+static da o_mul_uint64(da dx, uint64_t y, int e) {
+  return o_mul_magnitude(dx, y, 0, e);
 }
 
 /* whether mode rounds a value of sign neg away from zero when it is
@@ -966,10 +975,14 @@ static void test_remainder(long n) {
 }
 
 /* the number of decimal digits of y, 0 for 0 */
-static int digits(int64_t y) {
+static int udigits(uint64_t y) {
   int d = 0;
   for (; y; y /= 10) d++;
   return d;
+}
+
+static int digits(int64_t y) {
+  return udigits(y < 0 ? -(uint64_t)y : (uint64_t)y);
 }
 
 static void test_mul_int64(long n) {
@@ -1024,6 +1037,61 @@ static void test_mul_int64(long n) {
   }
 }
 
+/* the same for da_mul_uint64, with y up to 2^64 - 1: products in
+   decade 20, from y above 10^19, take da_round_wide's two divisions */
+static void test_mul_uint64(long n) {
+  for (long i = 0; i < n; i++) {
+    da x;
+    uint64_t y = rnd_shr((int)below(64));
+    int z, e = exp_rand();
+    switch (i % 8) {
+    case 0: x = da_rand(); z = between(-60, 60); break;
+    case 1: { /* (2t+1) * 5 = 10t + 5, a midpoint, in every decade */
+      int k = (int)below(19);
+      x = either_sign(
+        enc(2 * (LO + below(UINT64_C(20000000000000000) - LO)) + 1, e));
+      y = 5 * mpz_get_ui(pow10z[k]);
+      z = between(-20, 260) - e - k;
+      break;
+    }
+    case 2: /* decade 20: y above 10^19, x near the top of a decade */
+      x = either_sign(enc(coin() ? sd_edge() : HI - below(HI / 2), e));
+      y = UINT64_MAX
+          - below(UINT64_MAX - UINT64_C(10000000000000000000));
+      z = coin() ? between(-3, 3) : between(-40, 4) - e - 20;
+      break;
+    case 3: /* subnormal results and underflow */
+      x = either_sign(enc(coin() ? sd_edge() : sd_rand(), e));
+      z = between(-20, 4) - e - udigits(y);
+      break;
+    case 4: /* near overflow */
+      x = either_sign(enc(coin() ? sd_edge() : sd_rand(), e));
+      z = 254 + between(-3, 3) - e - udigits(y);
+      break;
+    case 5: /* a subnormal operand */
+      x = either_sign((da){below(LO)});
+      z = between(-20, 160);
+      break;
+    case 6: /* edges of decades: HI * m, LO * m, 10^19 m */
+      x = either_sign(enc(sd_edge(), e));
+      y = (uint64_t)between(1, 18) * mpz_get_ui(pow10z[below(19)]);
+      z = between(-3, 3);
+      break;
+    default: { /* special values and the ends of the ranges */
+      static const uint64_t ys[] = {0, 1, UINT64_C(1) << 63, UINT64_MAX,
+                                    UINT64_C(10000000000000000000)};
+      x = coin() ? special_rand() : da_rand();
+      if (coin()) y = ys[below(5)];
+      z = coin() ? between(-30000, 30000) : between(-1, 1) * 30000;
+      break;
+    }
+    }
+    ROUNDING(check3("mul_uint64", x, (da){y},
+                    (da){(uint64_t)(int64_t)z}, da_mul_uint64(x, y, z),
+                    o_mul_uint64(x, y, z)));
+  }
+}
+
 /* 2x against x * 2 from the exact rational: any x, 2 sd around
    DECADE_HI, its gap and the gap's midpoint, and at exp 254, where
    past the midpoint 2x overflows */
@@ -1040,6 +1108,476 @@ static void test_twice(long n) {
     }
     ROUNDING(check1("twice", x, da_twice(x), o_mul_int64(x, 2, 0)));
   }
+}
+
+/* ---- the accumulator ---- */
+
+/* q = the signed value of a finite x */
+static void q_signed(mpq_t q, da x) {
+  q_of(q, mag(x.r));
+  if (x.r & SIGN) mpq_neg(q, q);
+}
+
+/* the da nearest to the signed q, a zero having the sign neg */
+static da o_nearest(const mpq_t q, int neg) {
+  mpq_t a;
+  mpq_init(a);
+  mpq_abs(a, q);
+  da d = signed_da(nearest(a, 0), mpq_sgn(q) ? mpq_sgn(q) < 0 : neg);
+  mpq_clear(a);
+  return d;
+}
+
+/* a key that orders the non-NaN representations as their values */
+static int64_t key(da x) {
+  return x.r & SIGN ? -(int64_t)mag(x.r) : (int64_t)x.r;
+}
+
+static da acc_fma(da x, da y, da z) {
+  da_acc a;
+  da_acc_mul(&a, x, y);
+  da_acc_add_da(&a, z);
+  return da_of_acc(&a);
+}
+
+/* √(x y + z), NaN when negative, ±0 with the sign rule of a sum */
+static da acc_fma_sqrt(da x, da y, da z) {
+  da_acc a;
+  da_acc_mul(&a, x, y);
+  da_acc_add_da(&a, z);
+  return da_acc_sqrt(&a);
+}
+
+static da o_fma_sqrt(da x, da y, da z) {
+  mpq_t q, t;
+  mpq_inits(q, t, NULL);
+  q_signed(q, x);
+  q_signed(t, y);
+  mpq_mul(q, q, t);
+  q_signed(t, z);
+  mpq_add(q, q, t);
+  int sg = mpq_sgn(q);
+  da d = sg < 0 ? (da){DA_R_NAN}
+       : sg == 0 ? (da){(x.r ^ y.r) & z.r & SIGN}
+       : (da){nearest(q, 1)};
+  mpq_clears(q, t, NULL);
+  return d;
+}
+
+/* √(x² + y² + z²), the two smaller squares added first: x and y when
+   z is NULL, and otherwise the three ordered by magnitude */
+static da acc_hypot(da x, da y, const da *z) {
+  da_acc a, b;
+  if (z) {
+    da v[3] = {x, y, *z};
+    for (int i = 0; i < 2; i++)
+      for (int j = 0; j < 2 - i; j++)
+        if (mag(v[j].r) > mag(v[j + 1].r)) {
+          da t = v[j]; v[j] = v[j + 1]; v[j + 1] = t;
+        }
+    da_acc_mul(&a, v[0], v[0]);
+    da_acc_mul(&b, v[1], v[1]);
+    da_acc_add(&a, &b);
+    da_acc_mul(&b, v[2], v[2]);
+    da_acc_add(&a, &b);
+  }
+  else {
+    da_acc_mul(&a, x, x);
+    da_acc_mul(&b, y, y);
+    da_acc_add(&a, &b);
+  }
+  return da_acc_sqrt(&a);
+}
+
+static da o_hypot(da x, da y, const da *z) {
+  mpq_t q, t;
+  mpq_inits(q, t, NULL);
+  q_of(q, mag(x.r));
+  mpq_mul(q, q, q);
+  q_of(t, mag(y.r));
+  mpq_mul(t, t, t);
+  mpq_add(q, q, t);
+  if (z) {
+    q_of(t, mag(z->r));
+    mpq_mul(t, t, t);
+    mpq_add(q, q, t);
+  }
+  da d = mpq_sgn(q) ? (da){nearest(q, 1)} : (da){0};
+  mpq_clears(q, t, NULL);
+  return d;
+}
+
+/* the exponent field of a finite x, 0 for the subnormals */
+static int field(da x) {
+  return mag(x.r) < LO ? 0 : (int)((mag(x.r) - LO) >> EXP_SHIFT);
+}
+
+/* a finite operand of a sum, with the exponent field e or subnormal */
+static da term(int e) {
+  if (e < 0) e = 0;
+  if (e > 254) e = 254;
+  switch (below(4)) {
+  case 0: return either_sign(enc(sd_shaped(), e));
+  case 1: return either_sign(mk(1 + below(999), e));
+  case 2: return either_sign((da){below(LO)});
+  default: return either_sign(normal_rand(e));
+  }
+}
+
+/* x × y + z through the accumulator, with the results of da_fma, which
+   rounds once too, and its inexact flag; its square root, and the
+   hypotenuses of two and three values, all correctly rounded */
+static void test_acc_fma(long n) {
+  for (long i = 0; i < n; i++) {
+    da x, y, z;
+    int e1, e2;
+    switch (i % 6) {
+    case 0: x = da_rand(); y = da_rand(); z = da_rand(); break;
+    case 1: /* the rounding error of a product */
+      x = finite_rand();
+      y = finite_rand();
+      z = da_neg(da_mul(x, y));
+      if (coin()) z = coin() ? da_succ(z) : da_pred(z);
+      break;
+    case 2: /* wide exponent gaps in both directions */
+      x = either_sign(normal_rand(exp_rand()));
+      y = either_sign(normal_rand(exp_rand()));
+      z = either_sign(normal_rand(exp_rand()));
+      break;
+    case 3: /* z large, the product at half a unit of z or nearby */
+      e1 = between(17, 254);
+      z = either_sign(enc(coin() ? sd_edge() : sd_rand(), e1));
+      x = either_sign(mk(5, e1 - 1 - (int)below(3)));
+      y = either_sign(mk(1 + below(3) * 4, BIAS));
+      if (coin()) x = coin() ? da_succ(x) : da_pred(x);
+      break;
+    case 4: /* small products and subnormal results */
+      x = either_sign((da){below(LO)});
+      y = either_sign(normal_rand(between(100, 200)));
+      z = either_sign(coin() ? (da){below(LO)}
+                             : normal_rand(between(0, 20)));
+      break;
+    default: /* overflow region */
+      exps(&e1, &e2, 1, 372, 384);
+      x = either_sign(normal_rand(e1));
+      y = either_sign(normal_rand(e2));
+      z = either_sign(normal_rand(between(240, 254)));
+      break;
+    }
+    ROUNDING(check3("acc fma", x, y, z, acc_fma(x, y, z),
+                    o_fma(x, y, z)));
+    if (mag(x.r) < INF && mag(y.r) < INF && mag(z.r) < INF)
+      ROUNDING(check3("acc fma sqrt", x, y, z, acc_fma_sqrt(x, y, z),
+                      o_fma_sqrt(x, y, z)));
+    /* y near x or anywhere, and z anywhere */
+    x = finite_rand();
+    y = coin() ? finite_rand() : term(field(x) + between(-20, 20));
+    z = finite_rand();
+    ROUNDING(check2("acc hypot", x, y, acc_hypot(x, y, NULL),
+                    o_hypot(x, y, NULL)));
+    ROUNDING(check2("hypot", x, y, da_hypot(x, y),
+                    o_hypot(x, y, NULL)));
+    ROUNDING(check3("acc hypot3", x, y, z, acc_hypot(x, y, &z),
+                    o_hypot(x, y, &z)));
+  }
+}
+
+/* da_acc_set_da: any x back from da_of_acc, -0 and NaN payloads
+   included, with the flag down, and as the first operand of an
+   addition and of a square root, which give the results of da_add
+   and da_sqrt: one addition of two da has one fraction at most */
+static void test_acc_set(long n) {
+  for (long i = 0; i < n; i++) {
+    da x = i % 8 ? da_rand() : either_sign((da){0}), y;
+    switch (i % 3) {
+    case 0: y = da_rand(); break;
+    case 1: /* cancellations */
+      y = da_neg(x);
+      if (coin()) y = coin() ? da_succ(y) : da_pred(y);
+      break;
+    default: /* exponents near that of x */
+      y = mag(x.r) < INF ? term(field(x) + between(-20, 20))
+                         : da_rand();
+      break;
+    }
+    da_acc a;
+    da_acc_set_da(&a, x);
+    ROUNDING(check1("acc set", x, da_of_acc(&a), x));
+    ROUNDING(check1("acc set sqrt", x, da_acc_sqrt(&a), o_sqrt(x)));
+    da_acc_add_da(&a, y);
+    ROUNDING(check2("acc set add", x, y, da_of_acc(&a), o_add(x, y)));
+  }
+}
+
+#define TERMS 40
+
+/* Sums and dot products of TERMS terms at most, with exponents
+   within a spread from 0 to the whole range, cancellations provoked by
+   the negation of the partial sum rounded, and infinities and NaNs.
+   The accumulator holds the exact sum within one unit of m per
+   addition, a unit being below 1.2e-37 of the largest magnitude it
+   held: the result is the nearest da to a value within that bound of
+   the exact sum, whose nearest da it is when the inexact flag, in the
+   build that raises it, stays down. A sum of accumulators adds the
+   second half to the first, and doublings add one to itself. */
+static void test_acc_sum(long n) {
+  static const int spreads[] = {0, 2, 6, 20, 60, 400};
+  mpq_t sum, q, t, big, tol;
+  mpq_inits(sum, q, t, big, tol, NULL);
+  for (long i = 0; i < n; i++) {
+    int nt = 1 + (int)below(TERMS), spread = spreads[below(6)];
+    int e0 = between(-20, 274 - spread), half = (int)below(nt + 1);
+    int specials = below(8) == 0;
+    int doublings = coin() ? 0 : (int)below(140);
+    da_acc a = {0}, b = {0}, p;
+    /* the special value of the oracle in each range, if any */
+    da state[2] = {{0}, {0}};
+    int special[2] = {0, 0};
+    mpq_set_ui(sum, 0, 1);
+    mpq_set_ui(big, 0, 1);
+    for (int k = 0; k < nt; k++) {
+      da_acc *r = k < half ? &a : &b;
+      int product = coin();
+      da x, y = {0};
+      if (specials && below(4) == 0) {
+        x = special_rand();
+        product = 0;
+      }
+      else if (k > 0 && below(6) == 0) {
+        /* cancel the partial sum of this range, rounded */
+        x = da_neg(da_of_acc(r));
+        if (mag(x.r) >= INF) x = term(e0);
+        product = 0;
+      }
+      else if (product) {
+        int ex = e0 + (int)below(spread + 1);
+        int ey = between(0, 254);
+        x = term(ey);
+        y = term(ex + BIAS - ey);
+      }
+      else
+        x = term(e0 + BIAS + (int)below(spread + 1));
+      if (product) {
+        da_acc_mul(&p, x, y);
+        da_acc_add(r, &p);
+      }
+      else
+        da_acc_add_da(r, x);
+      /* the oracle: the specials as the library adds them, finite
+         values going into the exact sum */
+      if (mag(x.r) >= INF || product && mag(y.r) >= INF) {
+        da v = product ? o_mul(x, y) : x;
+        int h = k >= half;
+        state[h] = special[h] ? o_add(state[h], v) : v;
+        special[h] = 1;
+        continue;
+      }
+      q_signed(q, x);
+      if (product) {
+        q_signed(t, y);
+        mpq_mul(q, q, t);
+      }
+      mpq_add(sum, sum, q);
+      mpq_abs(t, q);
+      if (mpq_cmp(t, big) > 0) mpq_set(big, t);
+      mpq_abs(t, sum);
+      if (mpq_cmp(t, big) > 0) mpq_set(big, t);
+    }
+    /* the first range takes the second, and the specials are those of
+       da_add on the special values of the two */
+    da_acc_add(&a, &b);
+    da st = special[0] && special[1] ? o_add(state[0], state[1])
+          : special[0] ? state[0] : state[1];
+    for (int k = 0; k < doublings && (special[0] | special[1]); k++)
+      st = o_add(st, st);
+    for (int k = 0; k < doublings; k++) da_acc_add(&a, &a);
+    mpq_set_ui(t, 1, 1);
+    mpz_mul_2exp(mpq_numref(t), mpq_numref(t), (mp_bitcnt_t)doublings);
+    mpq_mul(sum, sum, t);
+    mpq_mul(big, big, t);
+    da_inexact = o_inexact = 0;
+    da got = da_of_acc(&a);
+    int flag = da_inexact;
+    checks++;
+    if (special[0] | special[1]) {
+      if (likely(got.r == st.r)) continue;
+      failure("acc sum", "wrong special");
+      show("got", got);
+      show("want", st);
+      printf("  seed index %ld\n", i);
+      stop();
+    }
+    /* the bound: (nt + doublings + 2) units of 1.2e-37 big */
+    mpq_set_ui(tol, 12 * (unsigned long)(nt + doublings + 2), 100);
+    mpq_mul(tol, tol, big);
+    mpz_mul(mpq_denref(tol), mpq_denref(tol), pow10z[36]);
+    mpq_canonicalize(tol);
+    mpq_sub(q, sum, tol);
+    da lo = o_nearest(q, 0);
+    mpq_add(q, sum, tol);
+    da hi = o_nearest(q, 0);
+    /* an exact zero sum is +0, the accumulators starting at +0 */
+    o_inexact = 0;
+    da want = o_nearest(sum, 0);
+    int exact = !o_inexact;
+    if (likely(key(lo) <= key(got) && key(got) <= key(hi)
+               && (!inexact_arith || flag
+                   || got.r == want.r && exact)))
+      continue;
+    failure("acc sum", "outside the bound or wrong flag");
+    show("got", got);
+    show("want", want);
+    show("lo", lo);
+    show("hi", hi);
+    printf("  terms %d, spread %d, e0 %d, doublings %d, flag %d, "
+           "exact %d\n", nt, spread, e0, doublings, flag, exact);
+    stop();
+  }
+  mpq_clears(sum, q, t, big, tol, NULL);
+}
+
+/* The accumulator as da_acc.c lays it out, white-box: the sign, the
+   exponent field f = E + 284, the sticky bit s and m. */
+typedef struct { int neg, f, s; mpz_t m; } acc_parts;
+static mpz_t q_num_tmp;
+
+static void acc_decode(acc_parts *p, const da_acc *a) {
+  p->neg = a->ex >> 63;
+  p->f = (int)((uint32_t)a->ex >> 1);
+  p->s = (int)(a->ex & 1);
+  mpz_import(p->m, 2, -1, sizeof a->m[0], 0, 0, a->m);
+}
+
+/* whether two fractions meet in the addition of a to r, by the rules
+   of da_acc.c: the coarser operand is scaled up by 10^k, k <= d being
+   the largest with 10^k <= 2^(127-w) for its bit width w, unless it is
+   inexact, and the finer one is divided by the rest of the gap d. r
+   is the coarser one when the units are equal, whose sign is put in
+   *neg. */
+static int acc_meet(const acc_parts *r, const acc_parts *a, int *neg) {
+  int fr = r->f, fa = a->f;
+  if (mpz_sgn(r->m) == 0 && !r->s) fr = fa;
+  if (mpz_sgn(a->m) == 0 && !a->s) fa = fr;
+  const acc_parts *c = fr >= fa ? r : a, *f = fr >= fa ? a : r;
+  *neg = c->neg;
+  int d = fr >= fa ? fr - fa : fa - fr, t = f->s, k = 0;
+  if (d > 0 && !c->s) {
+    mpz_t room;
+    mpz_init(room);
+    int w = (int)mpz_sizeinbase(c->m, 2);
+    if (w <= 127) {
+      mpz_ui_pow_ui(room, 2, (unsigned long)(127 - w));
+      while (k < d && mpz_cmp(pow10z[k + 1], room) <= 0) k++;
+    }
+    mpz_clear(room);
+  }
+  if (d - k > 0 && !mpz_divisible_p(f->m, pow10z[d - k])) t = 1;
+  return c->s & t;
+}
+
+/* After each operation, (m, s) holds the exact value v: v = m units of
+   10^(f-284) when s is 0, and m < |v| < m + 1 when s is 1, as long as
+   no two fractions have met. Past that, v is within E of that
+   interval, E being the sum of those of the operands, which doubles it
+   when r is added to itself, plus one unit at each meeting, the unit
+   being then never finer than at the meeting. A meeting leaves m odd
+   when the result has the sign of the coarser operand, and even
+   otherwise, unless a sum of the same signs carries, which raises f
+   by one: the coarser operand, inexact, was not scaled. */
+static void test_acc_bracket(long n) {
+  mpq_t v, w, q, lo, hi, err, erra;
+  mpq_inits(v, w, q, lo, hi, err, erra, NULL);
+  acc_parts pr, pa;
+  mpz_inits(pr.m, pa.m, NULL);
+  for (long i = 0; i < n; i++) {
+    int e0 = between(30, 250), spread = coin() ? 0 : (int)below(60);
+    da_acc r = {0};
+    mpq_set_ui(v, 0, 1);
+    mpq_set_ui(err, 0, 1);
+    for (int step = 0; step < 30; step++) {
+      da_acc a = {0};
+      da x = term(e0 + (int)below(spread + 1)), y, z;
+      int op = (int)below(7);
+      mpq_set_ui(erra, 0, 1);
+      switch (op) {
+      case 0: /* a da */
+        da_acc_add_da(&a, x);
+        q_signed(w, x);
+        break;
+      case 1: case 2: /* a product, or one made inexact by a finer z */
+        y = term(BIAS - (int)below(20));
+        da_acc_mul(&a, x, y);
+        q_signed(w, x);
+        q_signed(q, y);
+        mpq_mul(w, w, q);
+        if (op == 2) {
+          z = term(field(x) - 20 - (int)below(60));
+          da_acc_add_da(&a, z);
+          q_signed(q, z);
+          mpq_add(w, w, q);
+        }
+        break;
+      case 5: /* a da finer than the unit of r, dividing it or not */
+        x = term(e0 - 20 - (int)below(60));
+        da_acc_add_da(&a, x);
+        q_signed(w, x);
+        break;
+      case 3: /* r itself */
+        a = r;
+        mpq_set(w, v);
+        mpq_set(erra, err);
+        break;
+      default: /* the partial sum rounded, negated: a cancellation */
+        y = da_neg(da_of_acc(&r));
+        if (mag(y.r) < INF) x = y; /* r stays finite */
+        da_acc_add_da(&a, x);
+        q_signed(w, x);
+        break;
+      }
+      acc_decode(&pr, &r);
+      acc_decode(&pa, &a);
+      int cneg, meet = acc_meet(&pr, &pa, &cneg);
+      int same = pr.neg == pa.neg;
+      int f0 = pr.f > pa.f ? pr.f : pa.f;
+      da_acc_add(&r, &a);
+      mpq_add(v, v, w);
+      acc_decode(&pr, &r);
+      /* the unit q, and the values that (m, s) stands for, within err:
+         [m, m + 1] units, open when err is 0 */
+      mpz_set_ui(q_num_tmp, 1);
+      set_q(q, q_num_tmp, pr.f - 284);
+      mpq_add(err, err, erra);
+      if (meet) mpq_add(err, err, q);
+      int exact = mpq_sgn(err) == 0;
+      mpq_set_z(lo, pr.m);
+      mpq_set_z(hi, pr.m);
+      if (pr.s) mpz_add_ui(mpq_numref(hi), mpq_numref(hi), 1);
+      mpq_mul(lo, lo, q);
+      mpq_mul(hi, hi, q);
+      if (pr.neg) {
+        mpq_swap(lo, hi);
+        mpq_neg(lo, lo);
+        mpq_neg(hi, hi);
+      }
+      mpq_sub(lo, lo, err);
+      mpq_add(hi, hi, err);
+      int ok = !pr.s ? exact && mpq_equal(lo, v)
+             : exact ? mpq_cmp(lo, v) < 0 && mpq_cmp(v, hi) < 0
+             : mpq_cmp(lo, v) <= 0 && mpq_cmp(v, hi) <= 0;
+      int odd = !meet || same && pr.f != f0
+                || mpz_odd_p(pr.m) == (pr.neg == cneg);
+      checks++;
+      if (likely(ok && odd)) continue;
+      failure("acc bracket", ok ? "parity of m after a meeting"
+                                : "value outside (m, s)");
+      printf("  op %d, step %d, meet %d, s %d, f %d, neg %d\n", op,
+             step, meet, pr.s, pr.f, pr.neg);
+      gmp_printf("  m %Zd\n  v %Qd\n", pr.m, v);
+      stop();
+    }
+  }
+  mpz_clears(pr.m, pa.m, NULL);
+  mpq_clears(v, w, q, lo, hi, err, erra, NULL);
 }
 
 static const int modes[] = {
@@ -1321,7 +1859,13 @@ int main(int argc, char **argv) {
   section("compare", test_compare, n);
   section("fma", test_fma, n);
   section("mul_int64", test_mul_int64, n);
+  section("mul_uint64", test_mul_uint64, n);
   section("twice", test_twice, n);
+  section("acc fma", test_acc_fma, n);
+  section("acc sum", test_acc_sum, n);
+  mpz_init(q_num_tmp);
+  section("acc bracket", test_acc_bracket, n);
+  section("acc set", test_acc_set, n);
   section("remainder", test_remainder, n);
   section("quantize", test_quantize, n);
   section("int64_of_da", test_int64_of_da, n);

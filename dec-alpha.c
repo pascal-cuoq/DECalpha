@@ -76,16 +76,18 @@ NOINLINE uint64_t da_root(ulll x) {
    the decade of the smallest m of that width, 2^(w-1), is the answer or
    one below it. That decade is floor((w-1) × log10(2) - log10(DECADE_LO)),
    that is floor((1233 × w - 65140.4) / 4096) within 2^-12, and 65141
-   gives it exactly for every width up to 119. m reaches the start of
-   the decade above, DECADE_LO × 10^(j+1), when m × 10^-(j+1) >=
-   DECADE_LO for j below 0, and when m >= 10 × DECADE_LO × 10^j above,
-   10^20 not fitting in 64 bits.
+   gives it exactly for every width up to 128. m reaches the start of
+   the decade above, DECADE_LO × 10^(j+1), when m × 10^(1-j) >=
+   100 × DECADE_LO for j below 2, the product being below 2^60, and
+   when m >= 1000 × DECADE_LO × 10^(j-2) above, 10^20 not fitting in
+   64 bits. Widths 126 to 128 are in decade 22, the last, whose top
+   would be 4.0e38, above 2^128: they need no compare.
    Its steps depend on one another, costing more than a loop that
    scales by 10 once or twice: the operations whose operands span a few
    decades keep their loops. */
 /*@
-  requires 0 < m < DECADE_LO * 100000000000000000000;
-  ensures -16 <= \result <= 19;
+  requires 0 < m;
+  ensures -16 <= \result <= 22;
 */
 static inline int decade(ulll m) {
   uint64_t hi = m >> 64;
@@ -95,8 +97,9 @@ static inline int decade(ulll m) {
      I don't know of any compiler that doesn't generate an arithmetic
      shift. Much less for the 64-bit platforms that this library is for. */
   int j = (1233 * w - 65141) >> 12;
-  int up = j >= 0 ? m >= (ulll)(10 * DECADE_LO) * da_powers[j]
-                  : (uint64_t)m * da_powers[~j] >= DECADE_LO;
+  int up = j < 2 ? (uint64_t)m * da_powers[1 - j] >= 100 * DECADE_LO
+                 : j < 22
+                   && m >= (ulll)(1000 * DECADE_LO) * da_powers[j - 2];
   return j + up;
 }
 
@@ -294,17 +297,19 @@ static da da_round_any_exp(ulll m, uint64_t p, int exp,
    result being infinite or zero when out of range. fma passes exp down
    to -34, and strtoda, clamping its decimal exponent, down to -159: m
    has at most 20 digits, so any exp below -35 underflows to zero.
-   da_mul_int64 passes the exponent it is given, from -30000 to
-   30254: the decade of its m is 19 at most and -16 at least, so any exp
-   below -35 underflows as well, and any above 270 overflows.
+   da_mul_int64 and da_mul_uint64 pass the exponent they are given,
+   from -30000 to 30254: the decade of their m is 20 at most and -16 at
+   least, so any exp below -35 underflows as well, and any above 270
+   overflows.
    da_of_uint64_and_exp and da_of_int64_and_exp pass e + 142, within the
-   same range, with m below 2^64. A zero m, which they all may pass but
-   fma, whose zero has its own sign rule, gives the zero of that sign.
+   same range, with m below 2^64. da_of_acc passes m of up to 128 bits,
+   in decade 22 at most, and exps from -142 to 2^30. A zero m, which they
+   all may pass but fma, whose zero has its own sign rule, gives the
+   zero of that sign.
    NOINLINE keeps that test here: GCC would otherwise split it off and
    copy it into each caller, which would then call the rest instead of
    jumping to it. x86-64.S replaces it and the two conversions on
    x86-64. */
-/*@ requires 0 <= m < DECADE_LO * 100000000000000000000; */
 NOINLINE da da_round_wide(ulll m, int exp, uint64_t sign) {
   if (m == 0) return (da){sign};
   // the power of ten that brings m into a decade, or exp up to 0 for a
@@ -325,22 +330,28 @@ NOINLINE da da_round_wide(ulll m, int exp, uint64_t sign) {
     uint64_t sd = (uint64_t)m * da_powers[-j];
     if (sd <= DECADE_HI) return da_wrap(sd, exp + j, sign);
   }
-  // 10^j exceeds 64 bits only for a subnormal result, j being then up
-  // to 35: m is divided by 10^17 first, into a quotient that fits in 64
-  // bits, m being below 10^17 × 2^64, then by 10^(j-17). As in
-  // da_round_any_exp, a nonzero remainder of the first division adds a
-  // tenth to the dividend of the second, 10^(j-17) being even.
+  // 10^j exceeds 64 bits from j = 20, up to 38 for a subnormal result
+  // from decade 22: m is divided by 10^k first, k = min(j - 2, 19),
+  // into a quotient q of 65 bits at most, 2^128 being below 2 × 10^19
+  // × 2^64, then by 10^(j-k) as q | (rem != 0), the round to odd of
+  // m / 10^k: with 2 digits or more left to drop, the midpoints are
+  // even multiples of the unit of q, and the open interval between two
+  // multiples holds none.
   if (j > 19) {
-    uint64_t q, r;
+    int k = j < 21 ? j - 2 : 19;
+    uint64_t p = da_powers[k];
 #ifdef X86_64_DIVQ
-    X86_64_DIVQ(q, r, m >> 64, m, da_powers[17]);
+    // the high word of m holds p once at most, which a compare and a
+    // subtraction take out, leaving a high word below p
+    uint64_t hi = m >> 64, top = hi >= p, q, r;
+    X86_64_DIVQ(q, r, hi - (-top & p), m, p);
+    m = ((ulll)top << 64 | q) | (r != 0);
 #else
-    q = m / da_powers[17];
-    r = m - (ulll)q * da_powers[17];
+    ulll q = m / p;
+    m = q | (m != q * p);
 #endif
-    m = (ulll)q * 10 + (r != 0);
-    j -= 16;
-    exp += 16;
+    j -= k;
+    exp += k;
   }
   return da_round(m, da_powers[j], exp + j, sign);
 }
@@ -655,24 +666,41 @@ da da_mul(da dx, da dy) {
   return (da){s | DA_R_INFINITY};
 }
 
-/* x × y × 10^e with a single rounding. The product of the significand
-   by the magnitude of y is exact in 128 bits and may be in any decade
-   from 1 to DECADE_HI × 2^63, which is below DECADE_LO × 10^20: one
-   lookup of its decade, then at most one multiplication or one division
-   by a power of ten, as in fma. y is a positive zero when it is 0. */
+#endif
+
+/* x × y × 10^e with a single rounding, y being of magnitude my and of
+   the sign of sy. The product of the significand by my is exact in
+   128 bits and may be in any decade from 1 to DECADE_HI × 2^64, which
+   is below DECADE_LO × 10^21: one lookup of its decade, then at most
+   one multiplication or one division by a power of ten, as in fma,
+   but for decade 20, which only a my above 10^19 reaches and which
+   takes two divisions. y is a positive zero when my is 0. */
 /*@ requires -30000 <= e <= 30000; */
-da da_mul_int64(da dx, int64_t y, int e) {
+static inline da da_mul_magnitude(da dx, uint64_t my, uint64_t sy,
+                                  int e) {
   uint64_t x = dx.r, posx = x & ~SIGN_MASK;
-  uint64_t s = (x ^ (uint64_t)y) & SIGN_MASK;
+  uint64_t s = (x ^ sy) & SIGN_MASK;
   if (posx >= DA_R_INFINITY) {
     if (posx > DA_R_INFINITY) return dx;
     // inf × 0
-    if (y == 0) return (da){DA_R_NAN};
+    if (my == 0) return (da){DA_R_NAN};
     return (da){s | DA_R_INFINITY};
   }
-  da_parts xp = da_split(posx);
-  ulll m = (ulll)xp.sd * (y < 0 ? -(uint64_t)y : (uint64_t)y);
-  return da_round_wide(m, xp.exp + e, s);
+  uint64_t sd;
+  int exp = split(posx, &sd) - EXP_MIN;
+  return da_round_wide((ulll)sd * my, exp + e, s);
+}
+
+/*@ requires -30000 <= e <= 30000; */
+da da_mul_uint64(da dx, uint64_t y, int e) {
+  return da_mul_magnitude(dx, y, 0, e);
+}
+
+#ifndef X86_64_ASM
+/*@ requires -30000 <= e <= 30000; */
+da da_mul_int64(da dx, int64_t y, int e) {
+  uint64_t my = y < 0 ? -(uint64_t)y : (uint64_t)y;
+  return da_mul_magnitude(dx, my, (uint64_t)y, e);
 }
 
 /* x times the constant K = c × 2^-(56+t) × 10^e, c being a Q64 fraction

@@ -35,16 +35,7 @@ typedef struct { uint64_t r; } da;
               : DA_R_((uint64_t)(m), e)))
 #define DA_R_ABS_(m) ((m) < 0 ? -(uint64_t)(m) : (uint64_t)(m))
 /* 0, after static assertions. A no-match in _Generic rejects floating
-   types. e must be from -142 to 128: -142 <= e is false for an
-   unsigned e, so the lower bound is e + 142 >= 0 tested by wrapping
-   around in unsigned long long, the widest type that _Generic accepts,
-   which only the upper bound, tested in the type of e, tells apart
-   from an unsigned e near ULLONG_MAX. These bounds exclude no normal
-   value and keep the exponent field of DA_R_ from -16 to 270. With the
-   field negative, the sum wraps around below DA_DECADE_LO or above
-   DA_R_MAX, and with the field above 254 it is above DA_R_MAX, so that
-   a normal is exactly a sum from DA_DECADE_LO to DA_R_MAX, one
-   unsigned comparison: */
+   types. e must be from -142 to 128. */
 #define DA_R_CHECK_(m, e) \
   0 * sizeof(struct { \
     _Static_assert(DA_R_INT_(m) && DA_R_INT_(e), \
@@ -86,20 +77,22 @@ typedef struct { uint64_t r; } da;
   (m) >= (DA_DECADE_LO + (p) - 1) / (p) \
   ? ((uint64_t)(e) - (k) + 142 << 55) + (m) * (p) :
 
-/* The representations of -0, which DA_R cannot give, of 10^-142,
-   DA_DECADE_LO × 10^-142 and DA_DECADE_HI × 10^112, the smallest
-   subnormal, the smallest normal and the largest finite value, named
-   after DBL_TRUE_MIN, DBL_MIN and DBL_MAX, of the infinities and of
-   the NaN of the invalid operations. A negative value is its
-   magnitude with the bit 1 << 63 set. These are integers rather than
-   compound literals of type da, which in C11 cannot initialize an
-   object of static storage duration, and whose address is valid only
-   in the block that contains them:
-   static const da inf = {DA_R_INFINITY}; */
+/* The DA_R macros below are integers rather than compound literals of
+   type da, which in C11 cannot initialize an object of static storage
+   duration, and whose address is valid only in the block that
+   contains them. */
+
+/* The representations of -0, which DA_R cannot give */ 
 #define DA_R_MINUS_ZERO (UINT64_C(1) << 63)
-#define DA_R_TRUE_MIN UINT64_C(1)
+
+#define DA_R_TRUE_MIN UINT64_C(1) /* 1E-142 */
+   
+/* 4.003199668773775E-142, smallest positive normal: */
 #define DA_R_MIN DA_DECADE_LO
+
+/* 4.0031996687737742E128, largest positive normal: */
 #define DA_R_MAX (UINT64_C(0x7f00000000000000) + DA_DECADE_HI)
+   
 #define DA_R_INFINITY (UINT64_C(0x7f80000000000000) + DA_DECADE_LO)
 #define DA_R_MINUS_INFINITY \
   (UINT64_C(0xff80000000000000) + DA_DECADE_LO)
@@ -194,6 +187,37 @@ da da_sqrt(da x);
 /* x * y + z with a single rounding, as IEEE 754's fusedMultiplyAdd. */
 da da_fma(da x, da y, da z);
 
+/* An accumulator, for sums of products rounded once at the end:
+   m × 10^E, m of 128 bits, with a sticky bit, or an infinity or NaN;
+   {0} is +0. */
+typedef struct { uint64_t m[2], ex; } da_acc;
+
+/* *r = x × y, exactly. */
+void da_acc_mul(da_acc *r, da x, da y);
+
+/* *r += *a, r and a possibly the same: exact while m has room, and
+   otherwise truncated at the unit of m, the sticky bit set. With both
+   operands inexact after alignment, it errs by one unit, at most
+   1.2e-37 of the largest magnitude held, not of the result. */
+void da_acc_add(da_acc *r, const da_acc *a);
+
+/* *r = x, exactly, -0 and the payload of a NaN included. */
+void da_acc_set_da(da_acc *r, da x);
+
+/* *r += x, as da_acc_add. */
+void da_acc_add_da(da_acc *r, da x);
+
+/* *a rounded to the nearest da: x × y + z gives da_fma's result. */
+da da_of_acc(const da_acc *a);
+
+/* The square root of *a, rounded to the nearest da: √(x² + y²) is
+   correctly rounded, NaN for a negative value. */
+da da_acc_sqrt(const da_acc *a);
+
+/* √(x² + y²), correctly rounded; +inf when x or y is infinite, even
+   beside a NaN, as IEEE 754's hypot. */
+da da_hypot(da x, da y);
+
 /* x - n × y for the integer n nearest x / y, ties to even, as IEEE
    754's remainder. The result is exact, never raising the inexact flag,
    and at most |y| / 2 in magnitude; when zero, it has the sign of x. A
@@ -210,6 +234,11 @@ da da_remainder(da x, da y);
    in this minimalistic library. */
 /*@ requires -30000 <= e <= 30000; */
 da da_mul_int64(da x, int64_t y, int e);
+
+/* The same for an unsigned y, whose one more bit carries constants of
+   20 digits up to 18446744073709551615. */
+/*@ requires -30000 <= e <= 30000; */
+da da_mul_uint64(da x, uint64_t y, int e);
 
 /* x times K = c × 2^-(56+t) × 10^e, rounded once, K being a constant the
    caller prepares: c from 2^63 to 2^64 - 1, t from 0 to 3, and e

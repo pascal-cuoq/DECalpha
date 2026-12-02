@@ -121,12 +121,11 @@ extern const uint64_t da_powers[20];
 /*@ requires 0 <= exp < EXP_INFNAN; */
 da da_of_uint64_and_biased_exp(uint64_t i, int exp, uint64_t sign);
 
-/* The closest DEC α value to m * 10^(exp-142) for any m below
-   DECADE_LO * 10^20 and any exp, infinite or zero when out of range,
-   with the sign given, also for m = 0: the rounding of da_mul_int64,
-   and of da_mul_q64 for a negative exponent. Defined in dec-alpha.c,
-   or in x86-64.S on x86-64. */
-/*@ requires 0 <= m < DECADE_LO * 100000000000000000000; */
+/* The closest DEC α value to m * 10^(exp-142) for any m and any exp,
+   infinite or zero when out of range, with the sign given, also for
+   m = 0: the rounding of da_mul_int64, of da_mul_q64 for a negative
+   exponent, and of da_of_acc. Defined in dec-alpha.c, or in x86-64.S
+   on x86-64. */
 da da_round_wide(ulll m, int exp, uint64_t sign);
 
 /* The inexact flag, raised where results are rounded when the file

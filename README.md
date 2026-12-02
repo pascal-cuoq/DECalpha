@@ -191,49 +191,44 @@ integers the representations transformed by
 ## The library
 
 The library is the files `dec-alpha.c`, `da_printing.c`,
-`da_sincos.c` and `da_log.c`, with their interface in `dec-alpha.h`
-and what they share among themselves in `da_internal.h`, and `demo.c`
-is a program that shows it off. On x86-64 ELF targets and x86-64
-macOS, `da_add`, `da_sub`, `da_mul`, `da_div`, `da_fma`, `da_sqrt`,
-`da_quantize`, `da_remainder`, `da_min` and `da_max`, with the
-rounding that they end in, `da_twice`, `da_neg`, `da_abs` and
-`da_copysign`, `da_succ` and `da_pred`, `da_compare` and
-`da_total_order`, the conversions `da_of_uint64`, `da_of_int64`,
-`da_of_uint64_and_exp`, `da_of_int64_and_exp`, `int64_of_da` and
-`int64_and_exp_of_da`, `da_ilogb`, `strtoda` and `da_to_string`, and
-`da_mul_int64`, `da_mul_q64` and the functions that call them with a
-constant, `da_ln_of_log10`, `da_degrees_of_radians` and
-`da_radians_of_degrees`, come instead from `x86-64.S` (on macOS from
-`x86-64-macOS.S`, generated from it), written in assembly, unless the
-C files are compiled with `DA_INEXACT` (see below), since the assembly
-does not raise the flag.
-`dec-alpha.c` holds the arithmetic, the comparisons and the conversions
-from and to strings. The library uses no binary floating point:
-`da_sqrt`, `da_asin` and `da_acos` take their square roots in
-integers, so that no result depends on the rounding mode of the
-processor, and no flag of `<fenv.h>` is ever raised.
+`da_sincos.c`, `da_log.c` and `da_acc.c`, with their interface in
+`dec-alpha.h` and what they share among themselves in `da_internal.h`,
+and `demo.c` is a program that shows it off. On x86-64 ELF targets and
+x86-64 macOS, the core functions are provided as assembly code that's
+smaller than GCC or Clang produce at -Oz and faster than what they
+produce at -O2. The source for editing is in `x86-64.S` (for technical
+reasons, on macOS from `x86-64-macOS.S`, generated from it by simple
+pre-processing, is compiled).
 
-`da_printing.c` holds everything that writes to a stream or
-allocates, so that programs that need neither can leave it out. The
-locale is ignored both when printing and when parsing.
+The file `dec-alpha.c`, or the assembly file if applicable, holds the
+arithmetic, the comparisons and the conversions from and to strings.
+The library uses no binary floating point: `da_sqrt`, `da_acc_sqrt`,
+`da_asin` and `da_acos` come with their own square root implementation
+using integer operations only, so that no result depends on the
+rounding mode of the processor, and no flag of `<fenv.h>` is ever
+raised.
+
+`da_printing.c` holds everything that writes to a stream or allocates,
+so that programs that need neither can leave it out. The locale is
+ignored both when printing and when parsing.
 
 The library needs a 128-bit unsigned integer type for the products of
 two significands and the quotients of such products: C23's
 `unsigned _BitInt(128)` when the compiler provides it, which Clang 14
-and later do on every target, and GCC 14 and later on IA-32, x86-64 and
-little-endian AArch64, joined in GCC 16 by 32-bit ARM and RISC-V, in any
-language mode, and otherwise the `__uint128_t` extension of older GCC
-and Clang, from GCC 4.6 and Clang 3.3 on, which only 64-bit targets
-provide.
+and later do on every target, and GCC 14 and later on IA-32, x86-64
+and little-endian AArch64, joined in GCC 16 by 32-bit ARM and RISC-V,
+in any language mode, and otherwise the `__uint128_t` extension of
+older GCC and Clang, from GCC 4.6 and Clang 3.3 on, which only 64-bit
+targets provide.
 
 With either type, the 64×64→128 multiplication compiles to one or two
-instructions on 64-bit processors. The division does not compile to the
-processor's 128/64→64 division, which faults when the quotient exceeds
-64 bits: compilers cannot prove that it does not, and call the 128-bit
-division of their runtime library instead, `__udivti3` in libgcc and
-in compiler-rt. That routine reaches the same instruction when the
-divisor fits in 64 bits, as every divisor of the library does, a
-subnormal result being divided in two steps when its power of ten
+instructions on 64-bit processors. The division does not compile to
+the processor's 128/64→64 division, which faults when the quotient
+exceeds 64 bits: compilers cannot prove that it does not, and call the
+128-bit division of their runtime library instead, `__udivti3` in
+libgcc and in compiler-rt. That routine reaches the same instruction
+when the divisor fits in 64 bits, as every divisor of the library
+does, a result being divided in two steps when its power of ten
 exceeds 64 bits, and the call costs a few cycles over the instruction
 alone.
 
@@ -259,14 +254,14 @@ is invalid after it. It declares the functions:
 * `da_of_uint64_and_exp(uint64_t m, int e)` and
   `da_of_int64_and_exp(int64_t m, int e)`, which round `m` × 10^`e` for
   any `e` from −30000 to 30000;
-* `int64_and_exp_of_da(da x)`, the inverse of `da_of_int64_and_exp`,
-  which returns the significand `m` of the representation with the
-  sign of `x`, and its exponent `e`, in a struct `da_int64_and_exp`:
-  `x` is exactly `m` × 10^`e`, every finite `x` but −0 comes back from
-  `da_of_int64_and_exp(m, e)`, and `m` keeps its trailing zeros, 1
-  being 10^16 × 10^−16. Infinities and NaNs have `e` = 113, beyond
-  the 112 of the largest finite value, which the macro
-  `DA_INT64_AND_EXP_EXCEPTIONAL(p)` tests;
+* `int64_and_exp_of_da(da x)`, the inverse function of
+  `da_of_int64_and_exp`, which returns the significand `m` of the
+  representation with the sign of `x`, and its exponent `e`, in a
+  struct `da_int64_and_exp`: `x` is exactly `m` × 10^`e`, every finite
+  `x` but −0 comes back from `da_of_int64_and_exp(m, e)`, and `m`
+  keeps its trailing zeros, 1 being 10^16 × 10^−16. Infinities and
+  NaNs have `e` = 113, beyond the 112 of the largest finite value,
+  which the macro `DA_INT64_AND_EXP_EXCEPTIONAL(p)` tests;
 * `da_ilogb(da x)`, ⌊log10 |`x`|⌋, the exponent of `x` in scientific
   notation, as IEEE 754's `logB` with an integer result. It is not
   a straight offset of the `e` above because of subnormals, and
@@ -291,12 +286,24 @@ is invalid after it. It declares the functions:
   A zero result has the sign of `x`;
 * `da_mul_int64(da x, int64_t y, int e)`, `x` × `y` × 10^`e` with a
   single rounding: the product by an integer, or by a constant of 18 or
-  19 digits, more than a `da` holds;
+  19 digits, more than a `da` holds, and
+  `da_mul_uint64(da x, uint64_t y, int e)`, the same for an unsigned
+  `y`, of up to 20 digits;
 * `da_mul_q64(da x, int e, int t, uint64_t c)`, `x` × K with a
   single rounding, for a constant K = `c` × 2^−(56+`t`) × 10^`e`
   prepared beforehand. The contract of this function is quite
   convoluted, it is intended for statically prepared constants. The
   library uses it for conversions between radians and degrees;
+* `da_acc_set_da`, `da_acc_mul`, `da_acc_add`, `da_acc_add_da`,
+  `da_of_acc` and `da_acc_sqrt`, in `da_acc.c`, an accumulator
+  `da_acc` for sums of products rounded once at the end: a 128-bit
+  significand with a sticky bit, or an infinity or NaN, `{0}` being
+  +0. Products are exact, and so are sums while the significand has
+  room; `x` × `y` + `z` gives `da_fma`'s result, and √(`x`² + `y`²)
+  is correctly rounded;
+* `da_hypot(da x, da y)`, also in `da_acc.c`, IEEE 754's `hypot`,
+  correctly rounded: +inf when `x` or `y` is infinite, even beside a
+  NaN;
 * `da_twice(da x)`, 2 times `x`, as `da_add(x, x)` gives it but faster;
 * `da_quantize(da x, int e, int mode)`, `x` rounded to a multiple of
   10^`e`, which is IEEE 754's `quantize` without the restriction on the
@@ -419,7 +426,10 @@ is invalid after it. It declares the functions:
 `da_inexact` is IEEE 754's inexact flag as a sticky thread-local
 variable: the library raises it when a result differs from the exact
 one, the infinities of overflow and the zeros of underflow included,
-and never clears it. A program that cares clears it before a
+and never clears it. The exits of the accumulator also raise it when
+it has dropped nonzero digits that later terms cancelled exactly: the
+accumulator cannot tell, and stays marked inexact. A flag left down
+still proves the result exact. A program that cares clears it before a
 computation and reads it after; one that does not can ignore it. A
 division by zero or an invalid operation leaves it alone, their
 infinity or NaN being the defined result, not a rounded one.
@@ -427,6 +437,9 @@ infinity or NaN being the defined result, not a rounded one.
 Raising the flag is a compile-time option, taken file by file:
 `dec-alpha.c` compiled with `DA_INEXACT` defined raises it in the
 operations and in the conversions from integers and strings,
+`da_acc.c` compiled with the same macro in `da_of_acc`,
+`da_acc_sqrt` and `da_hypot`, and in `da_acc_add` and `da_acc_add_da`
+when the exponent of the accumulator overflows,
 `da_sincos.c` and `da_log.c` compiled with the same macro raise it in
 their functions, and `da_printing.c` compiled with `DA_INEXACT_PRINTF`
 defined raises it in `da_snprintf` and `da_asprintf` when the
@@ -434,8 +447,9 @@ precision drops nonzero digits. A file compiled without its macro
 never touches the flag. The variable and its declaration exist in
 every build, so that a program compiles against the same header
 whatever the choice, which is made when linking: the Makefile builds
-`dec-alpha-inexact.o`, `da_sincos-inexact.o`, `da_log-inexact.o` and
-`da_printing-inexact.o` beside the plain objects. The option costs a
+`dec-alpha-inexact.o`, `da_sincos-inexact.o`, `da_log-inexact.o`,
+`da_acc-inexact.o` and `da_printing-inexact.o` beside the plain
+objects. The option costs a
 store per rounded result, one to three nanoseconds per operation on a
 current processor.[^tls]
 

@@ -193,26 +193,32 @@ for the scaling it needs.
     divisor's significand.
 
   - `da_round_wide` serves `strtoda`, `da_fma`, `da_mul_int64`,
-    `da_of_uint64_and_exp` and `da_of_int64_and_exp`, whose exact
-    results can land anywhere over
-    dozens of decades: a parsed 19-digit mantissa with an arbitrary
-    exponent, a 128-bit product plus addend that may have cancelled
-    massively, the product of a significand by an integer of 1 to 19
-    digits, which is all that `da_mul_int64` computes before it, or
-    an integer with any exponent, which the two `_and_exp` conversions
-    pass on unchanged. A loop would be too
-    long here, so it uses the decade lookup. It also owns cases the
-    others never meet: a result already exact, finished with a single
-    64-bit multiply and no division, which matters for fma and for the
-    product by a small integer, and a subnormal result whose divisor
-    exceeds 64 bits and is built from two table entries. Its
-    exponent floor of -34 comes from the fma alignment: an addend
-    scaled up by 10^33 to meet the product of two subnormals, then by
-    10 more to make room for the sticky digit. `strtoda`, which clamps
-    its decimal exponent to ±300, passes exponents down to -159, and
-    `da_mul_int64` and the `_and_exp` conversions down to about -30000,
-    but the underflow test turns everything below -35 into zero before
-    the exponent is used.
+    `da_mul_uint64`, `da_of_uint64_and_exp`, `da_of_int64_and_exp`
+    and the exits of the accumulator, whose exact results can land
+    anywhere over dozens of decades: a parsed 19-digit mantissa with
+    an arbitrary exponent, a 128-bit product plus addend that may
+    have cancelled massively, the product of a significand by an
+    integer of 1 to 19 digits, or 20 for `da_mul_uint64`, which is
+    all that the two products compute before it, or an integer with
+    any exponent, which the two `_and_exp` conversions pass on
+    unchanged, or the 128-bit significand of an accumulator, up to
+    decade 22. A loop would be too long here, so it uses the decade
+    lookup. It also owns cases the others never meet: a result
+    already exact, finished with a single 64-bit multiply and no
+    division, which matters for fma and for the product by a small
+    integer, and a divisor 10^j that exceeds 64 bits, for an
+    accumulator, a product by an unsigned integer above 10^19 or a
+    subnormal result, up to 10^38: m is divided by 10^min(j-2, 19)
+    first, a high word holding 10^19 once at most, and the quotient,
+    with its low bit set when the remainder is not zero, by the
+    rest, 10^2 or more, which the round to odd needs to give the
+    nearest. Its exponent floor of -34 comes from the fma alignment:
+    an addend scaled up by 10^33 to meet the product of two
+    subnormals, then by 10 more to make room for the sticky digit.
+    `strtoda`, which clamps its decimal exponent to ±300, passes
+    exponents down to -159, and the two products and the `_and_exp`
+    conversions down to about -30000, but the underflow test turns
+    everything below -35 into zero before the exponent is used.
 
   - `da_of_uint64_and_biased_exp`, declared in `da_internal.h`, is
     effectively a fourth front-end for `da_round`. It is the fast path

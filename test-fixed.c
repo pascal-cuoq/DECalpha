@@ -1303,6 +1303,160 @@ static void test_nan(void) {
   expect("copysign to nan", da_copysign(b, a), (da){b.r ^ SIGN});
 }
 
+/* ---- the accumulator: specials, zeros, the exits at their edges,
+   and the inexact flag. Some cases set the fields as da_acc.c lays
+   them out: the sign at bit 63, E + 284 in bits 1 to 30, the sticky
+   bit at bit 0. ---- */
+
+static da_acc acc_raw(uint64_t hi, uint64_t lo, int e, int s) {
+  return (da_acc){{lo, hi}, (uint64_t)(e + 284) << 1 | (uint64_t)s};
+}
+
+static void test_acc(int arith) {
+  da a = {NAN_R + 5}, b = {(NAN_R + 9) | SIGN}, one = val("1");
+  da inf = {DA_R_INFINITY}, minf = {DA_R_MINUS_INFINITY};
+  da_acc r = {0}, p;
+  expect("acc +0", da_of_acc(&r), (da){0});
+  expect("acc sqrt +0", da_acc_sqrt(&r), (da){0});
+  da_acc_mul(&r, (da){SIGN}, one);
+  da_acc_add_da(&r, (da){SIGN});
+  expect("acc -0 + -0", da_of_acc(&r), (da){SIGN});
+  expect("acc sqrt -0", da_acc_sqrt(&r), (da){SIGN});
+  da_acc_add_da(&r, (da){0});
+  expect("acc -0 + +0", da_of_acc(&r), (da){0});
+  /* da_acc_set_da keeps -0, a NaN's payload and sign, and the
+     infinities */
+  da_acc_set_da(&r, (da){SIGN});
+  expect("acc set -0", da_of_acc(&r), (da){SIGN});
+  expect("acc set -0 sqrt", da_acc_sqrt(&r), (da){SIGN});
+  da_acc_add_da(&r, (da){SIGN});
+  expect("acc set -0 + -0", da_of_acc(&r), (da){SIGN});
+  da_acc_set_da(&r, b);
+  expect("acc set nan", da_of_acc(&r), b);
+  da_acc_set_da(&r, minf);
+  expect("acc set -inf", da_of_acc(&r), minf);
+  da_acc_add_da(&r, val("1E100"));
+  expect("acc set -inf + 1e100", da_of_acc(&r), minf);
+  da_acc_mul(&r, val("-3"), val("7"));
+  da_acc_add_da(&r, val("21"));
+  expect("acc -21 + 21", da_of_acc(&r), (da){0});
+  da_acc_add_da(&r, val("-2"));
+  expect("acc sqrt -2", da_acc_sqrt(&r), (da){DA_R_NAN});
+  r = (da_acc){{0}, 0};
+  da_acc_add_da(&r, a);
+  da_acc_add_da(&r, b);
+  expect("acc nan first", da_of_acc(&r), a);
+  da_acc_mul(&r, one, b);
+  da_acc_mul(&p, a, one);
+  da_acc_add(&r, &p);
+  expect("acc nan of r first", da_of_acc(&r), b);
+  expect("acc sqrt nan", da_acc_sqrt(&r), b);
+  da_acc_mul(&r, inf, (da){0});
+  da_acc_add_da(&r, b);
+  expect("acc inf * 0 before nan", da_of_acc(&r), (da){DA_R_NAN});
+  da_acc_mul(&r, inf, val("-2"));
+  expect("acc inf * -2", da_of_acc(&r), minf);
+  expect("acc sqrt -inf", da_acc_sqrt(&r), (da){DA_R_NAN});
+  da_acc_add_da(&r, val("1E100"));
+  expect("acc -inf + 1e100", da_of_acc(&r), minf);
+  da_acc_add_da(&r, inf);
+  expect("acc -inf + inf", da_of_acc(&r), (da){DA_R_NAN});
+  da_acc_mul(&r, val("1E100"), val("1E100"));
+  da_acc_add_da(&r, inf);
+  expect("acc 1e200 + inf", da_acc_sqrt(&r), inf);
+  da_acc_mul(&r, val("1E100"), val("1E100"));
+  expect("acc 1e200", da_of_acc(&r), inf);
+  expect("acc sqrt 1e200", da_acc_sqrt(&r), val("1E100"));
+  /* hypotenuses and fma, exact */
+  da_inexact = 0;
+  da_acc_mul(&r, val("3"), val("3"));
+  da_acc_mul(&p, val("-4"), val("-4"));
+  da_acc_add(&r, &p);
+  expect("acc hypot 3 4", da_acc_sqrt(&r), val("5"));
+  da_acc_mul(&p, val("12"), val("12"));
+  da_acc_add(&r, &p);
+  expect("acc hypot 3 4 12", da_acc_sqrt(&r), val("13"));
+  da_acc_add(&r, &r);
+  expect("acc 2 * 169", da_of_acc(&r), val("338"));
+  expect_flag("acc exact", 0);
+  /* a cancellation down to m = 0 with s set: below one unit of
+     10^-38, taken as one unit by da_acc_sqrt */
+  da_inexact = 0;
+  da_acc_mul(&r, one, one);
+  da_acc_add_da(&r, val("1E-100"));
+  da_acc_mul(&p, val("-1"), one);
+  da_acc_add(&r, &p);
+  expect("acc 1 + 1e-100 - 1", da_of_acc(&r), val("1E-38"));
+  expect("acc sqrt 1 + 1e-100 - 1", da_acc_sqrt(&r), val("1E-19"));
+  expect_flag("acc 1 + 1e-100 - 1", arith);
+  /* M shifted beyond (2^64 - 1)^2, whose root is 2^64 - 1 all the
+     same */
+  da_inexact = 0;
+  r = acc_raw(UINT64_C(0x3fffffffffffffff), UINT64_MAX, 0, 0);
+  expect("acc sqrt 2^126 - 1", da_acc_sqrt(&r),
+         val("9.2233720368547758E18"));
+  r = acc_raw(UINT64_C(0x0fffffffffffffff), UINT64_MAX, 0, 0);
+  expect("acc sqrt 2^124 - 1", da_acc_sqrt(&r),
+         val("4.6116860184273879E18"));
+  r = acc_raw(UINT64_C(0x03ffffffffffffff), UINT64_MAX, 0, 0);
+  expect("acc sqrt 2^122 - 1", da_acc_sqrt(&r),
+         val("2.3058430092136940E18"));
+  expect_flag("acc sqrt 2^122 - 1", arith);
+  /* 10^40 + 10^-10 - 10^-10: exact, but the digits dropped by the
+     first addition leave the accumulator marked inexact */
+  da_inexact = 0;
+  r = (da_acc){{0}, 0};
+  da_acc_add_da(&r, val("1E40"));
+  da_acc_add_da(&r, val("1E-10"));
+  da_acc_add_da(&r, val("-1E-10"));
+  expect("acc 1e40 + 1e-10 - 1e-10", da_of_acc(&r), val("1E40"));
+  expect_flag("acc 1e40 + 1e-10 - 1e-10", arith);
+  /* da_acc_set_da replaces m, high word included, and the sticky
+     bit: exact again */
+  da_inexact = 0;
+  da_acc_set_da(&r, val("7E-130"));
+  expect("acc set over inexact", da_of_acc(&r), val("7E-130"));
+  da_acc_add_da(&r, val("-3E-130"));
+  expect("acc set over inexact - 3e-130", da_of_acc(&r),
+         val("4E-130"));
+  expect_flag("acc set over inexact", 0);
+  /* amounts in cents, exact */
+  da_inexact = 0;
+  r = (da_acc){{0}, 0};
+  da_acc_add_da(&r, val("1512365.00"));
+  da_acc_mul(&p, val("5.11"), val("6.55957"));
+  da_acc_add(&r, &p);
+  da_acc_add_da(&r, val("-0.01"));
+  expect("acc amounts", da_of_acc(&r), val("1512398.5094027"));
+  expect_flag("acc amounts", 0);
+  /* E reaching 2^30 - 284 overflows */
+  da_inexact = 0;
+  r = acc_raw(UINT64_MAX, UINT64_MAX, (1 << 30) - 285, 0);
+  da_acc_add(&r, &r);
+  expect("acc overflow of E", da_of_acc(&r), inf);
+  expect_flag("acc overflow of E", arith);
+  r = acc_raw(UINT64_MAX, UINT64_MAX, (1 << 30) - 286, 1);
+  r.ex |= SIGN;
+  da_acc_add(&r, &r);
+  expect("acc below the overflow of E", da_of_acc(&r), minf);
+  expect("acc sqrt below the overflow of E", da_acc_sqrt(&r),
+         (da){DA_R_NAN});
+  /* da_hypot: an infinity wins over a NaN, -0 squares to +0 */
+  expect("hypot -inf nan", da_hypot(minf, b), inf);
+  expect("hypot nan inf", da_hypot(a, inf), inf);
+  expect("hypot nan nan", da_hypot(a, b), a);
+  expect("hypot 1 nan", da_hypot(one, b), b);
+  expect("hypot -0 -0", da_hypot((da){SIGN}, (da){SIGN}), (da){0});
+  expect("hypot -3 0", da_hypot(val("-3"), (da){0}), val("3"));
+  da_inexact = 0;
+  expect("hypot 5 -12", da_hypot(val("5"), val("-12")), val("13"));
+  expect_flag("hypot 5 -12", 0);
+  /* squares beyond the largest da, a result within range */
+  expect("hypot 1e120 1e120", da_hypot(val("1E120"), val("1E120")),
+         val("1.4142135623730950E120"));
+  expect_flag("hypot 1e120 1e120", arith);
+}
+
 /* ---- da_snprintf and da_asprintf: the conversions of printf on exact
    decimals, with ties to even, truncation and invalid specifications.
    ---- */
@@ -1677,6 +1831,7 @@ static void test_inexact(void) {
   }
   test_int64_of_da(arith);
   test_int64_and_exp(arith);
+  test_acc(arith);
   for (size_t i = 0; i < sizeof multiplied / sizeof *multiplied; i++) {
     da x = val(multiplied[i].x);
     snprintf(what, sizeof what, "mul_int64 %s %" PRId64 " %d",

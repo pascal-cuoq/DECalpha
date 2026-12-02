@@ -912,13 +912,13 @@ Lof_exp_wide:
 
 /* da da_round_wide(ulll m, int exp, uint64_t sign): m * 10^(exp-142)
    rounded to the nearest da, ties to even, infinite or zero when out
-   of range, for any m below DECADE_LO * 10^20 and any exp, m in
-   rsi:rdi, exp in edx, sign in rcx. An m at most DECADE_HI is exact
-   at an exp of the representation, which Lnarrow, after da_wrap,
-   settles; Lwide_exp takes the other exps. A larger m is rounded
-   by da_round, entered past its moves, at the decade j' of m, from 0
-   to 19, unless the result is subnormal or zero, which Lclamp
-   settles. */
+   of range, for any m and any exp, m in rsi:rdi, exp in edx, sign in
+   rcx. An m at most DECADE_HI is exact at an exp of the
+   representation, which Lnarrow, after da_wrap, settles; Lwide_exp
+   takes the other exps. A larger m is rounded by da_round, entered
+   past its moves, at the decade j' of m, from 0 to 19, unless the
+   result is subnormal or zero, which Lclamp settles; Lwide_top
+   takes the m of 116 bits or more, in decades 19 to 22. */
         .globl  _da_round_wide
 L_da_round_wide:
         .set    _da_round_wide, L_da_round_wide
@@ -939,18 +939,21 @@ Lround_wide_big:
         // the decade of m is j or j + 1, j that of the least m of its
         // bit width w, 2^(w-1): floor((w-1) log10(2) - log10(DECADE_LO)),
         // that is floor((1233 w - 65140.4) / 4096) within 2^-12, and
-        // (1233 (w-1) - 63908) >> 12 for every width up to 119
+        // (1233 (w-1) - 63908) >> 12 for every width up to 128
         bsrq    %rdi, %rcx
         bsrq    %rsi, %rax
         leal    64(%rax), %eax
         cmovnzl %eax, %ecx
-        // ecx = w - 1, from 55 to 118, bsr setting ZF for a zero hi,
+        // ecx = w - 1, from 55 to 127, bsr setting ZF for a zero hi,
         // and leaving rax as it was, written above from m, rather
         // than waiting for an older value
         imull   $1233, %ecx, %ecx
         subl    $63908, %ecx
         sarl    $12, %ecx
-        // ecx = j, from 0 to 19, m being above DECADE_HI
+        // ecx = j, from 0 to 22, m being above DECADE_HI
+        cmpl    $19, %ecx
+        jae     Lwide_top
+        // j is 18 at most, and j + 1 within da_powers
         leaq    L_da_powers(%rip), %rax
         movq    (%rax,%rcx,8), %r9      // 10^j
         movl    %edx, %r11d             // exp, for Lclamp
@@ -966,8 +969,7 @@ Lround_wide_big:
         // same DECADE_LO of decade j + 1
         leaq    (%r9,%r9,4), %rax
         leaq    (%rax,%rax), %rax
-        // rax = 10^(j+1), by leas, which leave CF; it wraps for j = 19,
-        // where m, below DECADE_LO 10^20, never reaches T
+        // rax = 10^(j+1), by leas, which leave CF
         cmovcq  %rax, %r9
         // r9 = p = 10^j', j' being the decade of m
         adcl    $0, %ecx
@@ -977,6 +979,82 @@ Lround_wide_big:
         movq    %rsi, %rdx
         movl    %ecx, %esi
         jmp     Lround_divq            // (m, 10^j', exp + j', sign)
+
+Lwide_top:
+        // m is 2^115 or more, in decade j or j + 1, j from 19 to 22.
+        // The start of decade j + 1, DECADE_LO 10^(j+1), is 1000
+        // DECADE_LO 10^(j-2), j being clamped to 21: from 126 bits on,
+        // m is in decade 22, above DECADE_LO 10^22, the last start
+        // below 2^128
+        movl    $21, %eax
+        cmpl    %eax, %ecx
+        cmovgl  %eax, %ecx
+        movl    %edx, %r11d             // exp
+        leaq    L_da_powers(%rip), %rax
+        movq    -16(%rax,%rcx,8), %rax  // 10^(j-2)
+        movabsq $1000 * DECADE_LO, %rdx
+        mulq    %rdx
+        // rdx:rax = T = DECADE_LO 10^(j+1)
+        subq    %rdi, %rax
+        sbbq    %rsi, %rdx
+        // CF = m > T: m is in decade j + 1, T itself being taken as
+        // the top of decade j, as above
+        adcl    $0, %ecx
+        // ecx = j', the decade of m, from 19 to 22
+        movl    %r11d, %eax
+        negl    %eax
+        leal    16(%rcx), %edx
+        cmpl    %edx, %eax
+        jg      Lclamp_zero
+        // m 10^exp is 0.41 units of 10^-142 or more, -exp being at
+        // most j' + 16
+        cmpl    %ecx, %eax
+        cmovgl  %eax, %ecx
+        // ecx = J = max(j', -exp), from 19 to 38, the power of ten to
+        // divide by, -exp for a subnormal result
+        addl    %ecx, %r11d             // exp + J, 0 for a subnormal
+        leaq    L_da_powers(%rip), %rdx
+        cmpl    $19, %ecx
+        je      Lwide_19
+        // 10^J exceeds 64 bits: m is divided by p = 10^k first,
+        // k = min(J - 2, 19), into a quotient q of 65 bits at most,
+        // 2^128 being below 2 p 2^64 for k = 19, and m below DECADE_LO
+        // 10^21 < p 2^64 for k = 18, then by 10^(J-k) as q | (rem !=
+        // 0), the round to odd of m / p: with 2 digits or more left to
+        // drop, the midpoints are even multiples of the unit of q, and
+        // the open interval between two multiples holds none
+        leal    -2(%rcx), %eax
+        movl    $19, %r9d
+        cmpl    %r9d, %eax
+        cmovgl  %r9d, %eax              // k
+        subl    %eax, %ecx
+        movq    (%rdx,%rcx,8), %r9      // 10^(J-k), from 10^2 to 10^19
+        movq    (%rdx,%rax,8), %rcx     // p
+        movq    %rdi, %rax
+        xorl    %edi, %edi
+        movq    %rsi, %rdx
+        subq    %rcx, %rdx
+        cmovbq  %rsi, %rdx
+        setae   %dil
+        // rdi = the 65th bit of q, the high word of m holding p once
+        // at most, and rdx the high word less p if so, below p
+        divq    %rcx
+        movq    %rax, %rcx
+        orq     $1, %rcx
+        testq   %rdx, %rdx
+        cmovnzq %rcx, %rax
+        movq    %rdi, %rdx
+        // rdx:rax = q | (rem != 0)
+        movl    %r11d, %esi
+        jmp     Lround_divq            // (m', 10^(J-k), exp + J, sign)
+
+Lwide_19:
+        // J = 19: m in decade 19, below DECADE_LO 10^20 < 10^19 2^64
+        movq    19 * 8(%rdx), %r9
+        movq    %rdi, %rax
+        movq    %rsi, %rdx
+        movl    %r11d, %esi
+        jmp     Lround_divq            // (m, 10^19, exp + 19, sign)
 
 Lclamp:
         // the result of da_round_wide is subnormal or zero: m rsi:rdi,

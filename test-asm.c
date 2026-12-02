@@ -516,7 +516,6 @@ static void test_of_integer(long n) {
 /* the two functions of rounding of da_internal.h, whose arguments the
    public ones do not all reach */
 static void test_rounding(long n) {
-  const ulll bound = (ulll)LO * da_powers[19] * 10;
   for (long i = 0; i < n; i++) {
     uint64_t sign = coin() ? SIGN : 0, u = u_rand();
     int exp = exp_rand();
@@ -529,17 +528,23 @@ static void test_rounding(long n) {
       results(got, want);
     }
     ulll m;
-    switch (below(4)) {
+    int j;
+    switch (below(5)) {
     case 0: m = rnd128(); m >>= below(128); break;
     case 1: m = sd_rand(); m *= da_powers[below(20)]; break;
-    case 2:
+    case 2: /* next to the edge of a decade, up to decade 22, whose
+               top, above 2^128, gives way to that of decade 21 */
       m = sd_edge();
-      m *= da_powers[below(4)];
+      j = (int)below(23);
+      if (j == 22 && m > ~(ulll)0 / ((ulll)da_powers[19] * 1000))
+        j = 21;
+      m *= j < 20 ? da_powers[j] : (ulll)da_powers[19] * da_powers[j - 19];
       m += below(3);
+      m -= below(2);
       break;
+    case 3: m = ~(ulll)0 - below(5); break;
     default: m = below(4); break;
     }
-    if (m >= bound) m %= bound;
     exp = coin() ? between(-40, 290) : e_rand(0) + BIAS;
     got = da_round_wide(m, exp, sign);
     want = ref_da_round_wide(m, exp, sign);
