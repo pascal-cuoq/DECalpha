@@ -296,6 +296,8 @@ int main(void)
   puts(" (2^0.5)");
   da_print(da_powr(da_compound(rate, 1), strtoda("0.25", NULL)));
   puts(" (what a unit grows to in a quarter at 5% a year)");
+  da_print(da_rootn(strtoda("-0.008", NULL), 3));
+  puts(" (cube root of -0.008, exact)");
   da_print(da_exp(one));
   puts(" (exp(1))");
   da first_exp = da_of_uint64_and_exp(499956676280168, -31);

@@ -419,6 +419,31 @@ static void fr_signed(mpfr_t y, da x) {
   if (mpfr_zero_p(y)) mpfr_setsign(y, y, x.r >> 63, MPFR_RNDN);
 }
 
+/* The n-th root of x, MPFR's root of |n|, inverted when n is
+   negative, whose zeros, infinities and NaNs are IEEE 754's, but for
+   the exact results: x is then the power |n| of a rational, as
+   mpz_root tells, which is the root, or its inverse, exact as
+   q_power tells. */
+static int o_rootn(mpfr_t y, da x, int32_t n) {
+  unsigned long an = n < 0 ? -(unsigned long)n : (unsigned long)n;
+  fr_signed(y, x);
+  mpfr_rootn_ui(y, y, an, MPFR_RNDN);
+  if (n < 0) mpfr_ui_div(y, 1, y, MPFR_RNDN);
+  if (mag(x.r) - 1 >= INF - 1 || mpfr_nan_p(y)) return 0;
+  mpq_t q;
+  mpq_init(q);
+  q_of(q, mag(x.r));
+  int exact = mpz_root(mpq_numref(q), mpq_numref(q), an)
+              && mpz_root(mpq_denref(q), mpq_denref(q), an)
+              && q_power(q, n < 0 ? -1 : 1);
+  if (exact) {
+    if (x.r & SIGN) mpq_neg(q, q);
+    mpfr_set_q(y, q, MPFR_RNDN);
+  }
+  mpq_clear(q);
+  return !exact;
+}
+
 /* y radians in degrees, y times 180 / pi */
 static void in_degrees(mpfr_t y) {
   mpfr_t pi;
@@ -809,6 +834,58 @@ static da da_of_double(double v) {
   return strtoda(buf, NULL);
 }
 
+/* an x and an n for rootn */
+static void arg_rootn(da *x, int32_t *n) {
+  *x = either_sign(normal_rand(exp_rand()));
+  *n = between(-12, 12);
+  switch (below(7)) {
+  case 0: /* anything */
+    *x = any();
+    *n = (int32_t)rnd() >> between(0, 31);
+    return;
+  case 1: /* any x, small n */
+    return;
+  case 2: /* n = -1, where the logarithm weighs the most, with the
+             overflows and underflows */
+    *n = -1;
+    return;
+  case 3: { /* a power n of a short decimal, or next to it: most exact
+               results are there */
+    int d = between(1, 9), k = between(0, 3);
+    uint64_t g = 1 + below(40), p = 1;
+    for (int i = 0; i < d && p < HI; i++) p *= g;
+    *x = da_of_uint64_and_exp(p, -k * d);
+    if (!below(8)) *x = (da){x->r + below(3) - 1};
+    if (d & 1) *x = either_sign(*x);
+    *n = coin() ? d : -d;
+    return;
+  }
+  case 4: /* x next to 1, any n */
+    *x = enc(E16 + below(2 * E15) - E15, BIAS - 16);
+    *n = (int32_t)rnd() >> between(0, 31);
+    return;
+  case 5: /* a subnormal x */
+    *x = either_sign((da){below(LO)});
+    return;
+  case 6: { /* a result next to the top of a decade, where the error
+               of the logarithm weighs the most for a small n */
+    *n = coin() ? -1 : between(-3, 3);
+    if (!*n) *n = 2;
+    char buf[64];
+    mpfr_t r;
+    mpfr_init2(r, PREC);
+    fr_of(r, enc(HI - rnd_shr(34), between(20, 250)));
+    mpfr_pow_si(r, r, *n, MPFR_RNDN);
+    mpfr_snprintf(buf, sizeof buf, "%.25Rg", r);
+    mpfr_clear(r);
+    *x = strtoda(buf, NULL);
+    return;
+  }
+  default: /* any x, any n */
+    *n = (int32_t)rnd() >> between(0, 31);
+  }
+}
+
 /* a pair for powr */
 static void arg_powr(da *x, da *y) {
   /* y log10 x next to the thresholds of overflow and of underflow,
@@ -964,10 +1041,11 @@ static const struct fn {
   {"acos", da_acos, o_acos, arg_arcsine, 0.507, &inexact_sincos},
 };
 
-/* the n of the call of da_compound being checked, the x of the call
+/* the n of the call of da_compound or da_rootn being checked, the x
+   of the call
    of da_atan2, whose y is the argument of check, and the y of the
    call of da_powr */
-static int32_t compound_n;
+static int32_t call_n;
 static da atan2_x, powr_y;
 
 /* the largest error of a section and the argument that produced it */
@@ -1002,8 +1080,8 @@ static void check(const struct fn *f, da x, da got, int flag,
   if (unlikely(why)) {
     failure(f->name, why);
     show("x", x);
-    if (f->f == NULL && f->name[0] == 'c')
-      printf("      n = %" PRId32 "\n", compound_n);
+    if (f->f == NULL && (f->name[0] == 'c' || f->name[0] == 'r'))
+      printf("      n = %" PRId32 "\n", call_n);
     if (f->f == NULL && f->name[0] == 'a') show("and x", atan2_x);
     if (f->f == NULL && f->name[0] == 'p') show("y", powr_y);
     show("got", got);
@@ -1085,27 +1163,36 @@ static void section_trig(long n) {
     report(fns[op].name, n, fns[op].bound, w[op]);
 }
 
-/* n random arguments for da_compound, checked and reported as above,
-   with the n of the largest error */
-static void section_compound(long count) {
-  static const struct fn f = {"compound", NULL, NULL, NULL, 0.508,
-                              &inexact_log};
+/* the functions of an x and an n */
+static const struct fn_n {
+  struct fn fn; /* name, bound and flag */
+  da (*f)(da, int32_t);
+  int (*oracle)(mpfr_t, da, int32_t);
+  void (*arg)(da *, int32_t *);
+} compound = {{"compound", NULL, NULL, NULL, 0.508, &inexact_log},
+              da_compound, o_compound, arg_compound},
+  rootn = {{"rootn", NULL, NULL, NULL, 0.507, &inexact_log},
+           da_rootn, o_rootn, arg_rootn};
+
+/* n random arguments for f, checked and reported as above, with the
+   n of the largest error */
+static void section_n(const struct fn_n *f, long count) {
   struct worst w = {0, (da){0}};
   int32_t wn = 0;
   mpfr_t y;
   mpfr_init2(y, PREC);
   for (long i = 0; i < count; i++) {
     da x;
-    arg_compound(&x, &compound_n);
+    f->arg(&x, &call_n);
     da_inexact = 0;
-    da got = da_compound(x, compound_n);
+    da got = f->f(x, call_n);
     int flag = da_inexact;
     double before = w.err;
-    check(&f, x, got, flag, y, o_compound(y, x, compound_n), &w);
-    if (w.err > before) wn = compound_n;
+    check(&f->fn, x, got, flag, y, f->oracle(y, x, call_n), &w);
+    if (w.err > before) wn = call_n;
   }
   mpfr_clear(y);
-  report(f.name, count, f.bound, w);
+  report(f->fn.name, count, f->fn.bound, w);
   printf("         with n = %" PRId32 "\n", wn);
 }
 
@@ -1189,7 +1276,8 @@ int main(int argc, char **argv) {
   section_trig(n);
   for (size_t i = TAN + 1; i < sizeof fns / sizeof *fns; i++)
     section(&fns[i], n);
-  section_compound(n);
+  section_n(&compound, n);
+  section_n(&rootn, n);
   section_powr(n);
   section_atan2(n);
   printf("math: %ld checks, all passed\n", checks);

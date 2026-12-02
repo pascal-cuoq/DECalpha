@@ -738,6 +738,68 @@ static const struct { const char *op, *x, *y, *z, *want; } cases[] = {
   {"compound", "inf", "-2", NULL, "0"},
   {"compound", "-2", "2", NULL, "nan"},
   {"compound", "-inf", "1", NULL, "nan"},
+  /* rootn, n as the second operand: the zeros, infinities and NaN,
+     exact results, of negative x and odd n too, n = 1 and -1 at the
+     ends of the range, with its overflow, the largest n, and x next
+     to 1 */
+  {"rootn", "5", "0", NULL, "nan"}, {"rootn", "nan", "0", NULL, "nan"},
+  {"rootn", "-nan", "3", NULL, "-nan"},
+  {"rootn", "-8", "2", NULL, "nan"}, {"rootn", "-inf", "2", NULL, "nan"},
+  {"rootn", "0", "3", NULL, "0"}, {"rootn", "-0", "3", NULL, "-0"},
+  {"rootn", "-0", "2", NULL, "0"}, {"rootn", "-0", "-3", NULL, "-inf"},
+  {"rootn", "-0", "-2", NULL, "inf"}, {"rootn", "0", "-2", NULL, "inf"},
+  {"rootn", "inf", "2", NULL, "inf"}, {"rootn", "-inf", "3", NULL, "-inf"},
+  {"rootn", "inf", "-2", NULL, "0"}, {"rootn", "-inf", "-3", NULL, "-0"},
+  {"rootn", "8", "3", NULL, "2"}, {"rootn", "-8", "3", NULL, "-2"},
+  {"rootn", "-0.001", "3", NULL, "-0.1"},
+  {"rootn", "0.0016", "-4", NULL, "5"}, {"rootn", "1024", "10", NULL, "2"},
+  {"rootn", "1e128", "128", NULL, "10"}, {"rootn", "1", "7", NULL, "1"},
+  {"rootn", "0.25", "-1", NULL, "4"},
+  {"rootn", "1e-142", "2", NULL, "1e-71"},
+  {"rootn", "1e-142", "-2", NULL, "1e71"},
+  {"rootn", "4e128", "2", NULL, "2e64"},
+  {"rootn", "4e128", "1", NULL, "4e128"},
+  {"rootn", "3e-142", "1", NULL, "3e-142"},
+  {"rootn", "4e128", "-1", NULL, "2.5e-129"},
+  {"rootn", "1e-142", "-1", NULL, "inf"},
+  {"rootn", "-1e-142", "-1", NULL, "-inf"},
+  {"rootn", "2", "2", NULL, "1.414213562373095"},
+  {"rootn", "2", "3", NULL, "1.2599210498948732"},
+  {"rootn", "3", "-1", NULL, "0.33333333333333333"},
+  {"rootn", "2", "2147483647", NULL, "1.0000000003227718"},
+  {"rootn", "2", "-2147483648", NULL, "0.9999999996772282"},
+  {"rootn", "1e-142", "-2147483648", NULL, "1.0000001522559245"},
+  {"rootn", "1.0000000000000001", "2", NULL, "1.0000000000000001"},
+  {"rootn", "1.0000000000000001", "-1", NULL, "0.9999999999999999"},
+  /* rootnm1: below u = log10(1 + x) / n = 0.3, 10^u - 1, exact when
+     1 + x is 10^(jn), an exact result missed, a monthly rate; from
+     0.3 on the root of 1 + x less 1, exact where it can be, for a
+     negative n too, the largest x, a u of 50.6, where 10^u - 1 was
+     691 units in the last place off, and the special values */
+  {"rootnm1", "99", "2", NULL, "9"}, {"rootnm1", "9999", "4", NULL, "9"},
+  {"rootnm1", "0.21", "2", NULL, "0.1"},
+  {"rootnm1", "0.1025", "2", NULL, "0.05000000000000001"},
+  {"rootnm1", "-0.19", "2", NULL, "-0.09999999999999999"},
+  {"rootnm1", "1e128", "1", NULL, "1e128"},
+  {"rootnm1", "40031996687737742e112", "1", NULL,
+   "4.0031996687737742e128"},
+  {"rootnm1", "3", "2", NULL, "1"}, {"rootnm1", "-0.99", "-1", NULL, "99"},
+  {"rootnm1", "-0.5", "-1", NULL, "1"},
+  {"rootnm1", "1.6020736430218427e101", "2", NULL,
+   "4.0025912144782443e50"},
+  {"rootnm1", "0.05", "12", NULL, "0.004074123783648302"},
+  {"rootnm1", "1e-20", "-1", NULL, "-9.999999999999999e-21"},
+  {"rootnm1", "3e-142", "1", NULL, "2e-142"},
+  {"rootnm1", "0", "3", NULL, "0"}, {"rootnm1", "0", "-3", NULL, "-0"},
+  {"rootnm1", "-0", "-3", NULL, "0"}, {"rootnm1", "nan", "2", NULL, "nan"},
+  {"rootnm1", "-nan", "0", NULL, "-nan"},
+  {"rootnm1", "0.5", "0", NULL, "inf"},
+  {"rootnm1", "-0.5", "0", NULL, "-1"},
+  {"rootnm1", "0", "0", NULL, "nan"}, {"rootnm1", "-1", "3", NULL, "-1"},
+  {"rootnm1", "-1", "-3", NULL, "inf"},
+  {"rootnm1", "-1.5", "3", NULL, "nan"},
+  {"rootnm1", "inf", "2", NULL, "inf"},
+  {"rootnm1", "inf", "-2", NULL, "-1"},
   /* powr: the zeros, infinities and NaN of y log10 x, the first NaN
      returned, then exact results, 10^(y log10 x) elsewhere, a y from
      4003.2 on, which is finite only next to 1, and a y that leaves
@@ -861,6 +923,10 @@ static const struct { const char *op, *x, *y, *z, *want; } cases[] = {
    "-0.036589912771653346"},
   {"compound", "0.12618549665288234", "-2391", NULL,
    "3.9871006979879199e-124"},
+  /* the furthest found of the n-th root, 0.50035 unit in the last
+     place off */
+  {"rootn", "2.4980018419706297e50", "-1", NULL,
+   "4.0031996101776994e-51"},
   /* the furthest of (1 + x)^n found before, 0.50497 and 0.50486 off */
   {"compound", "3.1346178646754917e-6", "94467153", NULL,
    "4.0031013872718992e128"},
@@ -890,7 +956,10 @@ static da apply(const char *op, da x, da y, da z) {
   case 'n': return da_neg(x);
   case 'p': return op[1] == 'o' ? da_powr(x, y) : da_pred(x);
   case 'r': return op[1] == 'a' ? da_radians_of_degrees(x)
-                                 : da_remainder(x, y);
+                 : op[1] == 'o' ? (op[5] ? da_rootnm1 : da_rootn)(
+                                    x, (int32_t)int64_of_da(
+                                    y, 0, DA_TIES_TO_EVEN))
+                 : da_remainder(x, y);
   case 't': return op[1] == 'w' ? da_twice(x) : da_tan(x);
   default: return op[1] == 'q' ? da_sqrt(x) : op[1] == 'i' ? da_sin(x)
                                                            : da_succ(x);
@@ -1748,6 +1817,15 @@ static const struct {
   {"powr", "0.1", "143", NULL, 1}, {"powr", "1.2", "4004", NULL, 1},
   {"powr", "0", "-2", NULL, 0}, {"powr", "2", "inf", NULL, 0},
   {"powr", "0", "0", NULL, 0}, {"powr", "nan", "1", NULL, 0},
+  {"rootn", "8", "3", NULL, 0}, {"rootn", "-0.001", "3", NULL, 0},
+  {"rootn", "0.0016", "-4", NULL, 0}, {"rootn", "4e128", "-1", NULL, 0},
+  {"rootn", "1", "-5", NULL, 0}, {"rootn", "2", "2", NULL, 1},
+  {"rootn", "3", "-1", NULL, 1}, {"rootn", "1e-142", "-1", NULL, 1},
+  {"rootn", "0", "-3", NULL, 0}, {"rootn", "-8", "2", NULL, 0},
+  {"rootn", "inf", "2", NULL, 0},
+  {"rootnm1", "99", "2", NULL, 0}, {"rootnm1", "0.21", "2", NULL, 1},
+  {"rootnm1", "1e128", "1", NULL, 1}, {"rootnm1", "0", "3", NULL, 0},
+  {"rootnm1", "-0.99", "-1", NULL, 0}, {"rootnm1", "3", "2", NULL, 1},
   {"atan2", "1", "1", NULL, 0}, {"atan2", "0", "-5", NULL, 0},
   {"atan2", "-inf", "-inf", NULL, 0}, {"atan2", "1", "inf", NULL, 0},
   {"atan2", "1", "2", NULL, 1}, {"atan2", "1e-142", "1e128", NULL, 1},

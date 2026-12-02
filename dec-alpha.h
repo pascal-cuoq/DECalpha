@@ -521,6 +521,50 @@ da da_compound(da x, int32_t n);
    infinite, as the sign of y log10 x tells. -0 is a zero like +0. */
 da da_powr(da x, da y);
 
+/* The n-th root of x, x^(1/n), IEEE 754's rootn, in da_log.c, the
+   power of ten of log10(x) / n, within 0.507 unit in the last place
+   of the exact value. The results that are DEC α values are exact,
+   such as da_rootn(8, 3), 2, da_rootn(-0.001, 3), -0.1, and
+   da_rootn(0.0016, -4), 5, and the inexact flag, in the build that
+   raises it, is raised for the others, overflows and underflows
+   included, which only n = -1 reaches. n = 0 gives NaN, and so does
+   a negative x when n is even. For a zero x, the result is a zero
+   when n is positive and an infinity when n is negative, and the
+   reverse for an infinite x, with the sign of x when n is odd and
+   + when n is even. */
+da da_rootn(da x, int32_t n);
+
+/* (1 + x)^(1/n) - 1, in da_log.c: the rate r at which a unit grows to
+   1 + x in n periods, da_compound(r, n) being 1 + x. For u =
+   log10(1 + x) / n, it is composed as da_exp10m1(u) when u is below
+   0.3, and from there, where the result is 0.995 or more, as
+   da_rootn(1 + x, n) - 1, each of log10(1 + x), u, 1 + x and the
+   difference being rounded. Below 0.3, its error is at most
+   0.503 + k (0.501 a + 0.5 b) units in the last place of the exact
+   value, for k = u ln 10 / (1 - 10^-u), 1.39 at most, a and b being
+   the ratios of the unit in the last place of log10(1 + x) and of u,
+   relative to their values, to that of the result, 10 at most: 6.75
+   for |u| up to 0.01, as for the monthly rate of a yearly one up to
+   31%, 1.69 there for n = 1 or -1, whose division is exact, 10.52 for
+   a negative result and 14.37 in all. From 0.3 on, it is at most
+   0.5 + 0.507 c + 0.5 d R / (|n| r) for R = 1 + r, c being 1, or 10
+   when a decade begins between r and R, and d the ratio of the
+   relative unit in the last place of 1 + x to that of the result, 10
+   at most: 5.5 for n = 1, whose root is exact, and 15.6 at most
+   however large u is. The largest errors found are 6.17 for
+   |u| up to 0.01, 6.91 below 0.3 and 6.10 from there. The result is
+   exact when each step is, as da_rootnm1(9999, 4), 9, and
+   da_rootnm1(3, 2), 1, but may miss other exact results:
+   da_rootnm1(0.1025, 2) is 0.05000000000000001. The inexact flag is
+   that of the operations, raised unless 1 + x is 10^(jn) for an
+   integer j or x is a zero, -1, an infinity or NaN, an exact result
+   included. x is returned when NaN, an x below -1 gives NaN, and a
+   zero x a zero of the sign of x / n. For x = -1 the result is -1 when
+   n is positive and +inf when negative, and for x = +inf the reverse.
+   n = 0 gives the limit as n goes to +0: +inf for a positive x, -1 for
+   a negative one and NaN for a zero. */
+da da_rootnm1(da x, int32_t n);
+
 /* IEEE 754's inexact flag, sticky and per thread: the library raises it
    when a result differs from the exact one, the infinities of overflow
    and the zeros of underflow included, and never clears it; a program

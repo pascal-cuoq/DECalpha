@@ -387,6 +387,17 @@ is invalid after it. It declares the functions:
 * `da_powr(x, y)`, also in `da_log.c`, `x`^`y` for `x` ≥ 0,
   IEEE 754's `powr`, within 0.507 ULP. The results that are
   representable in DEC α are exact, `da_powr(6.25, 1.5)` being 15.625;
+* `da_rootn(x, n)`, also in `da_log.c`, the `n`-th root of `x` for an
+  `int32_t` `n`, IEEE 754's `rootn`, within 0.507 ULP, negative `x`
+  included when `n` is odd. The results that are representable in
+  DEC α are exact, `da_rootn(-0.001, 3)` being −0.1;
+* `da_rootnm1(x, n)`, also in `da_log.c`, (1 + `x`)^(1/`n`) − 1, the
+  rate at which a unit grows to 1 + `x` in `n` periods, composed of
+  rounded operations: `da_exp10m1` of u = log10(1 + `x`) / `n` below
+  u = 0.3, and from there `da_rootn(1 + x, n)` − 1, whose error does
+  not grow with u as that of 10^u − 1 would, up to 692 ULPs. It is
+  within 6.75 ULPs for |u| up to 0.01, as for a monthly rate, and
+  15.6 everywhere, the largest error found being 6.91;
 * `da_compare`, returning −1, 0, 1 or `DA_UNORDERED` (which is 2, so
   that comparing the result to 0 with `<`, `<=`, `==` or `!=` gives the
   IEEE 754 quiet predicate of that name, and `>` and `>=` are obtained by

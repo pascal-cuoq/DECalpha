@@ -81,7 +81,16 @@ The command `make check` builds and runs four test programs:
     power of ten, and tells an exact result from the root of x that
     the denominator of y asks for, which must be rational, and its
     power as for `da_compound`.
-    `da_atan2` has one too: pairs of any kind, with
+    `da_rootn` shares the section of `da_compound`, with arguments
+    of its own: any x with |n| up to 12, n = -1, where the error of
+    the logarithm weighs the most, x next to 1 with any n,
+    subnormal x, the powers of short decimals, |n| up to 9, and the
+    x whose root is just below the top of a decade, for n from -3 to
+    3. Its
+    oracle is MPFR's root of |n|, inverted for a negative n, and
+    tells an exact result by the roots of the numerator and the
+    denominator of x.
+    `da_atan2` has a section of its own too: pairs of any kind, with
     exponents a few decades apart, with ratios next to 1 and to the
     tangents where the table, its index and the decade of the result
     change, with exponents far apart, a subnormal operand, a zero or

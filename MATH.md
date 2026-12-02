@@ -193,6 +193,7 @@ as the end of the next section tells, and their searches were shorter.
 | `da_log10p1`  | 0.501 | 0.50001 | -0.0766207474649391   |       |
 | `da_log1p`    | 0.501 | 0.50015 | -0.9817424553286648   |       |
 | `da_compound` | 0.508 | 0.50693 |  0.12618549665288234  | -2391 |
+| `da_rootn`    | 0.507 | 0.50035 | 2.4980018419706297E50 |    -1 |
 
 | function   | bound | error   | x                  | y                   |
 |------------|-------|---------|--------------------|---------------------|
@@ -221,6 +222,7 @@ returned, each the neighbor of the nearest value:
 | `da_log10p1(-0.0766207474649391)`         | -0.034619887864544777    |
 | `da_log1p(-0.9817424553286648)`           | -4.0031768777341171      |
 | `da_compound(0.12618549665288234, -2391)` |  3.9871006979879199E-124 |
+| `da_rootn(2.4980018419706297E50, -1)`     |  4.0031996101776994E-51  |
 
 ### The bounds
 
@@ -246,10 +248,11 @@ rounding, and the error of that value is between the two ends
 computed for its argument, within 0.0001 of one of them for some.
 
 The bounds of `da_log10`, `da_exp10`, `da_exp`, `da_exp10m1`,
-`da_expm1`, `da_log10p1`, `da_log`, `da_log1p`, `da_compound` and
-`da_powr` follow instead from the analysis at the top of `da_log.c`,
-which bounds the error of the logarithm by 2^-70.9 of its value and
-that of ten to the x by 1.38e-20 of its value, before the rounding.
+`da_expm1`, `da_log10p1`, `da_log`, `da_log1p`, `da_compound`,
+`da_powr` and `da_rootn` follow instead from the analysis at the top
+of `da_log.c`, which bounds the error of the logarithm by 2^-70.9 of
+its value and that of ten to the x by 1.38e-20 of its value, before
+the rounding.
 For `da_exp10`, that is 0.00056 unit in the last place at most. For
 `da_exp`, y = x log10 e is within 1.09 units of Q118 of its value,
 which moves the result by less than 10^-35 of its value, and the
@@ -299,6 +302,32 @@ now correctly rounded: centring narrows the range of the error, not
 the error of each pair. Then 10 million pairs drawn by
 `test-math-random.c` found 0.50220 at the arguments of the table,
 also next to 1 with a large |y|.
+
+For `da_rootn`, log10(x) / n has the relative error of the
+logarithm, within 2^-70.9, and the division by n, through the
+reciprocal of |n| and a correction by the remainder, adds less than
+2^-86: from 1.19 units of Q64 below its value to 0.95 above for
+n = -1 and 1, where |log10(x) / n| reaches 142.3, and half of that
+for the other n. With the 0.00056 of ten to the x, that is 0.0066
+in all.
+
+`da_rootnm1` is composed, and `dec-alpha.h` gives its error: a bound
+for each of its two modes, 14.37 and 15.6 units in the last place.
+Below u = log10(1 + x) / n = 0.3, it is 10^u - 1 of the rounded u.
+For a large u, that error would be the absolute error of u, up to
+0.75e-14 when n = 2 and u is 40.032 or more, times ln 10 times the
+result: 10^u - 1 at x = 1.6020736430218427E101, n = 2, is 691.58
+units in the last place off, of the 692 that this allows. From 0.3
+on, the root of 1 + x less 1 replaces it. The error was measured
+against MPFR on 21.6 million arguments: rates up to 20%, of either
+sign, over up to 1200 periods, x from 4e-5 to 400 with |n| up to
+100, x from 4e-65 to 4e-5 with any n, x up to 4e126 with n from 1
+to 4, results next to the top of a decade, results R - 1 a decade
+below R, for n from -2 to 6, and x from -1 to -0.5 with n from -6 to
+-1. The largest errors found are 6.17 units in the last place for
+|u| up to 0.01, of the 6.75 there, 1.640 for n = 1 or -1 there, of
+1.69, 5.59 for a negative result, of 10.52, 6.91 for u from 0.01 to
+0.3, at (1 + 1.7453756946970731)^(1/3) - 1, and 6.10 from 0.3 on.
 
 The bounds of `da_atan2`, `da_asin` and `da_acos` follow from the
 analysis at the end of `da_sincos.c`, which takes each truncation as
@@ -404,10 +433,12 @@ asin     bound 0.507, worst 0.50194 at 0.3866534607671543
 acos     bound 0.507, worst 0.50288 at 0.9980133840516895
 compound bound 0.508, worst 0.50460 at 0.035146
          with n = 906
-powr     bound 0.507, worst 0.50167 at 0.9999999999951506
-         with y = -61062805337988.48
-atan2    bound 0.505, worst 0.50188 at -3.340855524418652E-127
-         with x = 4.977992571874423E-112
+rootn    bound 0.507, worst 0.50026 at 2.4980018553938952E-101
+         with n = -1
+powr     bound 0.507, worst 0.50196 at 0.999999999998577
+         with y = -208094144130290.65
+atan2    bound 0.505, worst 0.50199 at -1.1200685214556687E-60
+         with x = 1.6004881786241191E-59
 ```
 
 Instead, an instrumented version of the library records the 128-bit
