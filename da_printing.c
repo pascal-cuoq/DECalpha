@@ -63,7 +63,14 @@ static uint64_t round_drop(uint64_t sd, int drop) {
     INEXACT_PRINTF(1);
     return 0;
   }
+#ifdef X86_64_DIVQ
+  // sd is 2^32 or more unless the value is subnormal, failing the
+  // test of a 32-bit division that Clang would make
+  uint64_t p = da_powers[drop], n, rem;
+  X86_64_DIVQ(n, rem, 0, sd, p);
+#else
   uint64_t p = da_powers[drop], n = sd / p, rem = sd - n * p;
+#endif
   INEXACT_PRINTF(rem != 0);
   return n + (2 * rem > p || 2 * rem == p && (n & 1));
 }

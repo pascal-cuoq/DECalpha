@@ -392,12 +392,10 @@ is invalid after it. It declares the functions:
   included when `n` is odd. The results that are representable in
   DEC α are exact, `da_rootn(-0.001, 3)` being −0.1;
 * `da_rootnm1(x, n)`, also in `da_log.c`, (1 + `x`)^(1/`n`) − 1, the
-  rate at which a unit grows to 1 + `x` in `n` periods, composed of
-  rounded operations: `da_exp10m1` of u = log10(1 + `x`) / `n` below
-  u = 0.3, and from there `da_rootn(1 + x, n)` − 1, whose error does
-  not grow with u as that of 10^u − 1 would, up to 692 ULPs. It is
-  within 6.75 ULPs for |u| up to 0.01, as for a monthly rate, and
-  15.6 everywhere, the largest error found being 6.91;
+  rate at which a unit grows to 1 + `x` in `n` periods, within 0.503
+  ULP: no intermediate rounding, so that `da_rootnm1(0.05, 12)` is
+  0.004074123783648302. The results that are representable in DEC α
+  are exact, `da_rootnm1(0.1025, 2)` being 0.05;
 * `da_compare`, returning −1, 0, 1 or `DA_UNORDERED` (which is 2, so
   that comparing the result to 0 with `<`, `<=`, `==` or `!=` gives the
   IEEE 754 quiet predicate of that name, and `>` and `>=` are obtained by

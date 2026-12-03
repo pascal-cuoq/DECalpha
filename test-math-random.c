@@ -444,6 +444,53 @@ static int o_rootn(mpfr_t y, da x, int32_t n) {
   return !exact;
 }
 
+/* (1 + x)^(1/n) - 1, from expm1(log1p(x) / n), but for the limits
+   that the library documents and for the exact results: 1 + x is
+   then the power |n| of a rational, as mpz_root tells, which is
+   1 + the result, or its inverse, and the result must be a DEC alpha
+   value. */
+static int o_rootnm1(mpfr_t y, da x, int32_t n) {
+  uint64_t r = x.r;
+  if (is_nan(r) || r > (SIGN | DA_R(1, 0)) || (!n && !mag(r))) {
+    mpfr_set_nan(y); /* NaN, below -1, and a zero with n = 0 */
+    return 0;
+  }
+  if (!mag(r)) { /* the zero of the sign of x / n */
+    mpfr_set_zero(y, (r >> 63) ^ (n < 0) ? -1 : 1);
+    return 0;
+  }
+  if (!n || r == (SIGN | DA_R(1, 0)) || r == INF) {
+    if (!(r >> 63) == (n >= 0)) mpfr_set_inf(y, 1);
+    else mpfr_set_si(y, -1, MPFR_RNDN);
+    return 0;
+  }
+  unsigned long an = n < 0 ? -(unsigned long)n : (unsigned long)n;
+  mpq_t q;
+  mpq_init(q);
+  q_of(q, mag(r));
+  if (r & SIGN) mpq_neg(q, q);
+  mpz_add(mpq_numref(q), mpq_numref(q), mpq_denref(q));
+  int exact = mpz_root(mpq_numref(q), mpq_numref(q), an)
+              && mpz_root(mpq_denref(q), mpq_denref(q), an);
+  if (exact) {
+    if (n < 0) mpq_inv(q, q);
+    mpz_sub(mpq_numref(q), mpq_numref(q), mpq_denref(q));
+    int neg = mpq_sgn(q) < 0;
+    mpq_abs(q, q);
+    exact = representable(q);
+    if (neg) mpq_neg(q, q);
+  }
+  if (exact) mpfr_set_q(y, q, MPFR_RNDN);
+  else {
+    fr_of(y, x);
+    mpfr_log1p(y, y, MPFR_RNDN);
+    mpfr_div_si(y, y, n, MPFR_RNDN);
+    mpfr_expm1(y, y, MPFR_RNDN);
+  }
+  mpq_clear(q);
+  return !exact;
+}
+
 /* y radians in degrees, y times 180 / pi */
 static void in_degrees(mpfr_t y) {
   mpfr_t pi;
@@ -886,6 +933,76 @@ static void arg_rootn(da *x, int32_t *n) {
   }
 }
 
+/* the da nearest to (1 + r)^n - 1 */
+static da rate_power(da r, int32_t n) {
+  char buf[64];
+  mpfr_t t;
+  mpfr_init2(t, 1024);
+  fr_of(t, r);
+  mpfr_add_ui(t, t, 1, MPFR_RNDN);
+  mpfr_pow_si(t, t, n, MPFR_RNDN);
+  mpfr_sub_ui(t, t, 1, MPFR_RNDN);
+  mpfr_snprintf(buf, sizeof buf, "%.25Rg", t);
+  mpfr_clear(t);
+  return strtoda(buf, NULL);
+}
+
+/* an x and an n for rootnm1 */
+static void arg_rootnm1(da *x, int32_t *n) {
+  *n = between(-12, 12);
+  switch (below(9)) {
+  case 0: /* anything */
+    *x = any();
+    *n = (int32_t)rnd() >> between(0, 31);
+    return;
+  case 1: /* a rate up to 20 %, with 6 decimals, over up to 1200
+             periods */
+    *x = either_sign(da_of_uint64_and_exp(below(200001), -6));
+    *n = between(-1200, 1200);
+    return;
+  case 2: /* x next to 0, down to the subnormals, any n */
+    *x = either_sign((da){below(enc(LO, BIAS - 15).r)});
+    *n = (int32_t)rnd() >> between(0, 31);
+    return;
+  case 3: /* a large x, a small n */
+    *x = normal_rand(between(BIAS - 2, 254));
+    return;
+  case 4: /* x next to -1 */
+    *x = (da){enc(E16 - 1 - rnd_shr(between(11, 63)), BIAS - 16).r
+              | SIGN};
+    return;
+  case 5: { /* a result next to the top of a decade, where a relative
+               error weighs the most */
+    int e = between(BIAS - 40, BIAS + 30);
+    da r = enc(HI - rnd_shr(34), e);
+    if (e < BIAS - 16) r = either_sign(r);
+    *x = rate_power(r, *n);
+    return;
+  }
+  case 6: { /* u next to 1/32 or -1/32, where the kernel of ten to
+               the x takes over */
+    da r = near(coin() ? "0.07460782832131749" : "-0.06942795907030102",
+                between(-100000, 100000));
+    da t = rate_power(r, *n);
+    *x = (da){t.r + below(5) - 2};
+    return;
+  }
+  case 7: { /* the power of a short decimal, or of an integer, less
+               1, or next to it: most exact results are there */
+    int k = between(0, 16);
+    da r = da_of_uint64_and_exp(1 + below(coin() ? 1000 : 10), -k);
+    if (k) r = either_sign(r);
+    if (!below(4)) r = da_of_uint64_and_exp(1 + below(1 << 20), 0);
+    da t = rate_power(r, *n);
+    *x = !below(8) ? (da){t.r + below(3) - 1} : t;
+    return;
+  }
+  default: /* any x above -1, a moderate n */
+    *x = arg_log10p1();
+    *n = between(-100, 100);
+  }
+}
+
 /* a pair for powr */
 static void arg_powr(da *x, da *y) {
   /* y log10 x next to the thresholds of overflow and of underflow,
@@ -1172,7 +1289,9 @@ static const struct fn_n {
 } compound = {{"compound", NULL, NULL, NULL, 0.508, &inexact_log},
               da_compound, o_compound, arg_compound},
   rootn = {{"rootn", NULL, NULL, NULL, 0.507, &inexact_log},
-           da_rootn, o_rootn, arg_rootn};
+           da_rootn, o_rootn, arg_rootn},
+  rootnm1 = {{"rootnm1", NULL, NULL, NULL, 0.503, &inexact_log},
+             da_rootnm1, o_rootnm1, arg_rootnm1};
 
 /* n random arguments for f, checked and reported as above, with the
    n of the largest error */
@@ -1278,6 +1397,7 @@ int main(int argc, char **argv) {
     section(&fns[i], n);
   section_n(&compound, n);
   section_n(&rootn, n);
+  section_n(&rootnm1, n);
   section_powr(n);
   section_atan2(n);
   printf("math: %ld checks, all passed\n", checks);

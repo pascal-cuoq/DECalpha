@@ -298,6 +298,29 @@ int main(void)
   puts(" (what a unit grows to in a quarter at 5% a year)");
   da_print(da_rootn(strtoda("-0.008", NULL), 3));
   puts(" (cube root of -0.008, exact)");
+
+
+  puts("Microtonal music divides the octave more finely than twelve\n"
+       "semitones. Three examples are Arabic maqam quarter tones, the 31\n"
+       "equal steps of Fokker's organ, and the 53 of Turkish theory. The\n"
+       "unit is the cent, a ratio of 2^(1/1200). How far a cent moves a\n"
+       "pitch is 2^(1/1200) − 1, which starts with three zeros, so\n"
+       "rounding 2^(1/1200) first keeps only 13 digits.\n"
+       "cent_factor = da_rootn(two, 1200):");
+  da cent_factor = da_rootn(two, 1200);
+  da_print(cent_factor);
+  puts("\nComputed this way, the last digits are gone and cannot be recovered:\n"
+       "da_sub(cent_factor, one):");
+  da_print(da_sub(cent_factor, one));
+  puts("\nThe function da_rootnm1 allows to get 17 digits of accuracy.\n"
+       "da_rootnm1(one, 1200):");
+  da cent = da_rootnm1(one, 1200);
+  da_print(cent);
+  puts("\nThis lets us say more accurately that a pitch one cent higher\n"
+       "correspond to adding:");
+  da_print(da_mul((da){DA_R(100, 0)}, cent));
+  puts("% to the frequency of the pitch.\n");	   
+
   da_print(da_exp(one));
   puts(" (exp(1))");
   da first_exp = da_of_uint64_and_exp(499956676280168, -31);

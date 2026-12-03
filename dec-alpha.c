@@ -1017,7 +1017,14 @@ int64_t int64_of_da(da dx, int e, int mode) {
       // 10^19 is more than twice any significand, which rounds the same
       // against any larger power
       if (d > 19) d = 19;
+#ifdef X86_64_DIVQ
+      // xp.sd is 2^32 or more unless x is subnormal, failing the test
+      // of a 32-bit division that Clang would make
+      uint64_t p = da_powers[d], n, rem;
+      X86_64_DIVQ(n, rem, 0, xp.sd, p);
+#else
       uint64_t p = da_powers[d], n = xp.sd / p, rem = xp.sd - n * p;
+#endif
       INEXACT(rem != 0);
       n += rounds_up(n, rem, p, s, mode);
       return s ? -(int64_t)n : (int64_t)n;

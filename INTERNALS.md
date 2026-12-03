@@ -90,6 +90,15 @@ The command `make check` builds and runs four test programs:
     oracle is MPFR's root of |n|, inverted for a negative n, and
     tells an exact result by the roots of the numerator and the
     denominator of x.
+    `da_rootnm1` shares it too: rates with six decimals over up to
+    1200 periods, x next to 0 with any n, down to the subnormals, a
+    large x with a small n, x next to -1, the x whose result is next
+    to the top of a decade, or to 10^(1/32) - 1 or 10^(-1/32) - 1,
+    where the kernel of ten to the x takes over, and the powers of
+    short decimals and of integers, less 1, where most exact results
+    are. Its oracle is MPFR's expm1 of log1p(x) / n, and tells an
+    exact result by the roots of the numerator and the denominator
+    of 1 + x.
     `da_atan2` has a section of its own too: pairs of any kind, with
     exponents a few decades apart, with ratios next to 1 and to the
     tangents where the table, its index and the decade of the result

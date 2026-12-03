@@ -453,8 +453,15 @@ static uint64_t atan_w(uint64_t d, int s) {
    rounded: n 2^-64 is below 10^16. */
 static da tiny(ulll n, int j, uint64_t sign) {
   if (j > 16) return (da){sign};
+#ifdef X86_64_DIVQ
+  // no 32-bit test, which Clang would make, on this cold path
+  uint64_t p = da_powers[j], q, r;
+  X86_64_DIVQ(q, r, 0, n >> 64, p);
+  ulll rem = (ulll)r << 64 | (uint64_t)n;
+#else
   uint64_t p = da_powers[j], hi = n >> 64, q = hi / p;
   ulll rem = (ulll)(hi - q * p) << 64 | (uint64_t)n;
+#endif
   return (da){(q + (rem > (ulll)(p >> 1) << 64)) | sign};
 }
 
@@ -486,7 +493,16 @@ static da arctan(uint64_t tm, int z, int G, int fold, uint64_t sign) {
     phi = a < b ? phi - psi : phi + psi;
   } else {
     t = tm >> (z - 4); // Q67
+#ifdef X86_64_DIVQ
+    // t is 2^57 or more: Clang's test of a 32-bit division would fail
+    if (G) {
+      uint64_t rem;
+      if (G < 20) X86_64_DIVQ(t, rem, 0, t, da_powers[G]);
+      else t = 0;
+    }
+#else
     if (G) t = G < 20 ? t / da_powers[G] : 0;
+#endif
     if (fold == 0) {
       uint64_t w = atan_w(t, 0);
       ulll n = (ulll)tm * (R15 - (w + (w >> 2) + 2 >> 2)) >> (7 + z);
@@ -585,7 +601,16 @@ static da arcsine(da dx, int cosine) {
   uint64_t m, tm;
   int e = unpack(pos, &m), ec = e < -18 ? -18 : e;
   uint64_t mc = m;
+#ifdef X86_64_DIVQ
+  // m is 10^15 or more: Clang's test of a 32-bit division would fail
+  if (e < -18) {
+    uint64_t rem;
+    if (-18 - e < 20) X86_64_DIVQ(mc, rem, 0, m, da_powers[-18 - e]);
+    else mc = 0;
+  }
+#else
   if (e < -18) mc = -18 - e < 20 ? m / da_powers[-18 - e] : 0;
+#endif
   ulll w = (ulll)da_powers[-ec] * da_powers[-ec] - (ulll)mc * mc;
   lt = e < -16 || (ulll)m * m < w;
   uint64_t hi = w >> 64;

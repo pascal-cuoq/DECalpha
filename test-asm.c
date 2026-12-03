@@ -69,6 +69,8 @@ da ref_da_expm1(da x);
 da ref_da_log10(da x);
 da ref_da_log10p1(da x);
 da ref_da_compound(da x, int32_t n);
+da ref_da_rootn(da x, int32_t n);
+da ref_da_rootnm1(da x, int32_t n);
 da ref_da_powr(da x, da y);
 
 /* ---- reporting ---- */
@@ -659,17 +661,26 @@ static void test_to_string(long n) {
   }
 }
 
+/* da_compound, da_rootn and da_rootnm1, on the same x and n */
 static void test_compound(long n) {
+  static const struct {
+    const char *name;
+    da (*f)(da, int32_t), (*ref)(da, int32_t);
+  } fs[] = {{"compound", da_compound, ref_da_compound},
+            {"rootn", da_rootn, ref_da_rootn},
+            {"rootnm1", da_rootnm1, ref_da_rootnm1}};
   for (long i = 0; i < n; i++) {
     da x = coin() ? da_rand()
          : either_sign(normal_rand(between(BIAS - 40, BIAS - 14)));
     int32_t k = coin() ? between(-1000, 1000) : (int32_t)rnd();
-    da got = da_compound(x, k), want = ref_da_compound(x, k);
-    checks++;
-    if (likely(got.r == want.r)) continue;
-    operands("compound", &x, 1);
-    printf("  n %" PRId32 "\n", k);
-    results(got, want);
+    for (unsigned j = 0; j < sizeof fs / sizeof *fs; j++) {
+      da got = fs[j].f(x, k), want = fs[j].ref(x, k);
+      checks++;
+      if (likely(got.r == want.r)) continue;
+      operands(fs[j].name, &x, 1);
+      printf("  n %" PRId32 "\n", k);
+      results(got, want);
+    }
   }
 }
 
