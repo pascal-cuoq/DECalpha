@@ -8,16 +8,18 @@
    - da_mul_int64 and da_ln_of_log10, which multiplies by a constant
      through it, and da_mul_q64 and its two callers, the conversions
      between degrees and radians;
-   - da_twice, which ends in da_wrap or at da_neg's retq;
+   - da_twice and da_half, which end in da_wrap or at da_neg's
+     retq;
    - da_round and da_wrap with the functions that end in them:
      da_round_wide, da_of_uint64_and_biased_exp and the
      conversions from integers that end in them, da_add and da_sub,
      with da_min and da_max, which share da_add's NaN tail,
-     da_mul and da_div, which share the decoding of x, the product
-     and da_round_any_exp, da_quantize, with int64_of_da, which
-     shares its body, da_remainder, which ends in da_wrap's
-     Lnarrow, and da_fma, which ends in da_round_wide, its infinite
-     and NaN operands calling da_mul and jumping to da_add;
+     da_mul, da_div and da_muldiv, which share the decoding of x,
+     the product and da_round_any_exp, da_quantize, with
+     int64_of_da, which shares its body, da_remainder, which ends
+     in da_wrap's Lnarrow, and da_fma, which ends in
+     da_round_wide, its infinite and NaN operands calling da_mul
+     and jumping to da_add;
    - da_succ and da_pred, which share a body, da_compare and
      da_total_order, which it falls into, da_neg, and da_abs,
      which falls into da_copysign;
@@ -1353,6 +1355,133 @@ Lstrto_match_char:
 Lstrto_match_end:
         retq
 
+Lmuldiv_subnormal_y:
+        // y is subnormal: its significand is posy, its exponent 0
+        btrq    $63, %rsi               // sdy = posy
+        xorl    %ecx, %ecx              // ey
+        jmp     Lmuldiv_z
+
+/* da da_muldiv(da x, da y, da z): x * y / z with a single rounding, x
+   in rdi, y in rsi, z in rdx, result in rax: m = sdx * sdy divided by
+   p = 10 sdz, by da_mul's decoding of x and product, from Lmul_x
+   on, with sdy for the multiplier and ey - ez + 126 for the term of
+   y and z in the exponent, ex + ey - ez + 1 being ex + (ey - ez +
+   126) - 125. m / p is from DECADE_LO / 100 to DECADE_HI for normal
+   operands, which da_round_any_exp scales up at most twice; a
+   subnormal y is decoded out of line, above, and a subnormal z,
+   normalized as da_div's y, below, after the block of zero, infinite
+   and NaN operands, each where an 8-bit jump reaches it. Every register
+   is in use until the exponents of y and z are one term: the
+   significands are masked by two shifts, and r10 is bzhi's 55 for
+   Lmul_x only. */
+        .globl  _da_muldiv
+L_da_muldiv:
+        .set    _da_muldiv, L_da_muldiv
+        endbr64
+        movq    %rdi, %r8
+        xorq    %rsi, %r8
+        xorq    %rdx, %r8
+        shrq    $63, %r8
+        shlq    $63, %r8
+        // r8 = s, the sign of the result, da_round_any_exp's sign
+        movabsq $2 * INFINITY - 2, %r11
+        leaq    -2(%rdi,%rdi), %rax
+        cmpq    %r11, %rax
+        jae     Lmuldiv_special
+        leaq    -2(%rsi,%rsi), %rcx
+        cmpq    %r11, %rcx
+        jae     Lmuldiv_special
+        leaq    -2(%rdx,%rdx), %r10
+        cmpq    %r11, %r10
+        jae     Lmuldiv_special
+        // rax = 2 posx - 2, rcx = 2 posy - 2 and r10 = 2 posz - 2 are
+        // below 2 INFINITY - 2: none of x, y and z is zero, infinite
+        // or NaN
+        movabsq $-DECADE_LO, %r11
+        leaq    2(%r11,%r11), %r9       // 2 - 2 DECADE_LO
+        addq    %r9, %rcx
+        jnc     Lmuldiv_subnormal_y
+        // rcx = 2 (posy - DECADE_LO), the offset of a normal y, doubled
+        shrq    $56, %rcx               // ey
+        addq    %r11, %rsi
+        shlq    $9, %rsi
+        shrq    $9, %rsi
+        subq    %r11, %rsi
+        // rsi = sdy: y - DECADE_LO has the low 55 bits of posy -
+        // DECADE_LO, which the shifts keep
+Lmuldiv_z:
+        // rsi = sdy, ecx = ey
+        addq    %r9, %r10
+        jnc     Lmuldiv_subnormal_z
+        shrq    $56, %r10               // ez
+        subl    %r10d, %ecx             // ey - ez
+        leaq    (%rdx,%r11), %r10
+        movq    %rsi, %rdx              // sdy, the multiplier
+        shlq    $9, %r10
+        shrq    $9, %r10
+        subq    %r11, %r10              // sdz
+Lmuldiv_p:
+        // r10 = sdz, in a decade, ecx = ey - ez, rdx = sdy
+        leaq    (%r10,%r10,4), %rsi
+        addq    %rsi, %rsi              // p = 10 sdz
+        addl    $126, %ecx              // the term of y and z
+        movl    $55, %r10d              // bzhi's bit count
+        jmp     Lmul_x
+
+Lmuldiv_special:
+        // x, y or z is zero, infinite or NaN: x in rdi, y in rsi, z in
+        // rdx, s in r8, r11 = 2 INFINITY - 2. Unless one is NaN, an
+        // infinite x or y and a zero z push the result up, a zero x
+        // or y and an infinite z push it down, and INFINITY - posz
+        // stands for z among posx and posy: lo being the least of the
+        // three and hi the greatest, lo is 0 or hi is INFINITY, and
+        // lo + hi is Lmul_special's posx + posy, below INFINITY for
+        // the zero of sign s, INFINITY for NaN, and above it for the
+        // infinity of sign s. Branch-free, as Lmul_special, whose
+        // end it shares.
+        leaq    (%rsi,%rsi), %rax
+        shrq    $1, %rax                // posy
+        leaq    (%rdx,%rdx), %rcx
+        shrq    $1, %rcx                // posz
+        shrq    $1, %r11
+        incq    %r11                    // INFINITY
+        cmpq    %r11, %rax
+        cmovbeq %rdx, %rsi
+        // rsi = y if it is NaN, and else z: the NaN for Lnan_select
+        // to return when x is not one, hi being above INFINITY when
+        // an operand is NaN, and only then
+        leaq    (%rdi,%rdi), %rdx
+        shrq    $1, %rdx                // posx, Lnan_select's too
+        movq    %r11, %r9
+        subq    %rcx, %r9
+        // r9 = INFINITY - posz, wrapping above INFINITY for a NaN z
+        movq    %rdx, %rcx
+        cmpq    %rax, %rdx
+        cmovaq  %rax, %rcx              // the lesser of posx and posy
+        cmovaq  %rdx, %rax              // the greater
+        cmpq    %r9, %rcx
+        cmovaq  %r9, %rcx               // lo
+        cmpq    %r9, %rax
+        cmovbq  %r9, %rax               // hi
+        leaq    (%rcx,%rax), %r10       // lo + hi
+        jmp     Lmul_special_sum
+
+Lmuldiv_subnormal_z:
+        // z is subnormal: its significand posz, below DECADE_LO and
+        // nonzero, is multiplied by 10 until it is not, ez going down
+        // from 0, below 17 times, as da_div's y
+        movq    %rdx, %r10
+        btrq    $63, %r10               // sdz = posz
+        movq    %rsi, %rdx              // sdy, the multiplier
+Lmuldiv_scale_z:
+        leaq    (%r10,%r10,4), %r10
+        addq    %r10, %r10              // 10 sdz
+        incl    %ecx                    // ey - (ez - 1)
+        movq    %r11, %rsi
+        addq    %r10, %rsi              // CF = sdz >= DECADE_LO
+        jnc     Lmuldiv_scale_z
+        jmp     Lmuldiv_p
+
 Ldiv_subnormal_y:
         // y is subnormal: its significand posy, below DECADE_LO and
         // nonzero, is multiplied by 10 until it is not, ey going down
@@ -1427,8 +1556,8 @@ Ldiv_x:
 /* da_mul's blocks out of line, placed before it so that its jumps to
    them are 8-bit, and after da_add, whose Lnan_select ends
    Lmul_special with an 8-bit jump back. da_div shares Lmul_special
-   and Lmul_subnormal_x. They are in da_min's symbol, needing none
-   of their own. */
+   and Lmul_subnormal_x, and da_muldiv the end of the first and the
+   second. They are in da_min's symbol, needing none of their own. */
 Lmul_special:
         // da_mul's x or y is zero, infinite or NaN: x in rdi, y in rsi,
         // s in r8, r9 = 2^63, r11 = 2 INFINITY - 2. Unless one is NaN,
@@ -1446,6 +1575,8 @@ Lmul_special_y:
         shrq    $1, %r11
         incq    %r11                    // INFINITY
         leaq    (%rdx,%rax), %r10       // posx + posy
+Lmul_special_sum:
+        // also the end of Lmuldiv_special, with lo + hi in r10
         leaq    (%r8,%r11), %r9         // the infinity of sign s
         leaq    1(%r11), %rcx           // NaN
         cmpq    %r11, %r10
@@ -1461,20 +1592,20 @@ Lmul_subnormal_y:
         jmp     Lmul_p
 
 Lmul_subnormal_x:
-        // da_mul's or da_div's x is subnormal: its significand is
-        // posx, below DECADE_LO < 2^55, its exponent 0
+        // da_mul's, da_div's or da_muldiv's x is subnormal: its
+        // significand is posx, below DECADE_LO < 2^55, its exponent 0
         bzhiq   %r10, %rdi, %rdi        // sdx = posx
         xorl    %eax, %eax              // the exponent of x
         jmp     Lmul_product
 
 /* da da_mul(da x, da y): x * y, x in rdi, y in rsi, result in rax:
    the product of the significands, exact in 128 bits, rounded by
-   da_round_any_exp as m / 10^17, which is from 0.16 DECADE_LO to
-   16 DECADE_LO for normal operands; zero, infinite and NaN operands
+   da_round_any_exp as m / 10^17, which is from 0.04 DECADE_LO to
+   4 DECADE_LO for normal operands; zero, infinite and NaN operands
    and subnormal ones out of line, above. y is decoded first: the
    decoding of x and the product, from Lmul_x on, are shared with
-   da_div, which jumps there with its own multiplier, divisor and
-   exponent of y. */
+   da_div and da_muldiv, which jump there with their own multiplier,
+   divisor and exponent term. */
         .globl  _da_mul
 L_da_mul:
         .set    _da_mul, L_da_mul
@@ -1512,10 +1643,11 @@ Lmul:
 Lmul_p:
         movq    L_da_powers + 17 * 8(%rip), %rsi  // p = 10^17
 Lmul_x:
-        // also da_div's entry, as both multiply x's significand: rdi
-        // = x, rax = 2 posx - 2, rdx = the multiplier, ecx = the term
-        // of y in the exponent, rsi = p, r8 = s, r9 = 2 - 2 DECADE_LO,
-        // r10 = 55, r11 = -DECADE_LO
+        // also da_div's and da_muldiv's entry, as all three multiply
+        // x's significand: rdi = x, rax = 2 posx - 2, rdx = the
+        // multiplier, ecx = the term of the other operands in the
+        // exponent, rsi = p, r8 = s, r9 = 2 - 2 DECADE_LO, r10 = 55,
+        // r11 = -DECADE_LO
         addq    %r9, %rax
         jnc     Lmul_subnormal_x
         shrq    $56, %rax               // the exponent of x
@@ -1531,11 +1663,11 @@ Lmul_product:
         // falls through into da_round_any_exp
 
 /* da_round_any_exp(ulll m, uint64_t p, int exp, uint64_t sign), the
-   tail of da_mul and da_div, which have its only calls: as da_round,
-   but m / p may be below DECADE_LO, m being then multiplied by 10
-   until it is not, and exp may be negative, denoting a subnormal or
-   zero result; m, nonzero, in rsi:rdi, p in r9, exp in ecx, sign in
-   r8. Falls through into da_round. */
+   tail of da_mul, da_div and da_muldiv, which have its only calls:
+   as da_round, but m / p may be below DECADE_LO, m being then
+   multiplied by 10 until it is not, and exp may be negative,
+   denoting a subnormal or zero result; m, nonzero, in rsi:rdi, p in
+   r9, exp in ecx, sign in r8. Falls through into da_round. */
         movabsq $DECADE_LO, %rdx
         mulxq   %r9, %r10, %r11
         // r11:r10 = t = DECADE_LO p, which m / p reaches when m does
@@ -1809,8 +1941,61 @@ L_da_neg:
         movq    %rdi, %rax
         btcq    $63, %rax
 Lneg_ret:
-        // also da_twice's exit for x infinite or NaN, rax = x
+        // also the exit of da_twice and da_half for x infinite or
+        // NaN, rax = x
         retq
+
+/* da da_half(da x): x / 2, x in rdi, result in rax, see dec-alpha.c:
+   da_mul_int64's decoding, then both candidates, 5 sd at exp - 1 and
+   sd / 2 at exp, one chosen by a compare of sd, without a branch,
+   and da_wrap's Lwrap, as exp cannot grow. The second candidate is
+   floor((2 sd + (sd & 2)) / 4), sd / 2 plus a half when bit 1 of sd
+   is set, when the integer below sd / 2 is odd: that half takes a
+   tie up to the even integer above, and changes nothing else. Bit 1
+   of sd is that of x. The first candidate takes sd below
+   2 DECADE_LO - 1 only: 5 sd needs no clamp, and for
+   sd = 2 DECADE_LO - 1 the second one is DECADE_LO - 1, DECADE_LO
+   being odd, which Lwrap's addition turns into the DECADE_HI of
+   exp - 1 when exp is not 0. At exp 0 the bound is 0 instead, for
+   the second candidate. x stays in rax, for the sign and for the
+   exit of an infinity or a NaN, da_neg's retq, an 8-bit jump away. */
+        .globl  _da_half
+L_da_half:
+        .set    _da_half, L_da_half
+        endbr64
+        movq    %rdi, %rax              // x
+        movabsq $DECADE_LO, %r8
+        btrq    $63, %rdi               // posx
+        movabsq $~((1 << 55) - 1), %r10
+        movq    %rdi, %rsi
+        subq    %r8, %rsi
+        cmovbq  %rdi, %rsi
+        // rsi = posx - DECADE_LO, or posx below DECADE_LO
+        leaq    -1(%r8,%r8), %r9        // 2 DECADE_LO - 1
+        andq    %rsi, %r10
+        // r10 = exp << 55, ZF = exp is 0
+        cmovzq  %r10, %r9
+        // r9 = the bound of the first candidate, 0 at exp 0
+        shrq    $55, %rsi
+        // rsi = exp, 255 for a NaN or an infinity
+        subq    %r10, %rdi
+        // rdi = sd
+        cmpb    $255, %sil
+        je      Lneg_ret               // x, in rax
+        movl    %eax, %edx
+        andl    $2, %edx                // sd & 2
+        leaq    (%rdx,%rdi,2), %r11
+        shrq    $2, %r11
+        // r11 = sd / 2, ties to even
+        cqto
+        shlq    $63, %rdx               // the sign of x
+        cmpq    %r9, %rdi
+        // CF = sd below the bound; the lea keeps it
+        leaq    (%rdi,%rdi,4), %rdi     // 5 sd
+        cmovncq %r11, %rdi
+        sbbl    $0, %esi
+        // rdi = sd of the result, esi = its exp
+        jmp     Lwrap                  // (sd, exp, sign)
 
         .globl  _da_min
 L_da_min:

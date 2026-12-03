@@ -63,11 +63,12 @@ static inline int bit_width(uint64_t x) {
 
 /* On x86-64 ELF targets, x86-64.S, and on x86-64 macOS,
    x86-64-macOS.S, which to_macOS.ml makes from it, replace da_add
-   and da_sub, with the rounding functions, da_mul, da_div, da_fma,
-   da_quantize and int64_of_da, da_remainder, da_min and da_max,
-   da_mul_int64 and da_mul_q64 with da_ln_of_log10,
-   da_degrees_of_radians and da_radians_of_degrees, which call them
-   with a constant, da_succ, da_pred, da_compare and da_total_order,
+   and da_sub, with the rounding functions, da_mul, da_div,
+   da_muldiv, da_fma, da_quantize and int64_of_da, da_remainder,
+   da_min and da_max, da_mul_int64 and da_mul_q64 with
+   da_ln_of_log10, da_degrees_of_radians and
+   da_radians_of_degrees, which call them with a constant,
+   da_succ, da_pred, da_compare and da_total_order,
    da_neg, da_abs and da_copysign, da_sqrt and da_root,
    int64_and_exp_of_da and da_ilogb, and strtoda and da_to_string;
    the C leaves them out, with the helpers and tables that only they

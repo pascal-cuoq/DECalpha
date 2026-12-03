@@ -280,6 +280,9 @@ is invalid after it. It declares the functions:
   instruction where the compiler expands them;
 * `da_add`, `da_sub`, `da_mul`, `da_div`, `da_sqrt` and `da_fma`,
   correctly rounded for all inputs, including special values;
+* `da_muldiv(da x, da y, da z)`, `x` × `y` / `z` with a single
+  rounding, where `da_div` after `da_mul` rounds twice, and gives an
+  infinity, a zero or NaN when the product alone is out of range;
 * `da_remainder(da x, da y)`, IEEE 754's `remainder`: `x` − n × `y`
   for the integer n nearest `x` / `y`, ties to even, so that the result
   is at most |`y`| / 2 in magnitude. It is always exact.
@@ -303,8 +306,10 @@ is invalid after it. It declares the functions:
   is correctly rounded;
 * `da_hypot(da x, da y)`, also in `da_acc.c`, IEEE 754's `hypot`,
   correctly rounded: +inf when `x` or `y` is infinite, even beside a
-  NaN;
+  NaN, and `da_hypot3(da x, da y, da z)`, √(`x`² + `y`² + `z`²),
+  likewise;
 * `da_twice(da x)`, 2 times `x`, as `da_add(x, x)` gives it but faster;
+* `da_half(da x)`, half of `x`, as `da_mul` by 0.5 gives it but faster;
 * `da_quantize(da x, int e, int mode)`, `x` rounded to a multiple of
   10^`e`, which is IEEE 754's `quantize` without the restriction on the
   number of digits of the result: a value too large to have digits below
@@ -447,8 +452,8 @@ Raising the flag is a compile-time option, taken file by file:
 `dec-alpha.c` compiled with `DA_INEXACT` defined raises it in the
 operations and in the conversions from integers and strings,
 `da_acc.c` compiled with the same macro in `da_of_acc`,
-`da_acc_sqrt` and `da_hypot`, and in `da_acc_add` and `da_acc_add_da`
-when the exponent of the accumulator overflows,
+`da_acc_sqrt`, `da_hypot` and `da_hypot3`, and in `da_acc_add` and
+`da_acc_add_da` when the exponent of the accumulator overflows,
 `da_sincos.c` and `da_log.c` compiled with the same macro raise it in
 their functions, and `da_printing.c` compiled with `DA_INEXACT_PRINTF`
 defined raises it in `da_snprintf` and `da_asprintf` when the

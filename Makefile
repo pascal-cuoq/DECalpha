@@ -1,16 +1,29 @@
 CC = gcc
 CFLAGS = -std=c11 -O2 -Wall -Wextra -Wno-parentheses
 
+# Clang precedes a 64-bit division whose divisor is not constant with
+# a test of whether both operands fit in 32 bits, to use the shorter
+# division then. The dividends here are significands of 2^32 or more
+# but in subnormals: the test, the LLVM feature idivq-to-divl of
+# x86, is turned off where the compiler compiles an empty file with
+# it silently, Clang for x86, GCC rejecting -Xclang and Clang for
+# other targets printing that it ignores the feature.
+IDIVQ = -Xclang -target-feature -Xclang -idivq-to-divl
+CFLAGS += $(if $(shell $(CC) $(IDIVQ) -c -x c /dev/null -o /dev/null \
+                 2>&1 || echo no),,$(IDIVQ))
+
 # The library is built without and with the inexact flag (see the
 # README), and each test program is linked with both, but test-asm,
 # which checks x86-64.o against the C of the second, renamed.
 # x86-64.o holds da_mul_int64 and da_mul_q64 with the functions
 # that call them with a constant, da_ln_of_log10 and the conversions
-# between degrees and radians, da_twice, and da_round, da_wrap and the
-# functions that end in them, da_add and da_sub, with da_min and
-# da_max, which share da_add's NaN tail, da_mul and da_div, which
-# share da_round_any_exp, da_of_uint64_and_biased_exp and
-# da_round_wide with the conversions from integers that end in them,
+# between degrees and radians, da_twice and da_half, and da_round,
+# da_wrap and the functions that end in them, da_add and da_sub, with
+# da_min and
+# da_max, which share da_add's NaN tail, da_mul, da_div and
+# da_muldiv, which share da_round_any_exp,
+# da_of_uint64_and_biased_exp and da_round_wide with the
+# conversions from integers that end in them,
 # da_of_uint64, da_of_int64, da_of_uint64_and_exp and
 # da_of_int64_and_exp, da_quantize and int64_of_da, da_remainder,
 # da_fma, da_succ, da_pred, da_compare and da_total_order, da_neg,

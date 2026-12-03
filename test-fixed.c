@@ -212,6 +212,58 @@ static const struct { const char *op, *x, *y, *z, *want; } cases[] = {
   {"/", "2e-142", "3", NULL, "1e-142"},
   {"/", "1", "40031996687737742e112", NULL, "24980018054066e-142"},
   {"/", "1", "4003199668773775e-142", NULL, "24980018054066017e110"},
+  {"muldiv", "2", "3", "4", "1.5"},
+  {"muldiv", "-2", "3", "4", "-1.5"},
+  {"muldiv", "2", "-3", "-4", "1.5"},
+  {"muldiv", "-2", "-3", "-4", "-1.5"},
+  {"muldiv", "0", "5", "3", "0"},
+  {"muldiv", "1", "1", "3", "0.33333333333333333"},
+  /* one rounding, where da_mul makes 4.444444444444444 of the
+     product first, and da_div 1.111111111111111 and
+     2.222222222222222 of that */
+  {"muldiv", "4", "1.1111111111111111", "4", "1.1111111111111111"},
+  {"muldiv", "4", "1.1111111111111111", "2", "2.2222222222222222"},
+  /* x × y beyond the largest da or below the smallest */
+  {"muldiv", "1e100", "1e100", "1e100", "1e100"},
+  {"muldiv", "1e-100", "1e-100", "1e-100", "1e-100"},
+  {"muldiv", "40031996687737742e112", "3", "3", "40031996687737742e112"},
+  {"muldiv", "1e-142", "1e-142", "1e-142", "1e-142"},
+  {"muldiv", "1", "1e-142", "1e-142", "1"},
+  {"muldiv", "40031996687737742e112", "10", "1", "inf"},
+  {"muldiv", "1", "1", "1e-142", "inf"},
+  {"muldiv", "1e-100", "1e-100", "1e100", "0"},
+  /* ties, in a decade, in the gap above it, on either side of that
+     midpoint, and among subnormals */
+  {"muldiv", "8006399337547551", "3", "6", "4003199668773776"},
+  {"muldiv", "8006399337547553", "3", "6", "4003199668773776"},
+  {"muldiv", "8006399337547555", "3", "6", "4003199668773778"},
+  {"muldiv", "20015998343868873", "6", "3", "40031996687737742"},
+  {"muldiv", "13343998895912581", "6", "2", "40031996687737742"},
+  {"muldiv", "13343998895912583", "6", "2", "40031996687737750"},
+  {"muldiv", "1e-142", "1", "2", "0"},
+  {"muldiv", "-1e-142", "1", "2", "-0"},
+  {"muldiv", "3e-142", "1", "2", "2e-142"},
+  {"muldiv", "1e-142", "3", "2", "2e-142"},
+  {"muldiv", "1e-142", "5", "2", "2e-142"},
+  /* an infinite x or y or a zero z for an infinity, a zero x or y or
+     an infinite z for a zero, NaN with both, whatever x × y alone
+     would round to */
+  {"muldiv", "1", "1", "0", "inf"},
+  {"muldiv", "-1", "1", "0", "-inf"},
+  {"muldiv", "1", "-1", "-0", "inf"},
+  {"muldiv", "inf", "inf", "1", "inf"},
+  {"muldiv", "inf", "-1", "0", "-inf"},
+  {"muldiv", "1e-100", "1e-100", "0", "inf"},
+  {"muldiv", "0", "1", "inf", "0"},
+  {"muldiv", "-0", "1", "5", "-0"},
+  {"muldiv", "1", "1", "-inf", "-0"},
+  {"muldiv", "0", "0", "inf", "0"},
+  {"muldiv", "1e128", "1e128", "inf", "0"},
+  {"muldiv", "0", "1", "0", "nan"},
+  {"muldiv", "inf", "0", "1", "nan"},
+  {"muldiv", "0", "inf", "1", "nan"},
+  {"muldiv", "inf", "1", "inf", "nan"},
+  {"muldiv", "1", "nan", "0", "nan"},
   {"sqrt", "-0", NULL, NULL, "-0"},
   {"sqrt", "0", NULL, NULL, "0"},
   {"sqrt", "-1", NULL, NULL, "nan"},
@@ -437,6 +489,40 @@ static const struct { const char *op, *x, *y, *z, *want; } cases[] = {
    "4.0031996687737742e128"},
   {"twice", "2.0015998343868874e128", NULL, NULL, "inf"},
   {"twice", "-4e128", NULL, NULL, "-inf"},
+  /* x / 2: the special values unchanged, exact halves in the decade
+     below, the last of them, 5 sd in the gap above DECADE_HI, sd / 2
+     from 2 DECADE_LO on with its ties, the largest value, and at
+     exp 0 the subnormals, the smallest normal value and the sd whose
+     5 sd is in the gap, then the same sd in the decade above */
+  {"half", "0", NULL, NULL, "0"}, {"half", "-0", NULL, NULL, "-0"},
+  {"half", "inf", NULL, NULL, "inf"},
+  {"half", "-inf", NULL, NULL, "-inf"},
+  {"half", "nan", NULL, NULL, "nan"},
+  {"half", "-nan", NULL, NULL, "-nan"},
+  {"half", "3", NULL, NULL, "1.5"}, {"half", "-14", NULL, NULL, "-7"},
+  {"half", "4.003199668773775", NULL, NULL, "2.0015998343868875"},
+  {"half", "-8.006399337547548", NULL, NULL, "-4.003199668773774"},
+  {"half", "8.006399337547549", NULL, NULL, "4.0031996687737742"},
+  {"half", "8.00639933754755", NULL, NULL, "4.003199668773775"},
+  {"half", "8.006399337547551", NULL, NULL, "4.003199668773776"},
+  {"half", "8.006399337547552", NULL, NULL, "4.003199668773776"},
+  {"half", "8.006399337547553", NULL, NULL, "4.003199668773776"},
+  {"half", "9.000000000000001", NULL, NULL, "4.5"},
+  {"half", "-9.000000000000003", NULL, NULL, "-4.500000000000002"},
+  {"half", "4.0031996687737742e128", NULL, NULL,
+   "2.0015998343868871e128"},
+  {"half", "1e-142", NULL, NULL, "0"},
+  {"half", "-1e-142", NULL, NULL, "-0"},
+  {"half", "2e-142", NULL, NULL, "1e-142"},
+  {"half", "3e-142", NULL, NULL, "2e-142"},
+  {"half", "4.003199668773775e-127", NULL, NULL,
+   "2.001599834386888e-127"},
+  {"half", "8.006399337547549e-127", NULL, NULL,
+   "4.003199668773774e-127"},
+  {"half", "4.003199668773775e-126", NULL, NULL,
+   "2.0015998343868875e-126"},
+  {"half", "-8.006399337547549e-126", NULL, NULL,
+   "-4.0031996687737742e-126"},
   /* base ten to natural logarithms: the special values unchanged,
      ln 10, ln 100 and ln 2 from their logarithms in base ten, the
      subnormals, results at the top of a decade and in its gap, and
@@ -988,6 +1074,8 @@ static da apply(const char *op, da x, da y, da z) {
   case '*': return da_mul(x, y);
   case '/': return da_div(x, y);
   case 'f': return da_fma(x, y, z);
+  case 'h': return da_half(x);
+  case 'm': return da_muldiv(x, y, z);
   case 'a': return op[1] == 'b' ? da_abs(x)
                  : op[1] == 't' ? da_atan2(x, y)
                  : op[1] == 's' ? da_asin(x) : da_acos(x);
@@ -1406,6 +1494,12 @@ static void test_nan(void) {
   expect("fma nan z", da_fma(one, one, b), b);
   expect("fma inf*0 before nan z", da_fma((da){DA_R_INFINITY}, (da){0}, b),
          (da){DA_R_NAN});
+  expect("muldiv nan x", da_muldiv(a, b, b), a);
+  expect("muldiv nan y", da_muldiv(one, a, b), a);
+  expect("muldiv nan z", da_muldiv(one, one, b), b);
+  expect("muldiv nan z after 0*inf",
+         da_muldiv((da){0}, (da){DA_R_INFINITY}, b), b);
+  expect("muldiv nan x before 0/0", da_muldiv(a, (da){0}, (da){0}), a);
   expect("remainder nan first", da_remainder(a, b), a);
   expect("remainder nan second", da_remainder(one, b), b);
   expect("remainder nan by 0", da_remainder(b, (da){0}), b);
@@ -1572,6 +1666,38 @@ static void test_acc(int arith) {
   expect("hypot 1e120 1e120", da_hypot(val("1E120"), val("1E120")),
          val("1.4142135623730950E120"));
   expect_flag("hypot 1e120 1e120", arith);
+  /* da_hypot3: the same specials in every position, the first NaN
+     kept, and exact results whatever the largest */
+  expect("hypot3 nan nan -inf", da_hypot3(a, b, minf), inf);
+  expect("hypot3 nan inf nan", da_hypot3(a, inf, b), inf);
+  expect("hypot3 inf 1 nan", da_hypot3(inf, one, b), inf);
+  expect("hypot3 1 nan nan", da_hypot3(one, b, a), b);
+  expect("hypot3 nan 1 nan", da_hypot3(a, one, b), a);
+  expect("hypot3 -0 -0 -0",
+         da_hypot3((da){SIGN}, (da){SIGN}, (da){SIGN}), (da){0});
+  da_inexact = 0;
+  expect("hypot3 2 -3 6", da_hypot3(val("2"), val("-3"), val("6")),
+         val("7"));
+  expect("hypot3 -8 1 4", da_hypot3(val("-8"), val("1"), val("4")),
+         val("9"));
+  expect("hypot3 0 -12 5", da_hypot3((da){0}, val("-12"), val("5")),
+         val("13"));
+  expect_flag("hypot3 exact", 0);
+  expect("hypot3 1e120 1e120 1e120",
+         da_hypot3(val("1E120"), val("1E120"), val("1E120")),
+         val("1.7320508075688773E120"));
+  expect_flag("hypot3 1e120 1e120 1e120", arith);
+  /* sums of squares just above (n + 1/2)^2, by 1e-8 at most, where
+     two fractions meet if the largest square is added first, which
+     then rounds down to n */
+  expect("hypot3 1e16 above a midpoint",
+         da_hypot3(val("1E16"), val("70710678.80427860"),
+                   val("70710677.43303090")),
+         val("10000000000000001"));
+  expect("hypot3 1e16 + 1 above a midpoint",
+         da_hypot3(val("70710677.60584556"), val("70710678.63146395"),
+                   val("10000000000000001")),
+         val("10000000000000002"));
 }
 
 /* ---- da_snprintf and da_asprintf: the conversions of printf on exact
@@ -1797,6 +1923,13 @@ static const struct {
   {"sqrt", "-1", NULL, NULL, 0}, {"sqrt", "inf", NULL, NULL, 0},
   {"fma", "1", "3", "1", 0}, {"fma", "0.1", "0.1", "1e128", 1},
   {"fma", "7", "1.1111111111111111", "inf", 0},
+  {"muldiv", "2", "3", "4", 0}, {"muldiv", "1", "1", "3", 1},
+  {"muldiv", "4", "1.1111111111111111", "4", 0},
+  {"muldiv", "1e100", "1e100", "1e100", 0},
+  {"muldiv", "20015998343868873", "6", "3", 1},
+  {"muldiv", "40031996687737742e112", "10", "1", 1},
+  {"muldiv", "1e-142", "1", "2", 1}, {"muldiv", "2e-142", "1", "2", 0},
+  {"muldiv", "1", "1", "0", 0}, {"muldiv", "inf", "1", "3", 0},
   {"neg", "0.1", NULL, NULL, 0}, {"succ", "1", NULL, NULL, 0},
   {"pred", "1", NULL, NULL, 0},
   {"sin", "0", NULL, NULL, 0}, {"sin", "30", NULL, NULL, 0},
@@ -1911,6 +2044,14 @@ static const struct {
   {"twice", "3.0000000000000001", NULL, NULL, 1},
   {"twice", "3.0000000000000005", NULL, NULL, 0},
   {"twice", "4e128", NULL, NULL, 1},
+  {"half", "3", NULL, NULL, 0}, {"half", "nan", NULL, NULL, 0},
+  {"half", "8.006399337547548", NULL, NULL, 0},
+  {"half", "8.006399337547549", NULL, NULL, 1},
+  {"half", "8.00639933754755", NULL, NULL, 0},
+  {"half", "9.000000000000001", NULL, NULL, 1},
+  {"half", "1e-142", NULL, NULL, 1}, {"half", "2e-142", NULL, NULL, 0},
+  {"half", "4.003199668773775e-127", NULL, NULL, 1},
+  {"half", "8.006399337547549e-126", NULL, NULL, 1},
   {"rem", "1e128", "7e-142", NULL, 0}, {"rem", "1", "3", NULL, 0},
   {"rem", "1", "0", NULL, 0},
 };

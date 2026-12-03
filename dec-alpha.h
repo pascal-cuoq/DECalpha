@@ -187,6 +187,22 @@ da da_sqrt(da x);
 /* x * y + z with a single rounding, as IEEE 754's fusedMultiplyAdd. */
 da da_fma(da x, da y, da z);
 
+/* x * y / z with a single rounding: x * y is not rounded, and may be
+   beyond the largest da or below the smallest. The first NaN among x,
+   y and z if any; 0 * inf is NaN whatever z, as are 0 / 0 and inf /
+   inf. Otherwise, an infinite x or y or a zero z gives an infinity,
+   and a zero x or y or an infinite z a zero, of the exclusive-or of
+   the three signs. In DEC α, mul and div take almost the same time,
+   and that time is roughly that of doing one multiplication and one
+   division. You barely lose anything by implementing da_mul(x, y) as
+   da_muldiv(x, y, one) or da_div(x, y) as da_muldiv(x, one, y). By
+   calling this function with three quantities you need the prodratio
+   of, you get a more accurate result for almost the price of a
+   single operation. It is as if one of the operations was free (plus
+   postage and handling).
+ */
+da da_muldiv(da x, da y, da z);
+
 /* An accumulator, for sums of products rounded once at the end:
    m × 10^E, m of 128 bits, with a sticky bit, or an infinity or NaN;
    {0} is +0. */
@@ -217,6 +233,10 @@ da da_acc_sqrt(const da_acc *a);
 /* √(x² + y²), correctly rounded; +inf when x or y is infinite, even
    beside a NaN, as IEEE 754's hypot. */
 da da_hypot(da x, da y);
+
+/* √(x² + y² + z²), correctly rounded; +inf when x, y or z is
+   infinite, even beside a NaN. */
+da da_hypot3(da x, da y, da z);
 
 /* x - n × y for the integer n nearest x / y, ties to even, as IEEE
    754's remainder. The result is exact, never raising the inexact flag,
@@ -274,6 +294,11 @@ da da_mul_q64(da x, int e, int t, uint64_t c);
 /* 2x, as da_add(x, x) gives it, sooner: rounded once, infinite when
    too large, and x itself when zero, infinite or NaN. */
 da da_twice(da x);
+
+/* x / 2, as da_mul(x, y) gives it for y = 0.5, sooner: rounded once,
+   ties to even, subnormal or zero when too small, and x itself when
+   zero, infinite or NaN. */
+da da_half(da x);
 
 /* x rounded to a multiple of 10^e in the rounding mode given, one of the
    constants below, or infinite when that exceeds the largest finite value.

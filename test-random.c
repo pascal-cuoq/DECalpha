@@ -162,6 +162,32 @@ static da o_div(da dx, da dy) {
   return d;
 }
 
+/* x × y / z: the first NaN, then the infinite and zero operands, which
+   push the result up or down, NaN when both ways, and else the
+   quotient of the exact rationals */
+static da o_muldiv(da dx, da dy, da dz) {
+  uint64_t x = dx.r, y = dy.r, z = dz.r;
+  if (is_nan(x)) return dx;
+  if (is_nan(y)) return dy;
+  if (is_nan(z)) return dz;
+  int neg = ((x ^ y ^ z) & SIGN) != 0;
+  uint64_t mx = mag(x), my = mag(y), mz = mag(z);
+  int up = mx == INF || my == INF || mz == 0;
+  int down = mx == 0 || my == 0 || mz == INF;
+  if (up && down) return (da){DA_R_NAN};
+  if (up || down) return signed_da(up ? INF : 0, neg);
+  mpq_t qx, qy;
+  mpq_inits(qx, qy, NULL);
+  q_of(qx, mx);
+  q_of(qy, my);
+  mpq_mul(qx, qx, qy);
+  q_of(qy, mz);
+  mpq_div(qx, qx, qy);
+  da d = signed_da(nearest(qx, 0), neg);
+  mpq_clears(qx, qy, NULL);
+  return d;
+}
+
 static da o_sqrt(da dx) {
   uint64_t x = dx.r;
   if (is_nan(x) || mag(x) == 0 || x == INF) return dx;
@@ -681,6 +707,90 @@ static void test_div(long n) {
   }
 }
 
+static int clamp_exp(int e) { return e < 0 ? 0 : e > 254 ? 254 : e; }
+
+/* a subnormal: of a few digits, any, or a power of ten times 1 to 3 */
+static da subnormal_rand(void) {
+  switch (below(3)) {
+  case 0: return (da){1 + below(999)};
+  case 1: return (da){1 + below(LO - 1)};
+  default:
+    return (da){mpz_get_ui(pow10z[below(16)]) * (1 + below(3))};
+  }
+}
+
+static void test_muldiv(long n) {
+  for (long i = 0; i < n; i++) {
+    da x, y, z;
+    int e1 = exp_rand(), e2 = exp_rand(), e3, t;
+    switch (i % 9) {
+    case 0: x = da_rand(); y = da_rand(); z = da_rand(); break;
+    case 1:
+      x = finite_rand(); y = finite_rand(); z = finite_rand();
+      break;
+    case 2: /* the result in range, or near its ends */
+      t = coin() ? between(0, 254)
+                 : coin() ? between(-20, 3) : between(250, 258);
+      e3 = clamp_exp(e1 + e2 - t);
+      e2 = clamp_exp(t + e3 - e1);
+      x = either_sign(enc(coin() ? sd_edge() : sd_shaped(), e1));
+      y = either_sign(enc(coin() ? sd_edge() : sd_rand(), e2));
+      z = either_sign(enc(coin() ? sd_edge() : sd_rand(), e3));
+      break;
+    case 3: /* x × y far out of range, the quotient maybe not */
+      t = coin();
+      x = either_sign(normal_rand(t ? between(200, 254)
+                                    : between(0, 60)));
+      y = either_sign(normal_rand(t ? between(200, 254)
+                                    : between(0, 60)));
+      z = either_sign(normal_rand(t ? between(140, 254)
+                                    : between(0, 130)));
+      break;
+    case 4: /* subnormals in any of the places */
+      t = between(1, 7);
+      x = t & 1 ? subnormal_rand() : normal_rand(e1);
+      y = t & 2 ? subnormal_rand() : normal_rand(e2);
+      z = t & 4 ? subnormal_rand() : normal_rand(between(0, 40));
+      x = either_sign(x);
+      y = either_sign(y);
+      z = either_sign(z);
+      break;
+    case 5: { /* (2t+1) × k / 2k = t + 1/2, a midpoint in a decade */
+      uint64_t k = 1 + below(999);
+      x = either_sign(
+        enc(2 * (LO + below(UINT64_C(20000000000000000) - LO)) + 1, e1));
+      y = either_sign(mk(k, between(100, 180)));
+      z = either_sign(mk(2 * k, between(100, 180)));
+      break;
+    }
+    case 6: { /* the same among subnormals */
+      uint64_t k = 1 + below(999);
+      e2 = between(120, 150);
+      x = either_sign((da){2 * below(LO / 2 - 1) + 1});
+      y = either_sign(mk(k, e2));
+      z = either_sign(mk(2 * k, e2));
+      break;
+    }
+    case 7: /* decade boundaries and small integers */
+      x = either_sign(enc(sd_edge(), between(1, 253)));
+      y = either_sign(mk(between(1, 99), between(140, 144)));
+      z = either_sign(mk(between(1, 99), between(140, 144)));
+      break;
+    default: /* a zero, an infinity or a NaN in one place at least */
+      x = da_rand(); y = da_rand(); z = da_rand();
+      t = (int)below(3);
+      if (t == 0) x = special_rand();
+      else if (t == 1) y = special_rand();
+      else z = special_rand();
+      break;
+    }
+    ROUNDING(check3("muldiv", x, y, z, da_muldiv(x, y, z),
+                    o_muldiv(x, y, z)));
+    ROUNDING(check3("muldiv", y, x, z, da_muldiv(y, x, z),
+                    o_muldiv(y, x, z)));
+  }
+}
+
 static void test_sqrt(long n) {
   mpz_t z;
   mpq_t q;
@@ -1110,6 +1220,26 @@ static void test_twice(long n) {
   }
 }
 
+/* x / 2 against x * 5 / 10 from the exact rational: any x, sd around
+   2 DECADE_LO, where the result changes decades through the gap, at
+   any exp, and x at exp 0, whose half stays there, subnormal or not */
+static void test_half(long n) {
+  for (long i = 0; i < n; i++) {
+    uint64_t sd = 2 * LO + between(-4, 4);
+    da x;
+    switch (i % 4) {
+    case 0: case 1: x = da_rand(); break;
+    case 2:
+      x = either_sign(enc(sd, coin() ? exp_rand() : (int)below(3)));
+      break;
+    default:
+      x = either_sign(coin() ? (da){below(HI + 1)} : (da){below(9)});
+      break;
+    }
+    ROUNDING(check1("half", x, da_half(x), o_mul_int64(x, 5, -1)));
+  }
+}
+
 /* ---- the accumulator ---- */
 
 /* q = the signed value of a finite x */
@@ -1162,31 +1292,6 @@ static da o_fma_sqrt(da x, da y, da z) {
        : (da){nearest(q, 1)};
   mpq_clears(q, t, NULL);
   return d;
-}
-
-/* √(x² + y² + z²), the two smaller squares added first: x and y when
-   z is NULL, and otherwise the three ordered by magnitude */
-static da acc_hypot(da x, da y, const da *z) {
-  da_acc a, b;
-  if (z) {
-    da v[3] = {x, y, *z};
-    for (int i = 0; i < 2; i++)
-      for (int j = 0; j < 2 - i; j++)
-        if (mag(v[j].r) > mag(v[j + 1].r)) {
-          da t = v[j]; v[j] = v[j + 1]; v[j + 1] = t;
-        }
-    da_acc_mul(&a, v[0], v[0]);
-    da_acc_mul(&b, v[1], v[1]);
-    da_acc_add(&a, &b);
-    da_acc_mul(&b, v[2], v[2]);
-    da_acc_add(&a, &b);
-  }
-  else {
-    da_acc_mul(&a, x, x);
-    da_acc_mul(&b, y, y);
-    da_acc_add(&a, &b);
-  }
-  return da_acc_sqrt(&a);
 }
 
 static da o_hypot(da x, da y, const da *z) {
@@ -1269,15 +1374,14 @@ static void test_acc_fma(long n) {
     if (mag(x.r) < INF && mag(y.r) < INF && mag(z.r) < INF)
       ROUNDING(check3("acc fma sqrt", x, y, z, acc_fma_sqrt(x, y, z),
                       o_fma_sqrt(x, y, z)));
-    /* y near x or anywhere, and z anywhere */
+    /* y and z near x or anywhere: near, the exponents tie or differ
+       by little, and the largest square need not be the last */
     x = finite_rand();
     y = coin() ? finite_rand() : term(field(x) + between(-20, 20));
-    z = finite_rand();
-    ROUNDING(check2("acc hypot", x, y, acc_hypot(x, y, NULL),
-                    o_hypot(x, y, NULL)));
+    z = coin() ? finite_rand() : term(field(x) + between(-3, 3));
     ROUNDING(check2("hypot", x, y, da_hypot(x, y),
                     o_hypot(x, y, NULL)));
-    ROUNDING(check3("acc hypot3", x, y, z, acc_hypot(x, y, &z),
+    ROUNDING(check3("hypot3", x, y, z, da_hypot3(x, y, z),
                     o_hypot(x, y, &z)));
   }
 }
@@ -1853,6 +1957,7 @@ int main(int argc, char **argv) {
   section("add", test_add, n);
   section("mul", test_mul, n);
   section("div", test_div, n);
+  section("muldiv", test_muldiv, n);
   section("sqrt", test_sqrt, n);
   section("succ/pred", test_succ_pred, n);
   section("strtoda", test_strtoda, n);
@@ -1861,6 +1966,7 @@ int main(int argc, char **argv) {
   section("mul_int64", test_mul_int64, n);
   section("mul_uint64", test_mul_uint64, n);
   section("twice", test_twice, n);
+  section("half", test_half, n);
   section("acc fma", test_acc_fma, n);
   section("acc sum", test_acc_sum, n);
   mpz_init(q_num_tmp);

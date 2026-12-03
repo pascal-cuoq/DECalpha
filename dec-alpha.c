@@ -794,6 +794,26 @@ da da_twice(da dx) {
   return da_wrap(p < DECADE_HI ? p : DECADE_HI, xp.exp, sign);
 }
 
+/* x / 2, that is 5 x / 10. Below 2 DECADE_LO, 5 sd is in the decade
+   at exp - 1, exact, but for sd = 2 DECADE_LO - 1, whose 5 sd is
+   DECADE_HI + 3, in the gap above the decade and below its midpoint:
+   DECADE_HI. From 2 DECADE_LO on, sd / 2 stays at exp, a tie when sd
+   is odd, and so does any sd at exp 0, zero included, where it may be
+   subnormal. */
+da da_half(da dx) {
+  uint64_t x = dx.r, posx = x & ~SIGN_MASK, sign = x & SIGN_MASK;
+  if (posx >= DA_R_INFINITY) return dx;
+  da_parts xp = da_split(posx);
+  if (xp.sd < 2 * DECADE_LO && xp.exp > 0) {
+    uint64_t p = 5 * xp.sd;
+    INEXACT(p > DECADE_HI);
+    return da_wrap(p < DECADE_HI ? p : DECADE_HI, xp.exp - 1, sign);
+  }
+  uint64_t q = xp.sd / 2;
+  INEXACT(xp.sd & 1);
+  return da_wrap(q + (xp.sd & q & 1), xp.exp, sign); // ties to even
+}
+
 /* divide two positive normal or subnormal das, neither of which is zero */
 /*@
   requires 0 < dx.r < DA_R_INFINITY;
@@ -831,6 +851,39 @@ da da_div(da dx, da dy) {
      inf/inf and 0/0. */
   if (posx == posy) return (da){DA_R_NAN};
   return (da){s | (posx > posy ? DA_R_INFINITY : 0)};
+}
+
+/* x × y / z with a single rounding: m is the product of the
+   significands of x and y, exact in 128 bits as in da_mul, and p ten
+   times the significand of z, normalized as in da_div. m / p is from
+   DECADE_LO / 100 to DECADE_HI for normal operands, which
+   da_round_any_exp scales up at most twice, and x × y itself is not
+   rounded, nor confined to the range of a da.
+
+   With a zero, infinite or NaN operand, the result is the first NaN
+   among x, y and z if any. Otherwise an infinite x or y and a zero z
+   make it infinite, and a zero x or y and an infinite z make it zero:
+   NaN when both happen, 0 × inf, 0 / 0 and inf / inf, and else an
+   infinity or a zero with the exclusive-or of the three signs. */
+da da_muldiv(da dx, da dy, da dz) {
+  uint64_t x = dx.r, y = dy.r, z = dz.r;
+  uint64_t posx = x & ~SIGN_MASK, posy = y & ~SIGN_MASK;
+  uint64_t posz = z & ~SIGN_MASK, s = (x ^ y ^ z) & SIGN_MASK;
+  if (posx - 1 < DA_R_INFINITY - 1 && posy - 1 < DA_R_INFINITY - 1
+      && posz - 1 < DA_R_INFINITY - 1) {
+    da_parts xp = da_split(posx), yp = da_split(posy);
+    da_parts zp = da_split(posz);
+    for (; zp.sd < DECADE_LO; zp.exp--) zp.sd *= 10;
+    int exp = xp.exp + yp.exp - zp.exp + 1;
+    return da_round_any_exp((ulll)xp.sd * yp.sd, 10 * zp.sd, exp, s);
+  }
+  if (posx > DA_R_INFINITY) return dx;
+  if (posy > DA_R_INFINITY) return dy;
+  if (posz > DA_R_INFINITY) return dz;
+  int up = posx == DA_R_INFINITY || posy == DA_R_INFINITY || posz == 0;
+  int down = posx == 0 || posy == 0 || posz == DA_R_INFINITY;
+  if (up && down) return (da){DA_R_NAN};
+  return (da){s | (up ? DA_R_INFINITY : 0)};
 }
 
 /* x - n × y for the integer n nearest x / y, ties to even. The result is
@@ -1017,14 +1070,7 @@ int64_t int64_of_da(da dx, int e, int mode) {
       // 10^19 is more than twice any significand, which rounds the same
       // against any larger power
       if (d > 19) d = 19;
-#ifdef X86_64_DIVQ
-      // xp.sd is 2^32 or more unless x is subnormal, failing the test
-      // of a 32-bit division that Clang would make
-      uint64_t p = da_powers[d], n, rem;
-      X86_64_DIVQ(n, rem, 0, xp.sd, p);
-#else
       uint64_t p = da_powers[d], n = xp.sd / p, rem = xp.sd - n * p;
-#endif
       INEXACT(rem != 0);
       n += rounds_up(n, rem, p, s, mode);
       return s ? -(int64_t)n : (int64_t)n;
@@ -1104,9 +1150,7 @@ da da_fma(da dx, da dy, da dz) {
 #ifdef X86_64_DIVQ
     /* bq may exceed 64 bits, b being up to DECADE_HI^2 and q as low as
        10: the high half of b is divided first, as __udivti3 does, and
-       its remainder, below q, starts the dividend of the second. The
-       first is a divq too, Clang preceding a C division of 64 bits with
-       a test of whether both operands fit in 32 bits. */
+       its remainder, below q, starts the dividend of the second. */
     uint64_t bh, hr, bl, r;
     X86_64_DIVQ(bh, hr, 0, b >> 64, q);
     X86_64_DIVQ(bl, r, hr, b, q);

@@ -1263,8 +1263,7 @@ da da_rootnm1(da dx, int32_t n) {
 #ifdef X86_64_DIVQ
     {
       // the high word first: its remainder is below |n|, so that the
-      // quotient of the rest fits in 64 bits; that word is 2^32 or
-      // more unless x is subnormal, failing Clang's 32-bit test
+      // quotient of the rest fits in 64 bits
       uint64_t qh, ql, rem;
       X86_64_DIVQ(qh, rem, 0, M >> 64, an);
       X86_64_DIVQ(ql, rem, rem, M, an);

@@ -313,6 +313,38 @@ da da_hypot(da x, da y) {
   return da_acc_sqrt(&a);
 }
 
+/* The square of the largest exponent e is added last, the other two
+   first, in any order: correctly rounded. Their sum S1 has one
+   fraction at most, and is below 2 DECADE_HI^2 10^2e = 3.21e33 10^2e;
+   inexact, it is 8.5e36 or more at its unit, which is thus 10^(2e-4)
+   or finer, while the last square is exact at 10^2e: it is scaled up,
+   never divided, and the second addition has one fraction too. The
+   exponent of a square is twice that of its root, and the ex of a
+   finite square, without sign or sticky bit, is its field shifted:
+   comparing them orders the exponents, ties in either order. */
+da da_hypot3(da x, da y, da z) {
+  da_acc a[3];
+  da_acc_mul(&a[0], x, x);
+  da_acc_mul(&a[1], y, y);
+  da_acc_mul(&a[2], z, z);
+  da_acc *p = &a[0], *q = &a[1], *r = &a[2], *t;
+  if ((a[0].ex | a[1].ex | a[2].ex) >= DA_R_INFINITY) {
+    // an infinity wins over a NaN, as in da_hypot; otherwise the
+    // squares are added in the order of the arguments, and the first
+    // NaN is kept
+    if (a[0].ex == DA_R_INFINITY || a[1].ex == DA_R_INFINITY
+        || a[2].ex == DA_R_INFINITY)
+      return (da){DA_R_INFINITY};
+  }
+  else {
+    if (q->ex > r->ex) { t = q; q = r; r = t; }
+    if (p->ex > r->ex) { t = p; p = r; r = t; }
+  }
+  da_acc_add(p, q);
+  da_acc_add(p, r);
+  return da_acc_sqrt(p);
+}
+
 /* Existing operations through the accumulator, for comparison: the
    first operand is loaded by da_acc_set_da, which keeps -0 and the
    payload of a NaN, where adding it to {0} would turn -0 into +0. One

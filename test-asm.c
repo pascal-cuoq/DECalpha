@@ -29,6 +29,7 @@ da ref_da_mul(da x, da y);
 da ref_da_div(da x, da y);
 da ref_da_sqrt(da x);
 da ref_da_fma(da x, da y, da z);
+da ref_da_muldiv(da x, da y, da z);
 da ref_da_remainder(da x, da y);
 da ref_da_min(da x, da y);
 da ref_da_max(da x, da y);
@@ -39,6 +40,7 @@ da ref_da_pred(da x);
 da ref_da_mul_int64(da x, int64_t y, int e);
 da ref_da_mul_q64(da x, int e, int t, uint64_t c);
 da ref_da_twice(da x);
+da ref_da_half(da x);
 da ref_da_quantize(da x, int e, int mode);
 int64_t ref_int64_of_da(da x, int e, int mode);
 int ref_da_ilogb(da x);
@@ -273,6 +275,7 @@ static const struct {
   {"degrees", da_degrees_of_radians, ref_da_degrees_of_radians},
   {"radians", da_radians_of_degrees, ref_da_radians_of_degrees},
   {"twice", da_twice, ref_da_twice},
+  {"half", da_half, ref_da_half},
   {"sin", da_sin, ref_da_sin},
   {"cos", da_cos, ref_da_cos},
   {"tan", da_tan, ref_da_tan},
@@ -373,6 +376,38 @@ static void test_fma(long n) {
     }
     check("fma", a, 3, da_fma(a[0], a[1], a[2]),
           ref_da_fma(a[0], a[1], a[2]));
+  }
+}
+
+/* x × y / z: the pairs of the binary operations for two of the
+   three, in either order, and for the third an exponent that brings
+   the result into range or near its ends, a subnormal, or anything */
+static void test_muldiv(long n) {
+  for (long i = 0; i < n; i++) {
+    da a[3];
+    pair_any(&a[0], &a[1]);
+    int k = (int)below(3);
+    switch (below(4)) {
+    case 0: a[2] = da_rand(); break;
+    case 1: a[2] = either_sign((da){1 + below(LO - 1)}); break;
+    default: {
+      /* r, the exponent wanted of the result: as z, the third has
+         that of x × y less r, and as x or y, r less that of the
+         other, plus that of the one that becomes z */
+      int r = coin() ? between(0, 254) : edge_exp();
+      int e = k == 2 ? expo(a[0]) + expo(a[1]) - r
+                     : r - expo(a[1 - k]) + expo(a[k]);
+      a[2] = either_sign(enc(coin() ? sd_edge() : sd_rand(),
+                             e < 0 ? 0 : e > 254 ? 254 : e));
+      break;
+    }
+    }
+    /* the third becomes x, y or z, and z the one it replaces */
+    da t = a[k];
+    a[k] = a[2];
+    a[2] = t;
+    check("muldiv", a, 3, da_muldiv(a[0], a[1], a[2]),
+          ref_da_muldiv(a[0], a[1], a[2]));
   }
 }
 
@@ -700,6 +735,7 @@ int main(int argc, char **argv) {
   section("sincos", test_sincos, n);
   section("compare", test_compare, n);
   section("fma", test_fma, n);
+  section("muldiv", test_muldiv, n);
   section("mul_int64", test_mul_int64, n);
   section("mul_q64", test_mul_q64, n);
   section("quantize", test_quantize, n);
