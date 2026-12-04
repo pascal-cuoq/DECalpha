@@ -556,16 +556,39 @@ answer by Mark Dickinson to a more general question of mine on Stack
 Overflow, about runs of 0 or 9 anywhere in the decimal expansion of a
 double: https://stackoverflow.com/a/20302431/139746
 
-### Conversion to or from IEEE 754 decimal floating-point
+### Conversion to or from another decimal floating-point format
 
-If you are already using IEEE 754 decimal floating-point, why not use
-it throughout? Neither DEC α's values nor decimal64's are a subset of
-the other's, so a conversion between them rounds or overflows in both
-directions. decimal32 converts exactly to DEC α, and DEC α exactly to
-decimal128. Keeping that in mind, you can always go through printing
-in ASCII as a workaround. To avoid double rounding, always convert the
-starting number exactly to ASCII, regardless of whether the
-destination format will be able to capture all the digits.
+If you are already using, say, DEC64 or an IEEE 754 decimal format,
+why not use it throughout? For instance, neither DEC α's values nor
+decimal64's are a subset of the other's, so a conversion between them
+rounds in both directions: to decimal64, when the source number has 17
+significant digits, and to DEC α, when the result underflows to a
+subnormal or zero. The finite decimal64 numbers larger than
+4.003199668773774E128 in magnitude also overflow when converted to
+DEC α. The format decimal32 converts exactly to DEC α, and DEC α
+exactly to decimal128.
+
+Keeping all that in mind, for conversion away from DEC α, the
+inexpensive function `int64_and_exp_of_da` gives you an integer and a
+decimal exponent representing exactly the finite number you started
+with, which some function on the other end may be able to take in.
+Infinities and NaNs come out with an exponent of 113, which the macro
+`DA_INT64_AND_EXP_EXCEPTIONAL` tests. For conversion to DEC α, the
+function `da_of_int64_and_exp` is inexpensive and takes in something
+that the other end may be able to produce inexpensively. Only use it
+if the significand of the source number fits in an `int64_t`. An
+infinity can be passed as any value that overflows, but a NaN needs
+its own case. If you care about −0 being converted to −0, you need to
+handle that explicitly, as the sign of zero is lost in the transit
+through the integer-and-exponent form. If the `int64_t`-and-exponent
+form does not work for you, converting to ASCII and from ASCII is the
+suboptimal but easy route. To avoid double rounding, it is recommended
+to convert the starting number exactly to ASCII, regardless of whether
+the destination format will be able to capture all the digits. You
+could try to print only the digits the destination format can keep,
+rounded correctly, but between subnormals and DEC α's decades being
+misaligned with most other formats, converting losslessly from the
+source format to ASCII is the safe way.
 
 ### Trigonometric functions in radians
 
@@ -582,17 +605,16 @@ error in the result.
 
 ### Hyperbolic functions
 
-The library has no sinh, cosh or tanh. The tutorial
-`hyperbolic_trig.md` shows how to compute them from `da_expm1` and
-`da_exp`, in a few lines each. Composed from several rounded
-operations, they are accurate to a handful of ULPs.
+The library has no native hyperbolic functions. The file
+`hyperbolic.c`, with its interface `hyperbolic.h`, composes sinh,
+cosh, tanh, asinh, acosh and atanh from the library's functions, in a
+few lines each. It also serves as a tutorial for the library, whose
+comments explain the choice of each formula, and code that can be
+compiled with the library and used as it is.
 
-The inverse functions, asinh, acosh and atanh, are not in the
-tutorial, but the library provides what they can similarly be built
-from: `da_log` and `da_log1p`, the latter for ln(1 + x) without
-cancellation next to 0, `da_sqrt` and `da_fma` for the square roots
-of x² + 1 and x² − 1, and `da_twice` for the 2x/(1 − x) of atanh.
-Implemented this way, they would reach a similar accuracy.
+Composed from several rounded operations, these functions are within
+1.6 to 5.9 units in the last place, as measured by `test-math-random`,
+where the library's own are within about half a unit.
 
 ### Other rounding modes
 

@@ -71,10 +71,10 @@ test-random: test-random.o $(LIB)
 test-random-inexact: test-random.o $(LIB_INEXACT)
 	$(CC) $(CFLAGS) -o $@ $^ -lgmp
 
-test-math-random: test-math-random.o $(LIB)
+test-math-random: test-math-random.o hyperbolic.o $(LIB)
 	$(CC) $(CFLAGS) -o $@ $^ -lmpfr -lgmp
 
-test-math-random-inexact: test-math-random.o $(LIB_INEXACT)
+test-math-random-inexact: test-math-random.o hyperbolic.o $(LIB_INEXACT)
 	$(CC) $(CFLAGS) -o $@ $^ -lmpfr -lgmp
 
 test-asm: test-asm.o $(LIB) $(REF)
@@ -99,7 +99,8 @@ ref-%.o: %.c ref.h
 	$(CC) $(CFLAGS) $(INEXACT) -include ref.h -c -o $@ $<
 
 demo.o $(LIB) $(LIB_INEXACT) test-fixed.o test-random.o \
-test-math-random.o test-asm.o: dec-alpha.h
+test-math-random.o test-asm.o hyperbolic.o: dec-alpha.h
+hyperbolic.o test-math-random.o: hyperbolic.h
 $(LIB) $(LIB_INEXACT): da_internal.h
 test-random.o test-math-random.o test-asm.o: test-random.h
 test-asm.o: da_internal.h

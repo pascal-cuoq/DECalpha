@@ -1,6 +1,8 @@
-/* Random tests for da_sincos.c and da_log.c, with MPFR as the oracle.
+/* Random tests for da_sincos.c and da_log.c, with MPFR as the oracle,
+   and for the compositions of hyperbolic.c, last.
    These functions are not correctly rounded: each documents a bound on
-   its error, in units in the last place of the exact result. The test
+   its error, in units in the last place of the exact result, measured
+   by this test for those of hyperbolic.c. The test
    measures that error on random arguments, uniform or drawn around the
    hard cases, and reports for each function the largest error it met
    and the argument that produced it. Signs, zeros, infinities and NaNs
@@ -27,7 +29,7 @@
    and an exact result beyond it has the position of +inf.
 
    Build: cc -std=c11 -O2 test-math-random.c dec-alpha.o da_printing.o
-             da_sincos.o da_log.o -lmpfr -lgmp
+             da_sincos.o da_log.o hyperbolic.o -lmpfr -lgmp
           with either build of the library
    Usage: ./test-math-random [seed] [count]
           (defaults: the time in seconds since 1970, and 2000) */
@@ -36,6 +38,7 @@
 #include <stdio.h> /* before mpfr.h, which then declares mpfr_printf */
 #include <mpfr.h>
 #include "test-random.h"
+#include "hyperbolic.h"
 
 #define E15 UINT64_C(1000000000000000)
 #define E16 (10 * E15)
@@ -91,6 +94,39 @@ static double ulps(uint64_t r, const mpfr_t y) {
   mpfr_clear(s);
   mpz_clears(z, w, NULL);
   return fabs((double)(int64_t)(r - lo) - t);
+}
+
+/* The relative error of the magnitude r as a result when the exact
+   one is y, |r - y| / |y|, in units of the unit roundoff
+   u = 1 / (2 DECADE_LO), the largest relative error of rounding to
+   nearest. Within a decade, a ULP is between 2u and 2u / 10 relative
+   to the result: an error in ULPs bounds a relative one only through
+   the factor 2u of the bottom of a decade, while a computation that
+   chains results adds up their relative errors. It is the result's
+   precision for its user, where the ULP is what the format allows.
+   Measured where u bounds the rounding, from the smallest normal
+   value to the largest finite one: 0 for a subnormal or infinite r
+   or y, and for a zero y. */
+static double rel_u(uint64_t r, const mpfr_t y) {
+  if (r >= INF || mpfr_inf_p(y)) return 0;
+  mpfr_t s, d;
+  mpz_t z;
+  mpfr_inits2(PREC, s, d, (mpfr_ptr)0);
+  mpz_init(z);
+  mpfr_mul_z(s, y, pow10z[BIAS], MPFR_RNDN); // at the scale of z_of
+  mpfr_abs(s, s, MPFR_RNDN);
+  double e = 0;
+  if (r >= LO && mpfr_cmp_ui(s, LO) >= 0) {
+    z_of(z, r);
+    mpfr_z_sub(d, z, s, MPFR_RNDN);
+    mpfr_abs(d, d, MPFR_RNDN);
+    mpfr_mul_ui(d, d, 2 * LO, MPFR_RNDN);
+    mpfr_div(d, d, s, MPFR_RNDN);
+    e = mpfr_get_d(d, MPFR_RNDN);
+  }
+  mpfr_clears(s, d, (mpfr_ptr)0);
+  mpz_clear(z);
+  return e;
 }
 
 /* ---- the oracles ----
@@ -1120,6 +1156,132 @@ static void arg_atan2(da *y, da *x) {
   }
 }
 
+/* ---- the functions of hyperbolic.c ---- */
+
+/* f of x, from MPFR's f, for the functions of hyperbolic.c: exact for
+   a zero, an infinity or NaN, and for acosh(1), atanh(±1) and the NaNs
+   outside the domains, the values of the functions being
+   transcendental elsewhere by the Lindemann-Weierstrass theorem. An
+   infinite result from another x is an overflow, even of MPFR, which
+   is inexact. A zero result has the sign of x, which fr_of drops. */
+static int o_hyp(mpfr_t y, da x,
+                 int (*f)(mpfr_ptr, mpfr_srcptr, mpfr_rnd_t)) {
+  fr_of(y, x);
+  int exact = !mpfr_regular_p(y), unit = mpfr_cmpabs_ui(y, 1) == 0;
+  f(y, y, MPFR_RNDN);
+  exact |= mpfr_zero_p(y) || mpfr_nan_p(y) || mpfr_inf_p(y) && unit;
+  if (mpfr_zero_p(y)) mpfr_setsign(y, y, x.r >> 63, MPFR_RNDN);
+  return !exact;
+}
+
+static int o_sinh(mpfr_t y, da x) { return o_hyp(y, x, mpfr_sinh); }
+static int o_cosh(mpfr_t y, da x) { return o_hyp(y, x, mpfr_cosh); }
+static int o_tanh(mpfr_t y, da x) { return o_hyp(y, x, mpfr_tanh); }
+static int o_asinh(mpfr_t y, da x) { return o_hyp(y, x, mpfr_asinh); }
+static int o_acosh(mpfr_t y, da x) { return o_hyp(y, x, mpfr_acosh); }
+static int o_atanh(mpfr_t y, da x) { return o_hyp(y, x, mpfr_atanh); }
+
+/* An argument whose result under f, of inverse g, is next to
+   4.0032 × 10^k for k from lo to hi, a bottom of a decade: there the
+   result and the intermediate values of hyperbolic.c can be in
+   different decades, where the largest errors are. */
+static da near_bottom(int (*g)(mpfr_ptr, mpfr_srcptr, mpfr_rnd_t),
+                      int lo, int hi) {
+  char buf[40];
+  mpfr_t y;
+  mpfr_init2(y, 64);
+  fr_of(y, enc(LO, BIAS - 15 + between(lo, hi)));
+  g(y, y, MPFR_RNDN);
+  mpfr_snprintf(buf, sizeof buf, "%.17Rg", y);
+  mpfr_clear(y);
+  return (da){strtoda(buf, NULL).r + below(2001) - 1000};
+}
+
+/* the arguments next to the thresholds of hyperbolic.c, and to those
+   of the overflow of da_exp and of the results */
+static da arg_sinh_cosh_tanh(void) {
+  static const char *const t[] = {"0.3", "0.9", "18.8",
+                                  "296.11798586178794",
+                                  "296.8111330423479"};
+  switch (below(6)) {
+  case 0: return any();
+  case 1: /* from 4e-33 to 40 */
+    return either_sign(normal_rand(between(BIAS - 48, BIAS - 15)));
+  case 2: /* within 20 of 0 */
+    return either_sign(femto(below(20 * E15)));
+  case 3:
+    return either_sign(near(t[below(5)], between(-500, 500)));
+  case 4: /* a bottom of a decade, or next to it */
+    return either_sign((da){enc(LO, between(BIAS - 20, BIAS - 15)).r
+                            + below(2001) - 1000});
+  default: /* within 300 of 0, past the overflow */
+    return either_sign(femto(below(300 * E15)));
+  }
+}
+
+static da arg_sinh(void) {
+  return coin() ? arg_sinh_cosh_tanh()
+                : either_sign(near_bottom(mpfr_asinh, -10, 2));
+}
+
+static da arg_cosh(void) {
+  return coin() ? arg_sinh_cosh_tanh()
+                : either_sign(near_bottom(mpfr_acosh, 0, 2));
+}
+
+static da arg_tanh(void) {
+  return coin() ? arg_sinh_cosh_tanh()
+                : either_sign(near_bottom(mpfr_atanh, -10, -1));
+}
+
+static da arg_asinh(void) {
+  switch (below(5)) {
+  case 0: return any();
+  case 1: /* from 4e-33 to 4e21 */
+    return either_sign(normal_rand(between(BIAS - 48, BIAS + 5)));
+  case 2: /* next to the thresholds */
+    return either_sign(near(coin() ? "0.9" : "1e17",
+                            between(-500, 500)));
+  case 3: /* within 20 of 0 */
+    return either_sign(femto(below(20 * E15)));
+  default: return either_sign(near_bottom(mpfr_sinh, -10, 1));
+  }
+}
+
+static const char *const t_acosh[] = {"1", "100000000000000001",
+                                       "0"};
+
+static da arg_acosh(void) {
+  static const da one = {DA_R(1, 0)};
+  switch (below(6)) {
+  case 0: return any();
+  case 1: /* from 1 + 4e-33 to 41 */
+    return da_add(one, normal_rand(between(BIAS - 48, BIAS - 15)));
+  case 2: /* from 0.4 to 4e21 */
+    return normal_rand(between(BIAS - 16, BIAS + 5));
+  case 3: /* next to 1, to the threshold, and to 0 */
+    return near(t_acosh[below(3)], between(-500, 500));
+  case 4: /* within 20 of 0 */
+    return femto(below(20 * E15));
+  default: return near_bottom(mpfr_cosh, -10, 1);
+  }
+}
+
+static da arg_atanh(void) {
+  switch (below(6)) {
+  case 0: return any();
+  case 1: /* from 4e-33 to 0.4 */
+    return either_sign(normal_rand(between(BIAS - 48, BIAS - 17)));
+  case 2: /* from 0.4 to 1 - 1e-16 */
+    return either_sign(enc(E16 - 1 - below(6 * E15), BIAS - 16));
+  case 3: /* within 1 of 0 */
+    return either_sign(femto(below(E15)));
+  case 4: /* next to ±1 */
+    return either_sign(near("1", between(-500, 500)));
+  default: return either_sign(near_bottom(mpfr_tanh, -10, -1));
+  }
+}
+
 /* ---- the tests ---- */
 
 /* whether da_sincos.c, da_log.c and dec-alpha.c, whose da_mul_q64
@@ -1158,6 +1320,19 @@ static const struct fn {
   {"acos", da_acos, o_acos, arg_arcsine, 0.507, &inexact_sincos},
 };
 
+/* The functions of hyperbolic.c, with the bounds hyperbolic.h gives,
+   which this test measured. Their inexact flag is that of the
+   operations of the library they call, which are in the files built
+   with it or not together, da_log.c among them. */
+static const struct fn hyp[] = {
+  {"sinh", da_sinh, o_sinh, arg_sinh, 3.3, &inexact_log},
+  {"cosh", da_cosh, o_cosh, arg_cosh, 1.6, &inexact_log},
+  {"tanh", da_tanh, o_tanh, arg_tanh, 2.4, &inexact_log},
+  {"asinh", da_asinh, o_asinh, arg_asinh, 1.9, &inexact_log},
+  {"acosh", da_acosh, o_acosh, arg_acosh, 5.9, &inexact_log},
+  {"atanh", da_atanh, o_atanh, arg_atanh, 1.8, &inexact_log},
+};
+
 /* the n of the call of da_compound or da_rootn being checked, the x
    of the call
    of da_atan2, whose y is the argument of check, and the y of the
@@ -1165,8 +1340,9 @@ static const struct fn {
 static int32_t call_n;
 static da atan2_x, powr_y;
 
-/* the largest error of a section and the argument that produced it */
-struct worst { double err; da at; };
+/* the largest error of a section and the argument that produced it,
+   in ULPs and relative in u */
+struct worst { double err; da at; double rel; da rel_at; };
 
 /* Checks got, returned for x with the inexact flag left at flag, as
    the result of f, whose exact value y and inexactness the oracle has
@@ -1188,8 +1364,10 @@ static void check(const struct fn *f, da x, da got, int flag,
     else if (got.r >> 63 != !!mpfr_signbit(y)) why = "wrong sign";
     else {
       err = ulps(mag(got.r), y);
-      if (err > w->err) *w = (struct worst){err, x};
+      if (err > w->err) w->err = err, w->at = x;
       if (err > f->bound) why = "error above the bound";
+      double rel = rel_u(mag(got.r), y);
+      if (rel > w->rel) w->rel = rel, w->rel_at = x;
     }
   }
   int want_flag = *f->raises & inexact;
@@ -1217,9 +1395,16 @@ static void report(const char *name, long n, double bound,
   puts("");
 }
 
+/* the line of the largest relative error, which the caller ends */
+static void report_rel(struct worst w) {
+  printf("         relative %.5f u at 0x%016" PRIx64 " = ", w.rel,
+         w.rel_at.r);
+  da_print(w.rel_at);
+}
+
 /* n random arguments for the function f */
 static void section(const struct fn *f, long n) {
-  struct worst w = {0, (da){0}};
+  struct worst w = {0};
   mpfr_t y;
   mpfr_init2(y, PREC);
   for (long i = 0; i < n; i++) {
@@ -1231,6 +1416,8 @@ static void section(const struct fn *f, long n) {
   }
   mpfr_clear(y);
   report(f->name, n, f->bound, w);
+  report_rel(w);
+  puts("");
 }
 
 /* n random angles for da_sin, da_cos, da_tan and da_sincos at once,
@@ -1241,7 +1428,7 @@ static void section(const struct fn *f, long n) {
    be the sine and the cosine, with the flag raised when either raises
    it. */
 static void section_trig(long n) {
-  struct worst w[3] = {{0, (da){0}}, {0, (da){0}}, {0, (da){0}}};
+  struct worst w[3] = {0};
   mpfr_t y[3];
   mpfr_inits2(PREC, y[SIN], y[COS], y[TAN], (mpfr_ptr)0);
   for (long i = 0; i < n; i++) {
@@ -1276,8 +1463,11 @@ static void section_trig(long n) {
     stop();
   }
   mpfr_clears(y[SIN], y[COS], y[TAN], (mpfr_ptr)0);
-  for (int op = SIN; op <= TAN; op++)
+  for (int op = SIN; op <= TAN; op++) {
     report(fns[op].name, n, fns[op].bound, w[op]);
+    report_rel(w[op]);
+    puts("");
+  }
 }
 
 /* the functions of an x and an n */
@@ -1296,8 +1486,8 @@ static const struct fn_n {
 /* n random arguments for f, checked and reported as above, with the
    n of the largest error */
 static void section_n(const struct fn_n *f, long count) {
-  struct worst w = {0, (da){0}};
-  int32_t wn = 0;
+  struct worst w = {0};
+  int32_t wn = 0, rn = 0;
   mpfr_t y;
   mpfr_init2(y, PREC);
   for (long i = 0; i < count; i++) {
@@ -1306,13 +1496,16 @@ static void section_n(const struct fn_n *f, long count) {
     da_inexact = 0;
     da got = f->f(x, call_n);
     int flag = da_inexact;
-    double before = w.err;
+    double before = w.err, rel_before = w.rel;
     check(&f->fn, x, got, flag, y, f->oracle(y, x, call_n), &w);
     if (w.err > before) wn = call_n;
+    if (w.rel > rel_before) rn = call_n;
   }
   mpfr_clear(y);
   report(f->fn.name, count, f->fn.bound, w);
   printf("         with n = %" PRId32 "\n", wn);
+  report_rel(w);
+  printf(", with n = %" PRId32 "\n", rn);
 }
 
 /* n random pairs for da_atan2, checked and reported as above, with
@@ -1321,8 +1514,8 @@ static void section_n(const struct fn_n *f, long count) {
 static void section_atan2(long count) {
   static const struct fn f = {"atan2", NULL, NULL, NULL, 0.505,
                               &inexact_sincos};
-  struct worst w = {0, (da){0}};
-  da wx = (da){0};
+  struct worst w = {0};
+  da wx = (da){0}, rwx = (da){0};
   mpfr_t r;
   mpfr_init2(r, PREC);
   for (long i = 0; i < count; i++) {
@@ -1331,17 +1524,22 @@ static void section_atan2(long count) {
     da_inexact = 0;
     da got = da_atan2(y, atan2_x);
     int flag = da_inexact;
-    double before = w.err;
+    double before = w.err, rel_before = w.rel;
     int inexact = o_atan2(r, y, atan2_x);
     check(&f, is_nan(y.r) || !is_nan(atan2_x.r) ? y : atan2_x, got,
           flag, r, inexact, &w);
     if (w.err > before) wx = atan2_x;
+    if (w.rel > rel_before) rwx = atan2_x;
   }
   mpfr_clear(r);
   report(f.name, count, f.bound, w);
   printf("         with x = ");
   da_print(wx);
   printf(" = 0x%016" PRIx64 "\n", wx.r);
+  report_rel(w);
+  printf(", with x = ");
+  da_print(rwx);
+  printf(" = 0x%016" PRIx64 "\n", rwx.r);
 }
 
 /* n random pairs for da_powr, checked and reported as above, with
@@ -1350,8 +1548,8 @@ static void section_atan2(long count) {
 static void section_powr(long count) {
   static const struct fn f = {"powr", NULL, NULL, NULL, 0.507,
                               &inexact_log};
-  struct worst w = {0, (da){0}};
-  da wy = (da){0};
+  struct worst w = {0};
+  da wy = (da){0}, rwy = (da){0};
   mpfr_t r;
   mpfr_init2(r, PREC);
   for (long i = 0; i < count; i++) {
@@ -1360,17 +1558,22 @@ static void section_powr(long count) {
     da_inexact = 0;
     da got = da_powr(x, powr_y);
     int flag = da_inexact;
-    double before = w.err;
+    double before = w.err, rel_before = w.rel;
     int inexact = o_powr(r, x, powr_y);
     check(&f, is_nan(x.r) || !is_nan(powr_y.r) ? x : powr_y, got,
           flag, r, inexact, &w);
     if (w.err > before) wy = powr_y;
+    if (w.rel > rel_before) rwy = powr_y;
   }
   mpfr_clear(r);
   report(f.name, count, f.bound, w);
   printf("         with y = ");
   da_print(wy);
   printf(" = 0x%016" PRIx64 "\n", wy.r);
+  report_rel(w);
+  printf(", with y = ");
+  da_print(rwy);
+  printf(" = 0x%016" PRIx64 "\n", rwy.r);
 }
 
 int main(int argc, char **argv) {
@@ -1400,6 +1603,8 @@ int main(int argc, char **argv) {
   section_n(&rootnm1, n);
   section_powr(n);
   section_atan2(n);
+  for (size_t i = 0; i < sizeof hyp / sizeof *hyp; i++)
+    section(&hyp[i], n);
   printf("math: %ld checks, all passed\n", checks);
   return 0;
 }
