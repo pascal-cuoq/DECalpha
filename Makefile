@@ -29,10 +29,10 @@ CFLAGS += $(if $(shell $(CC) $(IDIVQ) -c -x c /dev/null -o /dev/null \
 # da_fma, da_succ, da_pred, da_compare and da_total_order, da_neg,
 # da_abs and da_copysign, da_sqrt and da_root, which da_asin and
 # da_acos call too, int64_and_exp_of_da and da_ilogb, strtoda and
-# da_to_string, on x86-64 ELF targets and x86-64 macOS, where
-# dec-alpha.o, da_log.o and da_sincos.o leave them out, and nothing
-# elsewhere. None raises the flag, so the -inexact objects
-# keep the C ones.
+# da_to_string, da_acc_half and da_acc_times5, on x86-64 ELF targets
+# and x86-64 macOS, where dec-alpha.o, da_log.o, da_sincos.o and
+# da_acc.o leave them out, and nothing elsewhere. None raises the
+# flag, so the -inexact objects keep the C ones.
 LIB = dec-alpha.o x86-64.o da_printing.o da_sincos.o da_log.o da_acc.o
 LIB_INEXACT = dec-alpha-inexact.o da_printing-inexact.o \
               da_sincos-inexact.o da_log-inexact.o da_acc-inexact.o
@@ -41,7 +41,8 @@ TESTS = test-fixed test-fixed-inexact test-random test-random-inexact \
 # The -inexact objects, which keep the C of the functions of x86-64.S,
 # with every global name prefixed by ref_, definitions and references
 # alike, by ref.h: the oracle of test-asm, linked beside the library.
-REF = ref-dec-alpha.o ref-da_printing.o ref-da_sincos.o ref-da_log.o
+REF = ref-dec-alpha.o ref-da_printing.o ref-da_sincos.o ref-da_log.o \
+      ref-da_acc.o
 
 # On macOS, x86-64.o comes from x86-64-macOS.S, x86-64.S in the
 # syntax of Mach-O, whose C symbols start with an underscore. It is

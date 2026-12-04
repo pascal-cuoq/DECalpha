@@ -298,12 +298,15 @@ is invalid after it. It declares the functions:
   convoluted, it is intended for statically prepared constants. The
   library uses it for conversions between radians and degrees;
 * `da_acc_set_da`, `da_acc_mul`, `da_acc_add`, `da_acc_add_da`,
-  `da_of_acc` and `da_acc_sqrt`, in `da_acc.c`, an accumulator
-  `da_acc` for sums of products rounded once at the end: a 128-bit
-  significand with a sticky bit, or an infinity or NaN, `{0}` being
-  +0. Products are exact, and so are sums while the significand has
-  room; `x` × `y` + `z` gives `da_fma`'s result, and √(`x`² + `y`²)
-  is correctly rounded;
+  `da_acc_half`, `da_acc_times5`, `da_of_acc` and `da_acc_sqrt`, in
+  `da_acc.c`, an accumulator `da_acc` for sums of products rounded
+  once at the end: a 128-bit significand with a sticky bit, or an
+  infinity or NaN, `{0}` being +0. Products are exact, and so are
+  sums while the significand has room; `x` × `y` + `z` gives
+  `da_fma`'s result, and √(`x`² + `y`²) is correctly rounded. A half
+  and a product by 5 are exact too whenever the significand can hold
+  them, and are taken before the rounding, where `da_half` would
+  round again: (`x` × `y` + `z` × `w`) / 2 is correctly rounded;
 * `da_hypot(da x, da y)`, also in `da_acc.c`, IEEE 754's `hypot`,
   correctly rounded: +inf when `x` or `y` is infinite, even beside a
   NaN, and `da_hypot3(da x, da y, da z)`, √(`x`² + `y`² + `z`²),
@@ -452,8 +455,9 @@ Raising the flag is a compile-time option, taken file by file:
 `dec-alpha.c` compiled with `DA_INEXACT` defined raises it in the
 operations and in the conversions from integers and strings,
 `da_acc.c` compiled with the same macro in `da_of_acc`,
-`da_acc_sqrt`, `da_hypot` and `da_hypot3`, and in `da_acc_add` and
-`da_acc_add_da` when the exponent of the accumulator overflows,
+`da_acc_sqrt`, `da_hypot` and `da_hypot3`, and in `da_acc_add`,
+`da_acc_add_da` and `da_acc_times5` when the exponent of the
+accumulator overflows,
 `da_sincos.c` and `da_log.c` compiled with the same macro raise it in
 their functions, and `da_printing.c` compiled with `DA_INEXACT_PRINTF`
 defined raises it in `da_snprintf` and `da_asprintf` when the

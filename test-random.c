@@ -1684,6 +1684,149 @@ static void test_acc_bracket(long n) {
   mpq_clears(v, w, q, lo, hi, err, erra, NULL);
 }
 
+static void show_acc(const char *what, const da_acc *a) {
+  printf("  %s m 0x%016" PRIx64 "%016" PRIx64 ", ex 0x%016" PRIx64 "\n",
+         what, a->m[1], a->m[0], a->ex);
+}
+
+/* c (x y + z w) through the accumulator, c being a half or 5, or its
+   square root: both correctly rounded, with the flag, the sum of two
+   products having one fraction at most, and 36.9 digits or more when
+   it is inexact, of which the scaling takes 0.3 */
+static void acc_scaled(da x, da y, da z, da w, int half, int root) {
+  da_acc a, b;
+  mpq_t q, t, u;
+  mpq_inits(q, t, u, NULL);
+  da_inexact = o_inexact = 0;
+  da_acc_mul(&a, x, y);
+  da_acc_mul(&b, z, w);
+  da_acc_add(&a, &b);
+  if (half) da_acc_half(&a); else da_acc_times5(&a);
+  da got = root ? da_acc_sqrt(&a) : da_of_acc(&a);
+  q_signed(q, x);
+  q_signed(t, y);
+  mpq_mul(q, q, t);
+  q_signed(t, z);
+  q_signed(u, w);
+  mpq_mul(t, t, u);
+  mpq_add(q, q, t);
+  mpq_set_ui(t, half ? 1 : 5, half ? 2 : 1);
+  mpq_mul(q, q, t);
+  /* a zero sum is -0 only when both products are */
+  int neg = ((x.r ^ y.r) & (z.r ^ w.r) & SIGN) != 0;
+  da want = !root ? o_nearest(q, neg)
+          : mpq_sgn(q) < 0 ? (da){DA_R_NAN}
+          : mpq_sgn(q) == 0 ? signed_da(0, neg) : (da){nearest(q, 1)};
+  mpq_clears(q, t, u, NULL);
+  checks++;
+  if (likely(got.r == want.r
+             && da_inexact == (inexact_arith && o_inexact)))
+    return;
+  failure(half ? "acc half" : "acc times5",
+          got.r != want.r ? "wrong result" : "wrong inexact flag");
+  show("x", x);
+  show("y", y);
+  show("z", z);
+  show("w", w);
+  show("got", got);
+  show("want", want);
+  printf("  root %d, inexact flag %d, oracle's %d\n", root, da_inexact,
+         o_inexact);
+  stop();
+}
+
+/* da_acc_half and da_acc_times5 on any accumulator, white-box. With N
+   = 5 m, the value of an exact m scaled, in units of 10^(f+d-284), d
+   being -1 for the half and 0 otherwise, the result has its unit at f
+   + d or one above, U = 1 or 10 of these, and U m' is N when s' is 0,
+   U m' < N < U (m' + 1) otherwise; for an inexact m, s' is set and (U
+   m', U (m' + 1)) holds (N, N + 5), the image of (m, m + 1). An exact
+   m gets the sticky bit only when no accumulator holds the value, m
+   being odd, and 5 m of more than 128 bits or f + d below 0; the
+   finer unit is that of an odd, exact m only. Where the result needs f
+   + d + 1 = 2^30, it is an infinity of the same sign, with the flag
+   in the build that raises it, but for an exact zero, unchanged, as
+   are the infinities and the NaNs, m included. These leave one result
+   possible. Then sums of two products, scaled and rounded at either
+   exit: products that cancel, squares, and exponents apart by 25 at
+   most; the root is not taken of a product of two subnormals, whose
+   unit, the lowest, the half cannot go below. */
+static void test_acc_scale(long n) {
+  mpz_t N, a, b, lim;
+  acc_parts p, q;
+  mpz_inits(N, a, b, lim, p.m, q.m, NULL);
+  mpz_ui_pow_ui(lim, 2, 128);
+  for (long i = 0; i < n; i++) {
+    da_acc r0, r;
+    acc_rand(&r0);
+    int half = coin(), d = -half, ok;
+    r = r0;
+    da_inexact = 0;
+    if (half) da_acc_half(&r); else da_acc_times5(&r);
+    int flag = da_inexact;
+    acc_decode(&p, &r0);
+    acc_decode(&q, &r);
+    int zero = mpz_sgn(p.m) == 0 && !p.s;
+    int odd = mpz_odd_p(p.m) && !p.s;
+    mpz_mul_ui(N, p.m, 5);
+    int held = odd && mpz_cmp(N, lim) < 0 && p.f + d >= 0;
+    int top = p.f + d + 1 == 1 << 30;
+    if (mag(r0.ex) >= INF)
+      ok = !memcmp(&r, &r0, sizeof r) && !flag;
+    else if (mag(r.ex) >= INF)
+      ok = r.ex == (r0.ex & SIGN | INF) && r.m[0] == r0.m[0]
+           && r.m[1] == r0.m[1] && top && !zero && !held
+           && flag == inexact_arith;
+    else {
+      int coarse = q.f == p.f + d + 1;
+      mpz_mul_ui(a, q.m, coarse ? 10 : 1);
+      mpz_add_ui(b, q.m, 1);
+      mpz_mul_ui(b, b, coarse ? 10 : 1);
+      ok = !flag && q.neg == p.neg && q.f < 1 << 30
+           && (coarse || q.f == p.f + d && (odd || zero && top));
+      if (p.s) {
+        mpz_add_ui(N, N, 5);
+        ok = ok && q.s && mpz_cmp(b, N) >= 0;
+        mpz_sub_ui(N, N, 5);
+        ok = ok && mpz_cmp(a, N) <= 0;
+      }
+      else if (q.s)
+        ok = ok && odd && !held && mpz_cmp(a, N) < 0
+             && mpz_cmp(N, b) < 0;
+      else
+        ok = ok && mpz_cmp(a, N) == 0;
+    }
+    checks++;
+    if (unlikely(!ok)) {
+      failure(half ? "acc half" : "acc times5", "wrong accumulator");
+      show_acc("from", &r0);
+      show_acc("got ", &r);
+      printf("  inexact flag %d\n", flag);
+      stop();
+    }
+    int e1 = between(0, 254), e2 = between(0, 254);
+    int e3 = between(0, 254), root = i % 3 == 0;
+    da x = term(e1), y = term(e2), z = term(e3), w;
+    switch (i % 4) {
+    case 0: /* products that cancel, within the rounding of w */
+      w = da_neg(da_div(da_mul(x, y), z));
+      if (mag(w.r) < INF) break;
+      /* fall through */
+    default: w = term(e1 + e2 - e3 + between(-25, 25)); break;
+    case 1: /* squares */
+      y = x;
+      w = z;
+      break;
+    }
+    if (root && mag(y.r) < LO)
+      y = either_sign(normal_rand(between(1, 254)));
+    if (root && mag(w.r) < LO)
+      w = either_sign(normal_rand(between(1, 254)));
+    acc_scaled(x, y, z, w, half, root);
+  }
+  mpz_clears(N, a, b, lim, p.m, q.m, NULL);
+}
+
 static const int modes[] = {
   DA_TIES_TO_EVEN, DA_TIES_TO_AWAY, DA_TOWARD_ZERO,
   DA_TOWARD_POSITIVE, DA_TOWARD_NEGATIVE, DA_AWAY_FROM_ZERO,
@@ -1972,6 +2115,7 @@ int main(int argc, char **argv) {
   mpz_init(q_num_tmp);
   section("acc bracket", test_acc_bracket, n);
   section("acc set", test_acc_set, n);
+  section("acc scale", test_acc_scale, n);
   section("remainder", test_remainder, n);
   section("quantize", test_quantize, n);
   section("int64_of_da", test_int64_of_da, n);

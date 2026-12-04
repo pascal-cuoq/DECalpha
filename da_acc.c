@@ -6,10 +6,10 @@
    itself, m being then ignored, which (ex & ~SIGN_MASK) >=
    DA_R_INFINITY tells, as for a da. The lowest E is -284, that of the
    product of two subnormals, no addition going below the units of its
-   operands: 284 is the least bias that keeps f non-negative, and it
-   is twice that of a da, so that the f of a product is the sum of the
-   exponent fields of its factors, and that of a da its field plus
-   142.
+   operands, and da_acc_half lowering E only above it: 284 is the
+   least bias that keeps f non-negative, and it is twice that of a da,
+   so that the f of a product is the sum of the exponent fields of its
+   factors, and that of a da its field plus 142.
 
    The pair (m, s) stands for the exact value v in units of 10^E: v is
    m when s is 0, and m < v < m + 1 when s is 1. An addition aligns its
@@ -26,7 +26,8 @@
    The exits round m | s, the round to odd of v at the unit of m, which
    rounds to nearest correctly when 2 digits or more are dropped then:
    an accumulator made inexact by an addition has 36.9 digits or more,
-   and is rounded to 17. */
+   and is rounded to 17; da_acc_half and da_acc_times5 take 0.3 digit
+   from an inexact one at each call. */
 #include "da_internal.h"
 
 /* the exponent field of a finite ex, below 2^30 */
@@ -230,6 +231,53 @@ void da_acc_add_da(da_acc *r, da x) {
   add(r, m, ex);
 }
 
+#ifndef X86_64_ASM // x86-64.S
+/* *r × 5 × 10^d: d is 0 for da_acc_times5 and -1 for da_acc_half, 5
+   tenths, so that f below is the field of 5 m. Two results, exact
+   whenever a 128-bit m holds the value:
+   - 5 m at f, for an odd, exact m when 5 m fits and f is a field,
+     which only that of da_acc_half at the lowest E is not;
+   - m / 2 at f + 1, truncated, the bit dropped going into s, for the
+     rest: an even m, which keeps its unit in da_acc_half and has
+     every later sum aligned as before, an inexact m, and an odd, exact
+     one whose value no m holds, 5 m being odd.
+   An inexact m is never multiplied, which would spread its fraction
+   over 5 units: (m / 2, s | bit) stands for half of v as exactly as
+   (m, s) did for v, between two integers, at the price of one bit of
+   m. Only f + 1 can overflow, in da_acc_times5, to an infinity, an
+   exact zero staying as it is. An infinity or a NaN is unchanged. */
+static inline void times5(da_acc *r, int d) {
+  uint64_t ex = r->ex, s = ex & 1;
+  if (special(ex)) return;
+  ulll m = load(r);
+  int f = EXPONENT_EX(ex) + d;
+  if (((uint64_t)m & 1) > s && f >= 0 && m <= ~(ulll)0 / 5)
+    m *= 5;
+  else {
+    s |= (uint64_t)m & 1;
+    if (++f == EXPONENT_EX_CAP) {
+      if (m | s) {
+        INEXACT(1); // overflow
+        r->ex = ex & SIGN_MASK | DA_R_INFINITY;
+      }
+      return;
+    }
+    m >>= 1;
+  }
+  r->m[0] = (uint64_t)m;
+  r->m[1] = (uint64_t)(m >> 64);
+  r->ex = ex & SIGN_MASK | (uint64_t)f << 1 | s;
+}
+
+void da_acc_half(da_acc *r) {
+  times5(r, -1);
+}
+
+void da_acc_times5(da_acc *r) {
+  times5(r, 0);
+}
+#endif
+
 da da_of_acc(const da_acc *a) {
   uint64_t ex = a->ex, s = ex & 1;
   if (special(ex)) return (da){ex};
@@ -252,11 +300,12 @@ da da_acc_sqrt(const da_acc *a) {
   // jmax = floor((126 - w) log10(2)), -1 for w = 127 and 128, and j
   // the one of jmax and jmax - 1 that has the parity of E, that of f:
   // M = m 10^j is at least 2^(w-1) 2^(126-w) / 100 and below 2^126.
-  // An inexact m, 8.5e36 or more unless shrunk by cancellation, has
-  // w >= 123 and j from 0 to -2: it is never scaled up, and M >=
-  // 8.5e35. A negative j divides, truncating, the remainder going
-  // into s. An inexact m shrunk by cancellation is scaled up like an
-  // exact one: its root stays within the image of its bracket.
+  // An inexact m, 8.5e36 or more unless shrunk by cancellation or
+  // halved by da_acc_half or da_acc_times5, has w >= 123 and j from 0
+  // to -2: it is never scaled up, and M >= 8.5e35. A negative j
+  // divides, truncating, the remainder going into s. An inexact m
+  // shrunk or halved is scaled up like an exact one: its root stays
+  // within the image of its bracket.
   int f = EXPONENT_EX(ex), jmax = (126 - width(m)) * 1233 >> 12;
   int j = jmax - ((jmax ^ f) & 1);
   if (j < 0) {

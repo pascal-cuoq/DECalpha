@@ -208,6 +208,56 @@ static inline int64_t y_rand(void) {
   return coin() ? a : -a;
 }
 
+/* An accumulator of any content, white-box, as da_acc.c lays it out:
+   m zero, small, of any width, next to 2^128 / 5, the bound of an m
+   that can be multiplied by 5, or next to 2^128; the field f at
+   either end or anywhere a sum of products puts it; the sticky bit
+   once in four; or, once in eight, an infinity or a NaN, with the
+   payloads next to the ends, beside an m that is then ignored. */
+static inline void acc_rand(da_acc *a) {
+  const uint64_t fifth = UINT64_C(0x3333333333333333);
+  uint64_t hi = 0, lo = 0, ex;
+  int w;
+  switch (below(6)) {
+  case 0: break;
+  case 1: lo = below(1000); break;
+  case 2:
+    lo = fifth + below(7) - 3;
+    hi = fifth;
+    break;
+  case 3:
+    lo = rnd();
+    hi = fifth + below(2);
+    break;
+  case 4:
+    lo = -below(4) - 1;
+    hi = -below(2) - 1;
+    break;
+  default:
+    w = between(1, 128);
+    lo = w > 64 ? rnd() : rnd_shr(64 - w);
+    if (w > 64) hi = rnd_shr(128 - w);
+    break;
+  }
+  switch (below(8)) {
+  case 0:
+    switch (below(4)) {
+    case 0: ex = INF; break;
+    case 1: ex = NAN_R + below(4); break;
+    case 2: ex = SIGN - 1 - below(4); break;
+    default: ex = INF + below(SIGN - INF); break;
+    }
+    break;
+  case 1: ex = below(4) << 1; break;
+  case 2: ex = ((UINT64_C(1) << 30) - 1 - below(3)) << 1; break;
+  default: ex = below(600) << 1; break;
+  }
+  if (ex < INF) ex |= below(4) == 0;
+  a->m[0] = lo;
+  a->m[1] = hi;
+  a->ex = ex | rnd() & SIGN;
+}
+
 /* a random number in the syntax strtoda accepts, built from a random
    value with a random layout: leading zeros, point position, exponent,
    and digits beyond the nineteen that are kept exactly */

@@ -223,6 +223,18 @@ void da_acc_set_da(da_acc *r, da x);
 /* *r += x, as da_acc_add. */
 void da_acc_add_da(da_acc *r, da x);
 
+/* *r /= 2: exact whenever a 128-bit m holds the result, half of an
+   even m at its unit, or 5 m at the unit below, which only the unit
+   of a product of two subnormals does not have; otherwise truncated,
+   the sticky bit set, an accumulator already inexact losing one bit
+   of m. To be done before the exit: da_half of its result would round
+   a second time. */
+void da_acc_half(da_acc *r);
+
+/* *r *= 5, as da_acc_half: half of an even m at ten times its unit,
+   or 5 m at its unit. */
+void da_acc_times5(da_acc *r);
+
 /* *a rounded to the nearest da: x × y + z gives da_fma's result. */
 da da_of_acc(const da_acc *a);
 

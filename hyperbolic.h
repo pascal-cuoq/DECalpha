@@ -11,13 +11,13 @@
 
    Zeros, infinities and NaNs are those of IEEE 754: an odd function
    keeps the sign of a zero, a NaN argument is returned unchanged, and
-   an argument outside the domain gives DA_R_NAN. The inexact flag, in
-   the build of the library that raises it, is raised unless the
-   result is exact, the exact results being the following, their
-   arguments the infinities and those listed: sinh, tanh, asinh and
-   atanh of ±0, ±0, cosh of ±0, 1, acosh of 1, +0, and atanh of ±1,
-   ±inf. Results beyond the largest value overflow to infinities, and
-   raise the flag. */
+   an argument outside the domain gives the default NaN, DA_R_NAN. The
+   inexact flag, in the build of the library that raises it, is raised
+   unless the result is exact, the exact results being the following,
+   their arguments the infinities and those listed: sinh, tanh, asinh
+   and atanh of ±0, ±0, cosh of ±0, 1, acosh of 1, +0, and atanh of
+   ±1, ±inf. Results beyond the largest value overflow to infinities,
+   and raise the flag. */
 
 #include "dec-alpha.h"
 

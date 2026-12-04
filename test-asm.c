@@ -74,6 +74,8 @@ da ref_da_compound(da x, int32_t n);
 da ref_da_rootn(da x, int32_t n);
 da ref_da_rootnm1(da x, int32_t n);
 da ref_da_powr(da x, da y);
+void ref_da_acc_half(da_acc *r);
+void ref_da_acc_times5(da_acc *r);
 
 /* ---- reporting ---- */
 
@@ -622,6 +624,40 @@ static void test_root(long n) {
   }
 }
 
+/* da_acc_half and da_acc_times5 on any accumulator, an infinity or
+   a NaN included, then on their own results three times: the three
+   words, m as written or as left */
+static void test_acc_scale(long n) {
+  for (long i = 0; i < n; i++) {
+    da_acc a, got, want;
+    acc_rand(&a);
+    for (int k = 0; k < 4; k++) {
+      int half = coin();
+      got = want = a;
+      if (half) {
+        da_acc_half(&got);
+        ref_da_acc_half(&want);
+      }
+      else {
+        da_acc_times5(&got);
+        ref_da_acc_times5(&want);
+      }
+      checks++;
+      if (unlikely(memcmp(&got, &want, sizeof got))) {
+        const da_acc *v[] = {&a, &got, &want};
+        static const char *const name[] = {"from", "got ", "want"};
+        failure(half ? "acc half" : "acc times5", "differs from the C");
+        for (int j = 0; j < 3; j++)
+          printf("  %s m 0x%016" PRIx64 "%016" PRIx64 ", ex 0x%016"
+                 PRIx64 "\n", name[j], v[j]->m[1], v[j]->m[0],
+                 v[j]->ex);
+        stop();
+      }
+      a = got;
+    }
+  }
+}
+
 /* characters at the edges of the classes strtoda tells apart: the
    spaces, between \b and \x0e, the digits, the letters, either case,
    and the characters of the syntax */
@@ -743,6 +779,7 @@ int main(int argc, char **argv) {
   section("of_integer", test_of_integer, n);
   section("rounding", test_rounding, n);
   section("root", test_root, n);
+  section("acc scale", test_acc_scale, n);
   section("strtoda", test_strtoda, n);
   section("to_string", test_to_string, n);
   section("compound", test_compound, n);

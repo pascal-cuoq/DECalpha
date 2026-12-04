@@ -3,8 +3,8 @@
 /* The arithmetic for x86-64 with BMI2, LZCNT and the System V ABI that
    ends in a rounding or is a product by a constant, and the
    functions on representations, replacing the C of dec-alpha.c,
-   da_log.c and da_sincos.c, which leave it out under the same
-   condition:
+   da_log.c, da_sincos.c and da_acc.c, which leave it out under the
+   same condition:
    - da_mul_int64 and da_ln_of_log10, which multiplies by a constant
      through it, and da_mul_q64 and its two callers, the conversions
      between degrees and radians;
@@ -27,7 +27,8 @@
      and da_acos call too;
    - int64_and_exp_of_da and da_ilogb;
    - strtoda, which ends in da_round_wide, and da_to_string, the
-     two written for size rather than speed.
+     two written for size rather than speed;
+   - da_acc_half and da_acc_times5, which share a body.
    They do not raise the inexact flag: with DA_INEXACT, the C stays.
    On other targets this file assembles to nothing. */
 #if defined(__x86_64__) && defined(__APPLE__) && !defined(DA_INEXACT)
@@ -2846,6 +2847,91 @@ Lfma_sum:
         movq    %rax, %rdi
         leal    -142(%r9), %edx
         jmp     Lround_wide            // (m, exp, sign)
+
+/* void da_acc_times5(da_acc *r) and void da_acc_half(da_acc *r): *r
+   times 5 and *r / 2, r in rdi, see da_acc.c, whose layout this
+   follows: m at 0 and 8, ex at 16, with the sign at bit 63, f in bits
+   1 to 30 and s at bit 0, bits 31 to 62 being zero unless ex is an
+   infinity or a NaN, which has bit 62 set. One body, Lacc_scale,
+   takes the ex of the product, 5 m at f: that of *r, and 2 below for
+   da_acc_half, f - 1. At f = 0 the borrow runs up to the sign and
+   sets bit 62, which the addition of 2 on the other side, m / 2 at
+   f + 1, undoes: bit 62 or s set forbids the product, in one test,
+   and Lacc_slow then tells the infinities and NaNs by the ex still
+   in memory, any payload plus 2 being no evidence. An even m falls
+   through into the shift, and an odd one is multiplied by two mulx,
+   the high word of the second with the carry of the first telling
+   whether 5 m fits, with no constant: it rarely does not, and m is
+   then shifted. Three words are written on either side, each as a
+   whole, for the loads of the next operation. */
+        .globl  _da_acc_times5
+L_da_acc_times5:
+        .set    _da_acc_times5, L_da_acc_times5
+        endbr64
+        movq    16(%rdi), %rax          // ex
+        jmp     Lacc_scale
+
+        .globl  _da_acc_half
+L_da_acc_half:
+        .set    _da_acc_half, L_da_acc_half
+        endbr64
+        movq    16(%rdi), %rax
+        subq    $2, %rax
+        // ex at f - 1, or bits 1 to 62 set and the sign flipped
+Lacc_scale:
+        movq    (%rdi), %rsi
+        movq    8(%rdi), %rcx           // m in rcx:rsi
+        rorxq   $62, %rax, %rdx
+        testb   $5, %dl
+        jnz     Lacc_slow              // bit 62 or s
+        testb   $1, %sil
+        jnz     Lacc_odd
+Lacc_shift:
+        addq    $2, %rax                // ex at f + 1
+        testl   %eax, %eax
+        js      Lacc_cap               // f + 1 = 2^30
+        movl    %esi, %edx
+        andl    $1, %edx
+        orq     %rdx, %rax              // s | the bit dropped
+        shrdq   $1, %rcx, %rsi
+        shrq    %rcx
+        movq    %rsi, (%rdi)
+        movq    %rcx, 8(%rdi)
+        movq    %rax, 16(%rdi)
+        retq
+Lacc_odd:
+        // m odd and exact, f a field
+        movl    $5, %edx
+        mulxq   %rsi, %r8, %r9
+        mulxq   %rcx, %r10, %r11
+        addq    %r9, %r10
+        adcq    $0, %r11
+        // 5 m in r11:r10:r8, ZF = it fits in r10:r8
+        jnz     Lacc_shift
+        movq    %r8, (%rdi)
+        movq    %r10, 8(%rdi)
+        movq    %rax, 16(%rdi)
+        retq
+Lacc_slow:
+        // an infinity or a NaN, unchanged, or an inexact m or f - 1
+        // below 0, shifted
+        testb   $0x40, 23(%rdi)         // bit 62 of the ex of *r
+        jz      Lacc_shift
+Lacc_ret:
+        retq
+Lacc_cap:
+        // da_acc_times5 only, eax = 2^31 | s: E + 1 overflows to an
+        // infinity of the sign of *r, but for an exact zero, unchanged
+        leal    (%rax,%rax), %edx       // 2 s
+        orq     %rsi, %rdx
+        orq     %rcx, %rdx
+        jz      Lacc_ret
+        cqto
+        shlq    $63, %rdx               // the sign
+        movabsq $INFINITY, %rax
+        orq     %rdx, %rax
+        movq    %rax, 16(%rdi)
+        retq
 	.cfi_endproc
 
 #endif

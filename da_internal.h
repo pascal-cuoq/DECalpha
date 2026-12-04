@@ -70,10 +70,10 @@ static inline int bit_width(uint64_t x) {
    da_radians_of_degrees, which call them with a constant,
    da_succ, da_pred, da_compare and da_total_order,
    da_neg, da_abs and da_copysign, da_sqrt and da_root,
-   int64_and_exp_of_da and da_ilogb, and strtoda and da_to_string;
-   the C leaves them out, with the helpers and tables that only they
-   use, and da_powers, which the assembly defines preceded by its own
-   constants. The assembly does
+   int64_and_exp_of_da and da_ilogb, strtoda and da_to_string, and
+   da_acc_half and da_acc_times5; the C leaves them out, with the
+   helpers and tables that only they use, and da_powers, which the
+   assembly defines preceded by its own constants. The assembly does
    not raise the inexact flag, so the C stays with DA_INEXACT. */
 #if defined(__x86_64__) && (defined(__ELF__) || defined(__APPLE__)) \
     && !defined(DA_INEXACT)

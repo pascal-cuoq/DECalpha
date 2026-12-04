@@ -31,13 +31,7 @@
 
    NaN results follow the library's convention: a NaN argument is
    returned unchanged, and any other argument outside the domain gives
-   DA_R_NAN. da_max(x, nan), nan being DA_R_NAN, returns both, as its
-   first NaN operand. On paper, many functions of two operands would
-   do, da_add among them. da_max is chosen because, in its x86-64 asm
-   version at least, it selects with conditional moves and no branch:
-   a call with a NaN leaves no trace in the branch predictor to
-   penalize its other callers, which da_add's branch for special
-   operands, never taken by its usual callers, would. */
+   the default NaN, DA_R_NAN. */
 
 #include "dec-alpha.h"
 #include "hyperbolic.h"
@@ -164,8 +158,10 @@ da da_cosh(da x)
    p² + 1 is between 1 and 2, in the decade from 0.40032 to 4.0032,
    where all values have the same unit: rounded as 2 p² + 2, between
    2 and 4, it costs half as much, relatively. The numerator is
-   doubled to match, exactly, as p and v are at most 1 and 2, and
-   doubling them keeps them in their decade. From an exact t, the
+   doubled to match. Both doublings are exact: 2 v, from 2 to 4, is
+   in the decade of v, and 2 p in that of p from 0.40032 up. A
+   smaller p is 1 + t with t in the decade of 1: the sum is exact,
+   a multiple of 1e-16, and so is its double. From an exact t, the
    quotient was measured within 1.92 units in the last place, 2.47
    with p² + 1, and 3.48 with an fma of t, t + 2 and 2 as the
    denominator, rounded once but apart from the numerator.
@@ -216,6 +212,22 @@ da da_asinh(da x)
   return da_copysign(r, x);
 }
 
+/* The NaN result of an argument x that is a NaN or outside the
+   domain: x itself if it is a NaN, and the default NaN, DA_R_NAN,
+   otherwise. da_max returns its first NaN operand, and x comes
+   before the default NaN.
+
+   On paper, many functions of two operands could be used in place of
+   da_max. da_max is chosen because, in its x86-64 asm version at
+   least, it selects with conditional moves and no branch: a call
+   with a NaN leaves no trace in the branch predictor to penalize its
+   other callers, which da_add's branch for special operands, never
+   taken by its usual callers, would. */
+static da the_right_nan(da x)
+{
+  return da_max(x, (da){DA_R_NAN});
+}
+
 /* acosh, within 5.9 units in the last place.
 
    With t = x - 1, exact below 4e16, and s = √(t² + 2t) = √(x² - 1),
@@ -236,13 +248,13 @@ da da_asinh(da x)
    their representations, below those of NaNs and negative numbers:
    one comparison of unsigned integers tells the two branches apart,
    once the compiler has subtracted the representation of 1. */
-static const da inf = {DA_R_INFINITY}, nan = {DA_R_NAN};
+static const da inf = {DA_R_INFINITY};
 
 da da_acosh(da x)
 {
   if (x.r < one.r || x.r > huge.r)
     return x.r > huge.r && x.r <= inf.r ? da_add(da_log(x), ln2)
-                                        : da_max(x, nan);
+                                        : the_right_nan(x);
   da t = da_sub(x, one);
   da_acc v;
   da_acc_mul(&v, t, t);
@@ -276,7 +288,7 @@ da da_atanh(da x)
 {
   da a = da_abs(x);
   if (a.r >= one.r)
-    return a.r == one.r ? da_copysign(inf, x) : da_max(x, nan);
+    return a.r == one.r ? da_copysign(inf, x) : the_right_nan(x);
   da d = da_sub(da_log10p1(a), da_log10p1(da_neg(a)));
   /* ln 10 / 2 × 2^57 × 100 = 16591874186874948835.805… */
   return da_copysign(da_mul_q64(d, -2, 1,
