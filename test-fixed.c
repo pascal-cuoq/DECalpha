@@ -3,6 +3,7 @@
    neither a seed nor GMP; the random tests are in test-random.c.
 
    Build: cc -std=c11 test-fixed.c dec-alpha.o da_printing.o
+             da_sincos.o da_log.o da_acc.o hyperbolic.o
           with either build of the library: the inexact flag is checked
           when the library was built with it, and checked to stay clear
           otherwise
@@ -16,6 +17,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "dec-alpha.h"
+#include "hyperbolic.h"
 
 #define SIGN UINT64_C(0x8000000000000000)
 #define INF (UINT64_C(0x7f80000000000000) + DA_DECADE_LO)
@@ -1065,6 +1067,16 @@ static const struct { const char *op, *x, *y, *z, *want; } cases[] = {
   {"compound", "3.1346178646754917e-6", "94467153", NULL,
    "4.0031013872718992e128"},
   {"compound", "0.159404", "772", NULL, "3.8838393448358033e49"},
+  /* the furthest found of the functions of hyperbolic.c, which round
+     several times: 3.25005, 1.53673, 2.51265, 1.89846, 5.99170 and
+     1.70843 units in the last place off */
+  {"sinh", "10.597433572076314", NULL, NULL, "20015.983150251541"},
+  {"cosh", "2.0637443799539239", NULL, NULL, "4.0011903995100554"},
+  {"tanh", "0.04005299160434968", NULL, NULL, "0.040031587107168973"},
+  {"asinh", "20.50382078030046", NULL, NULL, "3.7143525614408221"},
+  {"acosh", "1.0000000801035229", NULL, NULL,
+   "0.00040025872090579359"},
+  {"atanh", "0.9730501007934201", NULL, NULL, "2.1466781707863834"},
 };
 
 static da apply(const char *op, da x, da y, da z) {
@@ -1077,12 +1089,15 @@ static da apply(const char *op, da x, da y, da z) {
   case 'h': return da_half(x);
   case 'm': return da_muldiv(x, y, z);
   case 'a': return op[1] == 'b' ? da_abs(x)
+                 : op[4] == 'h' ? (op[1] == 's' ? da_asinh(x)
+                                   : op[1] == 'c' ? da_acosh(x)
+                                   : da_atanh(x))
                  : op[1] == 't' ? da_atan2(x, y)
                  : op[1] == 's' ? da_asin(x) : da_acos(x);
   case 'c': return op[2] == 'p' ? da_copysign(x, y)
                  : op[2] == 'm' ? da_compound(x, (int32_t)int64_of_da(
                                     y, 0, DA_TIES_TO_EVEN))
-                 : da_cos(x);
+                 : op[3] ? da_cosh(x) : da_cos(x);
   case 'd': return da_degrees_of_radians(x);
   case 'e': return !op[3] ? da_exp(x) : op[3] == 'm' ? da_expm1(x)
                  : op[5] == 'm' ? da_exp10m1(x) : da_exp10(x);
@@ -1096,9 +1111,11 @@ static da apply(const char *op, da x, da y, da z) {
                                     x, (int32_t)int64_of_da(
                                     y, 0, DA_TIES_TO_EVEN))
                  : da_remainder(x, y);
-  case 't': return op[1] == 'w' ? da_twice(x) : da_tan(x);
-  default: return op[1] == 'q' ? da_sqrt(x) : op[1] == 'i' ? da_sin(x)
-                                                           : da_succ(x);
+  case 't': return op[1] == 'w' ? da_twice(x)
+                 : op[3] ? da_tanh(x) : da_tan(x);
+  default: return op[1] == 'q' ? da_sqrt(x)
+                : op[1] == 'u' ? da_succ(x)
+                : op[3] ? da_sinh(x) : da_sin(x);
   }
 }
 

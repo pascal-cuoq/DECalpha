@@ -172,6 +172,12 @@ below: within 0.00002 for the sine, 0.00004 for the cosine and 0.0004
 for the tangent. The bounds of the others are not computed that way,
 as the end of the next section tells, and their searches were shorter.
 
+The functions of `hyperbolic.c`, composed from those of the library,
+round several times and are several units off. They have no bound:
+`hyperbolic.h` gives with each the largest error known, rounded up.
+These errors, found by a search of the places where the roundings
+count most, are recorded here too.
+
 ### The largest error known of each function
 
 | function   | bound | error   | argument             |
@@ -225,6 +231,29 @@ returned, each the neighbor of the nearest value:
 | `da_compound(0.12618549665288234, -2391)` |  3.9871006979879199E-124 |
 | `da_rootn(2.4980018419706297E50, -1)`     |  4.0031996101776994E-51  |
 | `da_rootnm1(-0.07171053626029002, 2)`     | -0.03652220381593122     |
+
+The functions of `hyperbolic.c`, with the figure that `hyperbolic.h`
+gives for each, the error rounded up:
+
+| function   | `hyperbolic.h` | error   | argument             |
+|------------|----------------|---------|----------------------|
+| `da_sinh`  | 3.3            | 3.25005 | 10.597433572076314   |
+| `da_cosh`  | 1.6            | 1.53673 |  2.0637443799539239  |
+| `da_tanh`  | 2.6            | 2.51265 |  0.04005299160434968 |
+| `da_asinh` | 1.9            | 1.89846 | 20.50382078030046    |
+| `da_acosh` | 6.0            | 5.99170 |  1.0000000801035229  |
+| `da_atanh` | 1.8            | 1.70843 |  0.9730501007934201  |
+
+The results returned:
+
+| call                            | result                 |
+|---------------------------------|------------------------|
+| `da_sinh(10.597433572076314)`   | 20015.983150251541     |
+| `da_cosh(2.0637443799539239)`   | 4.0011903995100554     |
+| `da_tanh(0.04005299160434968)`  | 0.040031587107168973   |
+| `da_asinh(20.50382078030046)`   | 3.7143525614408221     |
+| `da_acosh(1.0000000801035229)`  | 0.00040025872090579359 |
+| `da_atanh(0.9730501007934201)`  | 2.1466781707863834     |
 
 ### The bounds
 
@@ -403,6 +432,60 @@ relative.
     that leaves almost no fraction to the truncation of its product
     by the logarithm: |y| is then up to 1.43 units of Q64 too large,
     and the result is at the top of a decade, with |y| above 115.
+
+The errors of the functions of `hyperbolic.c` are those of the
+operations they call, each within about half a unit of its own
+result. They count most where an intermediate result is rounded in
+a decade above that of what is computed from it, half its unit being
+five of the smaller, and at the top of the decade of the result,
+where a relative error is the most units in the last place.
+
+  - `da_sinh`: t = e^|x| - 1 from 2 to 1 below 4.0032 times a power
+    of ten, from 38.032 to 39.032 for the first: 1 + t is exact,
+    below the decade in which t + 2 rounds, and its double rounds
+    there too. Both errors depend on the last digit of t: they
+    cancel when it is 0, 1, 2, 8 or 9, and are together worth 5 units
+    of t for the others, 2.5 units of the result, which is about
+    t / 2 with the unit of t. The error of t adds 0.25 and the
+    rounding of the quotient 0.5. This happens for |x| next to 3.68,
+    5.99, 8.29, 10.60, 12.90, 15.20 and 17.51.
+
+  - `da_cosh`: |x| just below 2.0643, where the result is just below
+    4.0032 and h = e^|x| / 2, 3.94, in its decade: the error of h,
+    up to one unit, counts for 0.98, the quotient 0.25 / h adds 0.05
+    and the sum rounds.
+
+  - `da_tanh`: a result just below 4.0032 times a power of ten, from
+    4.0032e-6 to 0.040032. The four errors, of t = e^-|x| - 1, of
+    1 + t and t + 2, which is the same in both, of the denominator
+    and of the quotient, are worth about 0.52, 0.98, 0.52 and 0.5
+    unit just below 0.040032.
+
+  - `da_asinh`: |x| just above 20.5038, where a + q, which is
+    e^r - 1 for the result r, passes 40.032: its unit is 100 times
+    that of r, 3.714, and half of it moves r by 1.22 units. The
+    errors of q and of the root it is computed from add 0.18, and
+    `da_log1p` half a unit.
+
+  - `da_acosh`: t + s above 4.0032 times a power of ten when s and
+    the result are below it, s being the hyperbolic sine of the
+    result and t + s its e^r - 1. The sum then rounds in the decade
+    above the result, where half a unit is five of the result's, to
+    which the root and `da_log1p` add half a unit each. x is 1 plus
+    a multiple of 1e-16, and few x are there: at most one for a
+    result next to 4.0032e-6, 320 next to 4.0032e-5, where x is next
+    to 1.0000000008, 320651 next to 4.0032e-4, where x is next to
+    1.00000008, and 320 million next to 0.0040032. The sum counts for
+    less as the result grows, t + s being divided by 1 + t + s.
+
+  - `da_atanh`: |x| from 0.6022 to 0.9993, where log10(1 - |x|) is
+    from 0.40032 to 3.176 in magnitude, a decade above log10(1 + |x|):
+    their difference rounds, half a unit after the half unit of the
+    first and 0.05 from the second, and the product by ln 10 / 2,
+    in the same decade, makes that 1.21 units before its own
+    rounding, the result being below 4.0032. The same happens for
+    the smaller |x| between the two at which the logarithms pass
+    4.0032 times a power of ten, next to 9.2177 times that power.
 
 ### Other peaks
 
@@ -586,3 +669,66 @@ of `da_log10` at 1 plus its argument, then the five largest of
 `da_log10`, of `da_compound` before the kernel of 2026-11-14, now
 the nearest, and of `da_exp10`, `da_exp10m1` and `da_compound` with
 it, followed by the two largest of `da_compound` found before.
+
+The functions of `hyperbolic.c` were searched last, and otherwise:
+there is no value before rounding to record, their errors being the
+sum of those of several roundings, and where these count most
+depends on the decades of the intermediate results. A copy of
+`hyperbolic.c` whose operations record their results gave these for
+any argument. From a grid of 50 arguments per decade, from 4.0032e-27
+to 40032, bisection found every argument at which an intermediate
+result or the result of a function changes decade, or the function
+its formula: 1134 arguments for the six functions. On each side of
+each, 20000 arguments were drawn in each of the windows of 10^2 to
+10^15 representations, or all of them tried in a window that has
+fewer; 20000 more were drawn in each hundredth of each decade from
+4.0032e-31 to 40032. The exact result was approximated by the
+functions of the C library in `long double`, with a correction for
+the conversion of the argument: the error so measured is within
+0.006 unit of the one MPFR gives at the six arguments of the table,
+and takes 0.55 microsecond for an argument, the function included.
+
+This found the places of the previous section, and already 2.45 for
+`da_tanh` and 5.99 for `da_acosh`, when `hyperbolic.h` gave 2.4 and
+5.9, the largest errors that `test-math-random` had measured on 16
+million random arguments, rounded up. 85.7 billion arguments were then
+tried there, all of those of a window that has 2.5 billion or fewer
+and arguments drawn in the others. The 64 million whose error was
+within 0.05 unit of the twelfth largest met so far by their process
+were checked against MPFR at 256 bits, with the oracle and the
+measure of `test-math-random.c`. The six arguments of the table,
+with the results returned, end the cases of `test-fixed.c`.
+
+  - `da_sinh`, 18.8 billion: 4 billion drawn in each of the four
+    windows next to 3.68, 5.99, 8.29 and 10.60, which have 2.5e13 to
+    2.5e10 arguments, and all of the 2.5 billion next to 12.90, 250
+    million next to 15.20 and 25 million next to 17.51. The largest
+    errors of the seven windows are 3.21203, 3.24624, 3.24958,
+    3.25005, 3.15983, 3.24926 and 3.24010.
+
+  - `da_cosh`, 11 billion, drawn in the 10^15 and the 10^13
+    representations below 2.0643: 1.53584 and 1.53673.
+
+  - `da_tanh`, 25.2 billion, drawn in the 10^14 and the 10^12
+    representations below each of the nine arguments whose result is
+    4.0032 times a power of ten, from 4.0032e-9 to 0.40032. The
+    largest errors are 2.21385 for the first, below 2.17 for the
+    next two, 2.48439, 2.48822, 2.49403, 2.49126 and 2.51265 for the
+    results from 4.0032e-6 to 0.040032, and 2.46291 for the last.
+
+  - `da_asinh`, 14.4 billion, drawn in the 10^13 and the 10^11
+    representations above 20.5038, above 2.8318, where 1 plus the
+    root passes 4.0032, and below 0.9, where the formula changes:
+    1.89846, 1.87105 and 1.86464.
+
+  - `da_acosh`, 2.32 billion: all the arguments of the three windows
+    of 320 to 320 million told in the previous section, where the
+    largest errors are 5.82736 at 1.0000000008012595, which the
+    random test had found,
+    5.99170 and 5.97801 at 1.0000079986795517, and 2 billion drawn
+    in the fourth, of 3.1e11 arguments next to 1.0008, where the
+    result is next to 0.040032: 5.78778.
+
+  - `da_atanh`, 14 billion: 8 billion drawn from 0.6022 to 0.9993,
+    and 2 billion in each of the windows next to 9.2177e-5,
+    9.2177e-4 and 9.2177e-3: 1.70843, 1.70796, 1.70816 and 1.70720.

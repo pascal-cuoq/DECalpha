@@ -26,8 +26,8 @@
      there, and a few formulas below are chosen to avoid it.
 
    The accuracy given with each function, in units in the last place
-   of the exact value, is the largest error test-math-random measured
-   over 16 million arguments, rounded up: not a proven bound.
+   of the exact value, is the largest error found, rounded up: not a
+   proven bound. MATH.md records the arguments and the search.
 
    NaN results follow the library's convention: a NaN argument is
    returned unchanged, and any other argument outside the domain gives
@@ -92,8 +92,18 @@ static da half_exp(da a)
    the formula t × (0.5 + 0.5 / (1 + t)), which rounds four times.
 
    From 0.9 to 18.8, t is about twice sinh |x|, in the decade above it
-   whenever the m of sinh |x| is above DA_DECADE_HI / 2: the largest
-   errors are there, 3.19 measured. Above 18.8, sinh |x| is
+   whenever the m of sinh |x| is above DA_DECADE_HI / 2: its error
+   then costs up to 2.6 units of the result, and 3.10 were measured.
+   The largest errors are elsewhere, where 4.0032 times a power of ten
+   does fall between 1 + t and t + 2, t being from 2 to 1 below it,
+   for |x| next to 3.68, 5.99 and so on, every 2.30, up to 17.51.
+   1 + t is exact there, in the decade of t, and t + 2 rounds to the
+   unit of the next one, ten times larger. So does da_twice(1 + t),
+   the m of 1 + t being above DA_DECADE_HI / 2. Both errors depend on
+   the last digit of t: they cancel in the quotient when it is 0, 1,
+   2, 8 or 9, and are together worth 5 units of t for the others,
+   2.5 units of the result, which is about t / 2 with the unit of t.
+   3.25005 was found at 10.597433572076314. Above 18.8, sinh |x| is
    e^|x| / 2 within a relative error of e^-2|x|, under three eighths
    of the unit roundoff 1.249e-16, the largest relative error of one
    rounding to nearest: da_sinh switches to half_exp, within 1.32
@@ -144,7 +154,7 @@ da da_cosh(da x)
   return da_add(h, da_div(quarter, h));
 }
 
-/* tanh, within 2.4 units in the last place.
+/* tanh, within 2.6 units in the last place.
 
    With t = e^-a - 1, from da_expm1(-a), which is never in a decade
    above tanh a either, tanh a = (1 - e^-2a) / (1 + e^-2a) is
@@ -166,10 +176,10 @@ da da_cosh(da x)
    with p² + 1, and 3.48 with an fma of t, t + 2 and 2 as the
    denominator, rounded once but apart from the numerator.
 
-   No argument is too small for the formula, which is within 2.4
+   No argument is too small for the formula, which is within 2.6
    units of tanh x throughout, nor too large: the infinities give ±1,
    exactly. The tanh of a tiny x is x - x³ / 3 + …, and x is closer
-   to it below 1.1447e-8, but the formula is within 2.2 there. */
+   to it below 1.1447e-8, but the formula is within 2.3 there. */
 da da_tanh(da x)
 {
   da a = da_abs(x);
@@ -228,18 +238,20 @@ static da the_right_nan(da x)
   return da_max(x, (da){DA_R_NAN});
 }
 
-/* acosh, within 5.9 units in the last place.
+/* acosh, within 6.0 units in the last place.
 
    With t = x - 1, exact below 4e16, and s = √(t² + 2t) = √(x² - 1),
    acosh x is da_log1p(t + s). The accumulator gives t² + 2t exactly
    and its square root correctly rounded.
 
-   s is sinh(acosh x), above the result, and in the decade above it
-   when the result is just below 4.0032 times a power of ten: its
-   rounding is where the largest errors come from, 5.83 measured next
-   to x = 1.0000000008, where acosh x is next to 4.0032e-5. Taking
-   the logarithm of e^-r, t - s, as asinh does, does not help, since
-   s is rounded in it too.
+   s is sinh(acosh x) and t + s is e^r - 1 for the result r: both
+   are above r, and in the decade above it when r is just below
+   4.0032 times a power of ten, t + s for more arguments than s.
+   Rounded there, either costs up to five units of r. The largest
+   errors are where t + s is in that decade and s still below it,
+   rounded too: 5.99170 was found at x = 1.0000000801035229, where
+   acosh x is next to 4.0032e-4. Taking the logarithm of e^-r, t - s,
+   as asinh does, does not help, since s is rounded in it too.
 
    Above 1e17, the result is ln 2x within 2.5e-35, as for asinh. That
    branch takes the arguments outside the domain too, below 1, where

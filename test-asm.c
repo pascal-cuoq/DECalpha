@@ -624,6 +624,34 @@ static void test_root(long n) {
   }
 }
 
+#ifdef X86_64_ASM
+/* da_scaleup and da_scaledown, which have no C, against
+   da_mul_int64(x, 1, k): k small, near the edges of overflow,
+   underflow and the subnormals as expo(x) gives them, or anywhere in
+   its range */
+static void test_scale(long n) {
+  for (long i = 0; i < n; i++) {
+    da x = coin() ? da_rand() : finite_rand();
+    int up = coin(), b = expo(x), k;
+    switch (below(3)) {
+    case 0: k = between(0, 20); break;
+    case 1: k = up ? 255 - b + between(-20, 20) : b + between(-20, 20);
+      break;
+    default: k = between(0, 255);
+    }
+    k = up ? (k < 0 ? 0 : k > 254 ? 254 : k)
+           : -(k < 0 ? 0 : k > 255 ? 255 : k);
+    da got = up ? da_scaleup(x, k) : da_scaledown(x, k);
+    da want = ref_da_mul_int64(x, 1, k);
+    checks++;
+    if (likely(got.r == want.r)) continue;
+    operands(up ? "scaleup" : "scaledown", &x, 1);
+    printf("  k %d\n", k);
+    results(got, want);
+  }
+}
+#endif
+
 /* da_acc_half and da_acc_times5 on any accumulator, an infinity or
    a NaN included, then on their own results three times: the three
    words, m as written or as left */
@@ -774,6 +802,9 @@ int main(int argc, char **argv) {
   section("muldiv", test_muldiv, n);
   section("mul_int64", test_mul_int64, n);
   section("mul_q64", test_mul_q64, n);
+#ifdef X86_64_ASM
+  section("scale", test_scale, n);
+#endif
   section("quantize", test_quantize, n);
   section("decompose", test_decompose, n);
   section("of_integer", test_of_integer, n);

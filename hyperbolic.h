@@ -6,8 +6,8 @@
    a tutorial in the use of the library that can also be compiled with
    it. Each rounds several times, and is within the number of units in
    the last place of the exact value given with it: the largest error
-   test-math-random measured over 16 million arguments, rounded up,
-   not a proven bound.
+   found, rounded up, not a proven bound. MATH.md records the
+   arguments and the search.
 
    Zeros, infinities and NaNs are those of IEEE 754: an odd function
    keeps the sign of a zero, a NaN argument is returned unchanged, and
@@ -27,13 +27,13 @@ da da_sinh(da x);
 /* within 1.6, +inf for |x| above 296.811 */
 da da_cosh(da x);
 
-/* within 2.4, ±1 at the infinities */
+/* within 2.6, ±1 at the infinities */
 da da_tanh(da x);
 
 /* within 1.9 */
 da da_asinh(da x);
 
-/* within 5.9, NaN below 1 */
+/* within 6.0, NaN below 1 */
 da da_acosh(da x);
 
 /* within 1.8, ±inf at ±1 and NaN beyond */

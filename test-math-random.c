@@ -1,15 +1,16 @@
 /* Random tests for da_sincos.c and da_log.c, with MPFR as the oracle,
    and for the compositions of hyperbolic.c, last.
    These functions are not correctly rounded: each documents a bound on
-   its error, in units in the last place of the exact result, measured
-   by this test for those of hyperbolic.c. The test
-   measures that error on random arguments, uniform or drawn around the
-   hard cases, and reports for each function the largest error it met
-   and the argument that produced it. Signs, zeros, infinities and NaNs
-   must be the ones of the exact result, and the inexact flag is
-   compared with what the theorems say when the library was built with
-   it, and checked to stay clear otherwise. The first result that
-   breaks one of these rules, or exceeds the bound, stops the test.
+   its error, in units in the last place of the exact result, which is
+   the largest error found, rounded up, for those of hyperbolic.c. The
+   test measures that error on random arguments, uniform or drawn
+   around the hard cases, and reports for each function the largest
+   error it met and the argument that produced it. Signs, zeros,
+   infinities and NaNs must be the ones of the exact result, and the
+   inexact flag is compared with what the theorems say when the
+   library was built with it, and checked to stay clear otherwise. The
+   first result that breaks one of these rules, or exceeds the bound,
+   stops the test.
 
    The unit in the last place. Consecutive values have consecutive
    representations, so the exact result y has a position on the scale of
@@ -1321,15 +1322,15 @@ static const struct fn {
 };
 
 /* The functions of hyperbolic.c, with the bounds hyperbolic.h gives,
-   which this test measured. Their inexact flag is that of the
-   operations of the library they call, which are in the files built
-   with it or not together, da_log.c among them. */
+   the largest errors found, rounded up. Their inexact flag is that of
+   the operations of the library they call, which are in the files
+   built with it or not together, da_log.c among them. */
 static const struct fn hyp[] = {
   {"sinh", da_sinh, o_sinh, arg_sinh, 3.3, &inexact_log},
   {"cosh", da_cosh, o_cosh, arg_cosh, 1.6, &inexact_log},
-  {"tanh", da_tanh, o_tanh, arg_tanh, 2.4, &inexact_log},
+  {"tanh", da_tanh, o_tanh, arg_tanh, 2.6, &inexact_log},
   {"asinh", da_asinh, o_asinh, arg_asinh, 1.9, &inexact_log},
-  {"acosh", da_acosh, o_acosh, arg_acosh, 5.9, &inexact_log},
+  {"acosh", da_acosh, o_acosh, arg_acosh, 6.0, &inexact_log},
   {"atanh", da_atanh, o_atanh, arg_atanh, 1.8, &inexact_log},
 };
 

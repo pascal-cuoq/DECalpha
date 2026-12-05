@@ -7,7 +7,8 @@ The command `make check` builds and runs four test programs:
     of zero, special values, ties inside a decade and at the decade
     gap, overflow threshold, subnormals, NaN propagation, orderings,
     inexact flag on cases of every kind, and output of `da_snprintf`
-    and `da_to_string`. It needs nothing beyond the library.
+    and `da_to_string`. It needs nothing beyond the library and
+    `hyperbolic.c`, whose largest errors known end its cases.
 
   - `test-random.c` checks the library against an oracle built on GMP
     rationals. It requires GMP. The command `./test-random seed count`

@@ -17,7 +17,8 @@ CFLAGS += $(if $(shell $(CC) $(IDIVQ) -c -x c /dev/null -o /dev/null \
 # which checks x86-64.o against the C of the second, renamed.
 # x86-64.o holds da_mul_int64 and da_mul_q64 with the functions
 # that call them with a constant, da_ln_of_log10 and the conversions
-# between degrees and radians, da_twice and da_half, and da_round,
+# between degrees and radians, da_twice and da_half, da_scaleup and
+# da_scaledown, which have no C and exist only there, and da_round,
 # da_wrap and the functions that end in them, da_add and da_sub, with
 # da_min and
 # da_max, which share da_add's NaN tail, da_mul, da_div and
@@ -60,10 +61,10 @@ endif
 demo: demo.o $(LIB)
 	$(CC) $(CFLAGS) -o $@ $^
 
-test-fixed: test-fixed.o $(LIB)
+test-fixed: test-fixed.o hyperbolic.o $(LIB)
 	$(CC) $(CFLAGS) -o $@ $^
 
-test-fixed-inexact: test-fixed.o $(LIB_INEXACT)
+test-fixed-inexact: test-fixed.o hyperbolic.o $(LIB_INEXACT)
 	$(CC) $(CFLAGS) -o $@ $^
 
 test-random: test-random.o $(LIB)
@@ -101,7 +102,7 @@ ref-%.o: %.c ref.h
 
 demo.o $(LIB) $(LIB_INEXACT) test-fixed.o test-random.o \
 test-math-random.o test-asm.o hyperbolic.o: dec-alpha.h
-hyperbolic.o test-math-random.o: hyperbolic.h
+hyperbolic.o test-fixed.o test-math-random.o: hyperbolic.h
 $(LIB) $(LIB_INEXACT): da_internal.h
 test-random.o test-math-random.o test-asm.o: test-random.h
 test-asm.o: da_internal.h

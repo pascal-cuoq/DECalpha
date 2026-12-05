@@ -312,6 +312,19 @@ da da_twice(da x);
    zero, infinite or NaN. */
 da da_half(da x);
 
+/* x × 10^k, as da_mul_int64(x, 1, k) gives it, sooner: exact, or
+   infinite when too large for da_scaleup, rounded once, ties to even,
+   subnormal or zero when too small for da_scaledown, and x itself
+   when zero, infinite or NaN. Written in assembly only, they exist
+   on x86-64 ELF targets and x86-64 macOS, in the build without
+   DA_INEXACT. */
+#if defined(__x86_64__) && (defined(__ELF__) || defined(__APPLE__))
+/*@ requires 0 <= k <= 254; */
+da da_scaleup(da x, int k);
+/*@ requires -255 <= k <= 0; */
+da da_scaledown(da x, int k);
+#endif
+
 /* x rounded to a multiple of 10^e in the rounding mode given, one of the
    constants below, or infinite when that exceeds the largest finite value.
    This is IEEE 754's quantize, without the restriction on the number of
