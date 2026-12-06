@@ -68,6 +68,7 @@ static inline int bit_width(uint64_t x) {
    da_min and da_max, da_mul_int64 and da_mul_q64 with
    da_ln_of_log10, da_degrees_of_radians and
    da_radians_of_degrees, which call them with a constant,
+   da_twice, da_half, da_scaleup and da_scaledown,
    da_succ, da_pred, da_compare and da_total_order,
    da_neg, da_abs and da_copysign, da_sqrt and da_root,
    int64_and_exp_of_da and da_ilogb, strtoda and da_to_string, and

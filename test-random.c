@@ -1240,6 +1240,28 @@ static void test_half(long n) {
   }
 }
 
+/* x × 10^k against the exact rational: k small, near the edges of
+   overflow, underflow and the subnormals as expo(x) gives them, or
+   anywhere in its range; the second operand shown is k */
+static void test_scale(long n) {
+  for (long i = 0; i < n; i++) {
+    da x = coin() ? da_rand() : finite_rand();
+    int up = coin(), b = expo(x), k;
+    switch (below(3)) {
+    case 0: k = between(0, 20); break;
+    case 1: k = up ? 255 - b + between(-20, 20) : b + between(-20, 20);
+      break;
+    default: k = between(0, 255);
+    }
+    k = up ? (k < 0 ? 0 : k > 254 ? 254 : k)
+           : -(k < 0 ? 0 : k > 255 ? 255 : k);
+    ROUNDING(check2(up ? "scaleup" : "scaledown", x,
+                    (da){(uint64_t)(int64_t)k},
+                    up ? da_scaleup(x, k) : da_scaledown(x, k),
+                    o_mul_int64(x, 1, k)));
+  }
+}
+
 /* ---- the accumulator ---- */
 
 /* q = the signed value of a finite x */
@@ -2110,6 +2132,7 @@ int main(int argc, char **argv) {
   section("mul_uint64", test_mul_uint64, n);
   section("twice", test_twice, n);
   section("half", test_half, n);
+  section("scale", test_scale, n);
   section("acc fma", test_acc_fma, n);
   section("acc sum", test_acc_sum, n);
   mpz_init(q_num_tmp);

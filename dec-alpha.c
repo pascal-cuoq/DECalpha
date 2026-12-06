@@ -814,6 +814,48 @@ da da_half(da dx) {
   return da_wrap(q + (xp.sd & q & 1), xp.exp, sign); // ties to even
 }
 
+/* x × 10^k. A normal x whose exp + k is at most 254, posx being below
+   INFINITY - k × 2^55, keeps its significand: the result is
+   x + k × 2^55, the exponent field holding exp + k. Zeros,
+   infinities and NaN are x, and the other x, subnormal or with an
+   exp + k above 254, are rounded by da_round_wide, which normalizes
+   sd or gives infinity.
+   Dynamic values of k are welcome within the 0 ≤ k ≤ 254
+   constraint, but the usecase for this function is multiplication
+   by small static constants such as 10 or 100, hence the absence
+   of input validation for k. */
+/*@ requires 0 <= k <= 254; */
+da da_scaleup(da dx, int k) {
+  uint64_t x = dx.r, posx = x & ~SIGN_MASK;
+  uint64_t up = (uint64_t)k << EXP_SHIFT;
+  if (posx - DECADE_LO < DA_R_INFINITY - DECADE_LO - up)
+    return (da){x + up};
+  if (posx - 1 >= DA_R_INFINITY - 1) return dx;
+  da_parts xp = da_split(posx);
+  return da_round_wide(xp.sd, xp.exp + k, x & SIGN_MASK);
+}
+
+/* x × 10^k. A normal x whose exp + k is at least 0, posx being at
+   least DECADE_LO + |k| × 2^55, keeps its significand: the result is
+   x - |k| × 2^55. That bound is INFINITY for k = -255, where no x
+   keeps it. Zeros, infinities and NaN are x, and the other x,
+   subnormal or with a negative exp + k, are rounded by
+   da_round_wide, which normalizes sd or gives a subnormal or
+   zero.
+   Dynamic values of k are welcome within the 0 ≤ k ≤ 254
+   constraint, but the usecase for this function is division
+   by small static constants such as 10 or 100, hence the absence
+   of input validation for k. */
+/*@ requires -255 <= k <= 0; */
+da da_scaledown(da dx, int k) {
+  uint64_t x = dx.r, posx = x & ~SIGN_MASK;
+  uint64_t down = (uint64_t)-k << EXP_SHIFT, lo = DECADE_LO + down;
+  if (posx - lo < DA_R_INFINITY - lo) return (da){x - down};
+  if (posx - 1 >= DA_R_INFINITY - 1) return dx;
+  da_parts xp = da_split(posx);
+  return da_round_wide(xp.sd, xp.exp + k, x & SIGN_MASK);
+}
+
 /* divide two positive normal or subnormal das, neither of which is zero */
 /*@
   requires 0 < dx.r < DA_R_INFINITY;

@@ -41,6 +41,8 @@ da ref_da_mul_int64(da x, int64_t y, int e);
 da ref_da_mul_q64(da x, int e, int t, uint64_t c);
 da ref_da_twice(da x);
 da ref_da_half(da x);
+da ref_da_scaleup(da x, int k);
+da ref_da_scaledown(da x, int k);
 da ref_da_quantize(da x, int e, int mode);
 int64_t ref_int64_of_da(da x, int e, int mode);
 int ref_da_ilogb(da x);
@@ -109,13 +111,6 @@ static void check(const char *op, const da *a, int n, da got,
 /* nearest to m * 10^(e-142), from the C */
 static da mk(uint64_t m, int e) {
   return ref_da_of_uint64_and_exp(m, e - BIAS);
-}
-
-/* the biased exponent of the magnitude of x, 0 for a subnormal and 255
-   for inf and NaN */
-static int expo(da x) {
-  uint64_t m = mag(x.r);
-  return m < LO ? 0 : (int)((m - LO) >> EXP_SHIFT);
 }
 
 /* a magnitude (no sign bit), finite, infinite or NaN */
@@ -624,6 +619,31 @@ static void test_root(long n) {
   }
 }
 
+/* da_scaleup and da_scaledown: k small, near the edges of overflow,
+   underflow and the subnormals as expo(x) gives them, or anywhere in
+   its range */
+static void test_scale(long n) {
+  for (long i = 0; i < n; i++) {
+    da x = coin() ? da_rand() : finite_rand();
+    int up = coin(), b = expo(x), k;
+    switch (below(3)) {
+    case 0: k = between(0, 20); break;
+    case 1: k = up ? 255 - b + between(-20, 20) : b + between(-20, 20);
+      break;
+    default: k = between(0, 255);
+    }
+    k = up ? (k < 0 ? 0 : k > 254 ? 254 : k)
+           : -(k < 0 ? 0 : k > 255 ? 255 : k);
+    da got = up ? da_scaleup(x, k) : da_scaledown(x, k);
+    da want = up ? ref_da_scaleup(x, k) : ref_da_scaledown(x, k);
+    checks++;
+    if (likely(got.r == want.r)) continue;
+    operands(up ? "scaleup" : "scaledown", &x, 1);
+    printf("  k %d\n", k);
+    results(got, want);
+  }
+}
+
 /* da_acc_half and da_acc_times5 on any accumulator, an infinity or
    a NaN included, then on their own results three times: the three
    words, m as written or as left */
@@ -774,6 +794,7 @@ int main(int argc, char **argv) {
   section("muldiv", test_muldiv, n);
   section("mul_int64", test_mul_int64, n);
   section("mul_q64", test_mul_q64, n);
+  section("scale", test_scale, n);
   section("quantize", test_quantize, n);
   section("decompose", test_decompose, n);
   section("of_integer", test_of_integer, n);

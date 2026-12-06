@@ -54,6 +54,13 @@ static inline da enc(uint64_t sd, int e) {
   return (da){LO + ((sd - LO) | ((uint64_t)e << EXP_SHIFT))};
 }
 
+/* the biased exponent of the magnitude of x, 0 for a subnormal and 255
+   for inf and NaN */
+static inline int expo(da x) {
+  uint64_t m = mag(x.r);
+  return m < LO ? 0 : (int)((m - LO) >> EXP_SHIFT);
+}
+
 /* z = the value of the magnitude r (no sign bit, at most INF) times
    10^142, which is the integer sd * 10^e. Decoding INF this way gives
    LO * 10^113, the value that would follow the largest finite one: it is

@@ -313,6 +313,9 @@ is invalid after it. It declares the functions:
   likewise;
 * `da_twice(da x)`, 2 times `x`, as `da_add(x, x)` gives it but faster;
 * `da_half(da x)`, half of `x`, as `da_mul` by 0.5 gives it but faster;
+* `da_scaleup(da x, int k)` and `da_scaledown(da x, int k)`, `x` ×
+  10^`k` for `k` from 0 to 254 and from -255 to 0, as
+  `da_mul_int64(x, 1, k)` gives it but faster;
 * `da_quantize(da x, int e, int mode)`, `x` rounded to a multiple of
   10^`e`, which is IEEE 754's `quantize` without the restriction on the
   number of digits of the result: a value too large to have digits below
@@ -617,8 +620,9 @@ comments explain the choice of each formula, and code that can be
 compiled with the library and used as it is.
 
 Composed from several rounded operations, these functions are within
-1.6 to 5.9 units in the last place, as measured by `test-math-random`,
-where the library's own are within about half a unit.
+1.6 to 6.0 units in the last place, the largest errors found, which
+`MATH.md` records, where the library's own are within about half a
+unit.
 
 ### Other rounding modes
 

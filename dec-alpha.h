@@ -87,7 +87,7 @@ typedef struct { uint64_t r; } da;
 
 #define DA_R_TRUE_MIN UINT64_C(1) /* 1E-142 */
    
-/* 4.003199668773775E-142, smallest positive normal: */
+/* 4.003199668773775E-127, smallest positive normal: */
 #define DA_R_MIN DA_DECADE_LO
 
 /* 4.0031996687737742E128, largest positive normal: */
@@ -261,9 +261,11 @@ da da_remainder(da x, da y);
 /* x × y × 10^e with a single rounding. Zeros, infinities and NaN are
    those of da_mul, y behaving like +0 when it is 0.
    e must be between -30000 and 30000.
-   This provides a needlessly slow implementation of IEEE 754's scaleB
-   when setting y to 1, convenient in the absence of an efficient one
-   in this minimalistic library. */
+   With y = 1, it is IEEE 754's scaleB, whose second operand IEEE 754
+   asks to range over ±2 × (emax + p) at least, ±290 for DEC α's 128
+   and 17: past the 271 decades from the smallest subnormal to the
+   largest finite value. da_scaleup and da_scaledown give the same
+   results sooner for e from -255 to 254. */
 /*@ requires -30000 <= e <= 30000; */
 da da_mul_int64(da x, int64_t y, int e);
 
@@ -311,6 +313,15 @@ da da_twice(da x);
    ties to even, subnormal or zero when too small, and x itself when
    zero, infinite or NaN. */
 da da_half(da x);
+
+/* x × 10^k, as da_mul_int64(x, 1, k) gives it, sooner: exact, or
+   infinite when too large for da_scaleup, rounded once, ties to even,
+   subnormal or zero when too small for da_scaledown, and x itself
+   when zero, infinite or NaN. */
+/*@ requires 0 <= k <= 254; */
+da da_scaleup(da x, int k);
+/*@ requires -255 <= k <= 0; */
+da da_scaledown(da x, int k);
 
 /* x rounded to a multiple of 10^e in the rounding mode given, one of the
    constants below, or infinite when that exceeds the largest finite value.
