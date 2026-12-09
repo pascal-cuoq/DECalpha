@@ -52,9 +52,10 @@
 /* const uint64_t da_powers[20]: 10^n for n up to 19, the largest
    that fits in 64 bits, which dec-alpha.c defines when the C stays,
    preceded by INFINITY - 1, loaded RIP-relative where a 10-byte
-   movabs would cost more, and by this file's constant, which code
-   holding the address of da_powers in a register reaches at a fixed
-   offset, of one byte if within 128 bytes below it, and followed by
+   movabs would cost more, and by this file's constant, both of
+   which code holding the address of da_powers in a register
+   reaches at a fixed offset, of one byte within 128 bytes below
+   it, as da_quantize does the first, and followed by
    DECADE_LO, loaded as INFINITY - 1 is, and by da_sqrt's
    constants and the seed of da_root, which da_sqrt reaches,
    DECADE_LO included, the same way from &da_powers[16]. Aligned
@@ -64,6 +65,7 @@
    the end: LLVM's assembler, that of macOS, gives a label difference
    a 32-bit displacement, and the layout would differ between the
    two systems. */
+#define OFF_INF_M1 -16
 #define OFF_DECADE17_HI -8
 #define OFF_DECADE_LO 160
 #define OFF_SQRT_T 168
@@ -119,6 +121,7 @@ Lrsqrt:
         .error  "\label is not at L_da_powers + \off"
         .endif
         .endm
+        offset  Linf_m1, OFF_INF_M1
         offset  Ldecade17_hi, OFF_DECADE17_HI
         offset  Ldecade_lo, OFF_DECADE_LO
         offset  Lsqrt_t, OFF_SQRT_T
@@ -281,22 +284,17 @@ Lsubnormal:
         xorl    %ecx, %ecx              // exp 0
         jmp     Lround
 
-Lint64_x:
-        // int64_of_da with x zero, infinite or NaN, rax = 2 pos - 2,
-        // or a multiple of 10^e, rax = exp and r9d = d <= 0; r8 = x,
-        // r11 = 2 INFINITY - 2
-        cmpq    %r11, %rax
-        jae     Lint64_special
+Lint64_multiple:
+        // int64_of_da with x a multiple of 10^e, rax = exp and r9d =
+        // d <= 0; r8 = x, rdi = pos, r11 = &da_powers
         negl    %r9d
         cmpl    $19, %r9d
         ja      Lint64_saturate
         // r9 = -d, from 0 to 19: a significand of 1 or more times
         // 10^20 or more exceeds 2^63
         shlq    $55, %rax
-        leaq    (%rdi,%rdi), %rdx
-        shrq    $1, %rdx                // pos
+        movq    %rdi, %rdx
         subq    %rax, %rdx              // sd
-        leaq    L_da_powers(%rip), %r11
         mulxq   (%r11,%r9,8), %rax, %rdx
         // rdx:rax = sd 10^-d
         btq     $63, %rax
@@ -310,18 +308,25 @@ Lint64_saturate:
         btcq    $63, %rax
         retq
 
-Lquantize_x:
-        // da_quantize's x zero, infinite or NaN, or a multiple of 10^e
-        // already, r8 = x: x itself, unless dh marks int64_of_da
+Lquantize_multiple:
+        // da_quantize's x a multiple of 10^e already, r8 = x: x
+        // itself, through Lquantize_x, unless dh marks int64_of_da
         testb   %dh, %dh
-        jnz     Lint64_x
+        jnz     Lint64_multiple
+Lquantize_x:
+        // da_quantize's x zero, infinite or NaN, r8 = x, ZF = x is
+        // infinite: x itself, unless dh marks int64_of_da; bt leaves
+        // ZF for Lint64_special
+        btl     $8, %edx
+        jc      Lint64_special
 Lunderflow:
         movq    %r8, %rax               // the zero of the sign given
         retq
 
 Lint64_special:
+        // rax = pos - 1, ZF = x is infinite
         je      Lint64_saturate        // an infinity
-        addq    $2, %rax                // 2 pos: 0, the result, for zero
+        incq    %rax                    // pos: 0, the result, for zero
         movl    $3, %ecx
         rorq    %rcx                    // -INT64_MAX, for NaN
         cmovnzq %rcx, %rax
@@ -332,8 +337,9 @@ Lint64_special:
    in rax: da_quantize's body, marked by dh = 1, bit 8 of edx, which
    every valid mode, from 0 to 7, leaves 0 for da_quantize's callers.
    The body reads the mode from dl only, and dh, live until the
-   division, sends int64_of_da to its own tails: Lint64_x from
-   Lquantize_x, Lint64_far from Lquantize_far, and Lint64_divide
+   division, sends int64_of_da to its own tails: Lint64_multiple
+   from Lquantize_multiple, Lint64_special from Lquantize_x,
+   Lint64_far from Lquantize_far, and Lint64_divide
    from before the division, which repeats it with the rounding of n
    rather than of m. */
         .globl  _int64_of_da
@@ -345,40 +351,41 @@ L_int64_of_da:
 
 /* da da_quantize(da x, int e, int mode): x rounded to a multiple of
    10^e in the mode given, x in rdi, e in esi, mode in edx; placed
-   after Lquantize_x, which returns r8, reached from the entry with
-   8-bit jumps: x itself, zero, infinite, NaN or a multiple of 10^e
-   already. Once r8 is the sign s, the zero of that sign comes from
-   Lquantize_zero, a copy of Lunderflow in reach of 8-bit jumps
-   from the two later exits, saving 4 bytes. The
-   mode gives the threshold t that rem, plus n & 1 for ties to even,
-   must exceed, n and rem being the quotient and the remainder of the
-   significand by p = 10^d, for one rounding, without a branch, in
-   every mode. The result m, a multiple of 10 at
-   the scale of x, is exact with one step at most: a tenth above
-   DECADE_HI, for da_wrap, and ten times below DECADE_LO, for the end
-   of Lnarrow, which keeps it at exp 0. */
+   after Lquantize_multiple and Lquantize_x, which return r8,
+   reached from the entry with 8-bit jumps: x itself, a multiple of
+   10^e already, or zero, infinite or NaN. Once r8 is the sign s,
+   the zero of that sign comes from Lquantize_zero, a copy of
+   Lunderflow in reach of 8-bit jumps from the two later exits,
+   saving 4 bytes. The mode gives the threshold t that rem, plus
+   n & 1 for ties to even, must exceed, n and rem being the quotient
+   and the remainder of the significand by p = 10^d, for one
+   rounding, without a branch, in every mode. The result m, a
+   multiple of 10 at the scale of x, is exact with one step at most:
+   a tenth above DECADE_HI, for da_wrap, and ten times below
+   DECADE_LO, for the end of Lnarrow, which keeps it at exp 0. */
         .globl  _da_quantize
 L_da_quantize:
         .set    _da_quantize, L_da_quantize
         endbr64
 Lquantize:
         movq    %rdi, %r8               // x, for Lquantize_x
-        leaq    -2(%rdi,%rdi), %rax     // 2 pos - 2, the sign shifted out
-        movabsq $2 * INFINITY - 2, %r11
-        cmpq    %r11, %rax
+        leaq    L_da_powers(%rip), %r11
+        btrq    $63, %rdi               // pos
+        leaq    -1(%rdi), %rax
+        cmpq    OFF_INF_M1(%r11), %rax
         jae     Lquantize_x            // zero, infinite or NaN: x
-        movabsq $2 - 2 * DECADE_LO, %r9
+        movq    %rdi, %rax
         xorl    %r10d, %r10d
-        addq    %r9, %rax
-        cmovncq %r10, %rax
-        // rax = 2 (pos - DECADE_LO) when x is normal, CF being then
-        // set, and 0 when it is subnormal
-        shrq    $56, %rax               // exp, that of x
+        subq    Ldecade_lo(%rip), %rax
+        cmovcq  %r10, %rax
+        // rax = pos - DECADE_LO when x is normal, CF being then
+        // clear, and 0 when it is subnormal
+        shrq    $55, %rax               // exp, that of x
         leal    142(%rsi), %r9d
         subl    %eax, %r9d
         // r9d = d = e + 142 - exp, the number of low digits of the
         // significand that 10^e does not resolve
-        jle     Lquantize_x            // a multiple of 10^e already
+        jle     Lquantize_multiple     // a multiple of 10^e already
         shrq    $63, %r8
         btl     %r8d, %edx
         adcq    $-1, %r10
@@ -388,10 +395,8 @@ Lquantize:
         cmpl    $16, %r9d
         ja      Lquantize_far
         movl    %eax, %esi              // exp, da_wrap's second argument
-        leaq    L_da_powers(%rip), %r11
         movq    (%r11,%r9,8), %r9       // p = 10^d
         shlq    $55, %rax
-        subq    %r8, %rdi               // pos
         subq    %rax, %rdi
         // rdi = sd = pos - (exp << 55), DECADE_LO cancelling
         movzbl  %dl, %ecx               // mode, without int64_of_da's dh
