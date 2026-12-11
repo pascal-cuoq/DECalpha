@@ -8,10 +8,12 @@ CXXFLAGS = -std=c++11 -O2 -Wall -Wextra -Wno-parentheses
 # but in subnormals: the test, the LLVM feature idivq-to-divl of
 # x86, is turned off where the compiler compiles an empty file with
 # it silently, Clang for x86, GCC rejecting -Xclang and Clang for
-# other targets printing that it ignores the feature.
-IDIVQ = -Xclang -target-feature -Xclang -idivq-to-divl
-CFLAGS += $(if $(shell $(CC) $(IDIVQ) -c -x c /dev/null -o /dev/null \
-                 2>&1 || echo no),,$(IDIVQ))
+# other targets printing that it ignores the feature. make checks
+# once, IDIVQ keeping the flags or nothing.
+IDIVQ := -Xclang -target-feature -Xclang -idivq-to-divl
+IDIVQ := $(if $(shell $(CC) $(IDIVQ) -c -x c /dev/null -o /dev/null \
+                2>&1 || echo no),,$(IDIVQ))
+CFLAGS += $(IDIVQ)
 
 # The library is built without and with the inexact flag (see the
 # README), and each test program is linked with both, but test-asm,
@@ -38,8 +40,15 @@ CFLAGS += $(if $(shell $(CC) $(IDIVQ) -c -x c /dev/null -o /dev/null \
 LIB = dec-alpha.o x86-64.o da_printing.o da_sincos.o da_log.o da_acc.o
 LIB_INEXACT = dec-alpha-inexact.o da_printing-inexact.o \
               da_sincos-inexact.o da_log-inexact.o da_acc-inexact.o
+# test-math-random, whose oracle is MPFR, is built and run where a
+# program including mpfr.h links with it, which make checks once;
+# make check HAVE_MPFR= leaves it out anyway.
+HAVE_MPFR := $(shell echo 'int main(void) { return 0; }' | \
+               $(CC) -include mpfr.h -x c -o /dev/null - -lmpfr -lgmp \
+                 2>/dev/null && echo yes)
+MATH_TESTS = $(if $(HAVE_MPFR),test-math-random test-math-random-inexact)
 TESTS = test-fixed test-fixed-inexact test-random test-random-inexact \
-        test-math-random test-math-random-inexact test-asm
+        $(MATH_TESTS) test-asm
 # The -inexact objects, which keep the C of the functions of x86-64.S,
 # with every global name prefixed by ref_, definitions and references
 # alike, by ref.h: the oracle of test-asm, linked beside the library.
@@ -141,8 +150,8 @@ check: $(TESTS) demo-cpp test-cpp14 test-cpp20
 	./test-fixed strings | cmp - print.out
 	./test-random
 	./test-random-inexact
-	./test-math-random
-	./test-math-random-inexact
+	for t in $(MATH_TESTS); do ./$$t || exit 1; done
+	$(if $(HAVE_MPFR),,@echo "MPFR not found: test-math-random skipped")
 	./test-asm
 	./test-cpp14
 	./test-cpp20
