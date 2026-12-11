@@ -1596,6 +1596,22 @@ static da_acc acc_raw(uint64_t hi, uint64_t lo, int e, int s) {
   return (da_acc){{lo, hi}, (uint64_t)(e + 284) << 1 | (uint64_t)s};
 }
 
+/* the three words of an accumulator, m being compared even where the
+   ex of an infinity or NaN makes it ignored */
+static void expect_acc(const char *what, const da_acc *got,
+                       da_acc want) {
+  checks++;
+  if (got->m[0] == want.m[0] && got->m[1] == want.m[1]
+      && got->ex == want.ex)
+    return;
+  failures++;
+  printf("FAIL %s\n", what);
+  printf("   got m = 0x%016" PRIx64 "%016" PRIx64 ", ex = 0x%016"
+         PRIx64 "\n", got->m[1], got->m[0], got->ex);
+  printf("  want m = 0x%016" PRIx64 "%016" PRIx64 ", ex = 0x%016"
+         PRIx64 "\n", want.m[1], want.m[0], want.ex);
+}
+
 static void test_acc(int arith) {
   da a = {NAN_R + 5}, b = {(NAN_R + 9) | SIGN}, one = val("1");
   da inf = {DA_R_INFINITY}, minf = {DA_R_MINUS_INFINITY};
@@ -1651,6 +1667,47 @@ static void test_acc(int arith) {
   da_acc_mul(&r, val("1E100"), val("1E100"));
   expect("acc 1e200", da_of_acc(&r), inf);
   expect("acc sqrt 1e200", da_acc_sqrt(&r), val("1E100"));
+  /* da_acc_mul_int64: m the product of the significands, at E = e_x
+     + e, the field from 0 to 538 */
+  da_acc_mul_int64(&r, val("-3"), 7, 2);
+  p = acc_raw(0, 21 * UINT64_C(10000000000000000), -14, 0);
+  p.ex |= SIGN;
+  expect_acc("acc mul_int64 -3 7 2", &r, p);
+  da_acc_mul_int64(&r, one, INT64_MIN, -5);
+  p = acc_raw(UINT64_C(5000000000000000), 0, -21, 0);
+  p.ex |= SIGN;
+  expect_acc("acc mul_int64 1 INT64_MIN -5", &r, p);
+  da_acc_mul_int64(&r, (da){1 | SIGN}, INT64_MAX, -142);
+  p = acc_raw(0, INT64_MAX, -284, 0);
+  p.ex |= SIGN;
+  expect_acc("acc mul_int64 -subnormal INT64_MAX -142", &r, p);
+  expect("acc mul_int64 -subnormal INT64_MAX -142 rounded",
+         da_of_acc(&r), (da){SIGN});
+  da_acc_mul_int64(&r, (da){DA_R_MAX}, -1, 142);
+  p = acc_raw(0, DA_DECADE_HI, 254, 0);
+  p.ex |= SIGN;
+  expect_acc("acc mul_int64 max -1 142", &r, p);
+  expect("acc mul_int64 max -1 142 rounded", da_of_acc(&r), minf);
+  /* zero products: the sign of x, flipped by a negative y, 0 like +0 */
+  da_acc_mul_int64(&r, (da){0}, -3, 4);
+  p = acc_raw(0, 0, -138, 0);
+  p.ex |= SIGN;
+  expect_acc("acc mul_int64 +0 -3", &r, p);
+  da_acc_mul_int64(&r, (da){SIGN}, -3, 4);
+  expect("acc mul_int64 -0 -3", da_of_acc(&r), (da){0});
+  da_acc_mul_int64(&r, (da){SIGN}, 0, 4);
+  expect("acc mul_int64 -0 0", da_of_acc(&r), (da){SIGN});
+  da_acc_mul_int64(&r, val("-5"), 0, 4);
+  expect("acc mul_int64 -5 0", da_of_acc(&r), (da){SIGN});
+  /* the infinities and NaN in ex, through da_mul_int64 */
+  da_acc_mul_int64(&r, inf, 0, 0);
+  expect("acc mul_int64 inf 0", (da){r.ex}, (da){DA_R_NAN});
+  da_acc_mul_int64(&r, inf, -2, -142);
+  expect("acc mul_int64 inf -2", (da){r.ex}, minf);
+  da_acc_mul_int64(&r, minf, INT64_MIN, 142);
+  expect("acc mul_int64 -inf INT64_MIN", (da){r.ex}, inf);
+  da_acc_mul_int64(&r, b, -7, 3);
+  expect("acc mul_int64 nan", (da){r.ex}, b);
   /* hypotenuses and fma, exact */
   da_inexact = 0;
   da_acc_mul(&r, val("3"), val("3"));

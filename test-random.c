@@ -1435,6 +1435,23 @@ static void test_acc_set(long n) {
   }
 }
 
+/* da_acc_mul_int64 rounded once by da_of_acc: the result of
+   da_mul_int64, against its oracle, flag included, for any x and y
+   and every e of the requires clause */
+static void test_acc_mul_int64(long n) {
+  static const int64_t ys[] = {0, 1, -1, INT64_MIN, INT64_MAX};
+  for (long i = 0; i < n; i++) {
+    da x = i % 8 ? da_rand() : special_rand();
+    int64_t y = coin() ? y_rand() : ys[below(5)];
+    int e = coin() ? between(-142, 142) : between(-1, 1) * 142;
+    da_acc a;
+    da_acc_mul_int64(&a, x, y, e);
+    ROUNDING(check3("acc mul_int64", x, (da){(uint64_t)y},
+                    (da){(uint64_t)(int64_t)e}, da_of_acc(&a),
+                    o_mul_int64(x, y, e)));
+  }
+}
+
 #define TERMS 40
 
 /* Sums and dot products of TERMS terms at most, with exponents
@@ -2138,6 +2155,7 @@ int main(int argc, char **argv) {
   mpz_init(q_num_tmp);
   section("acc bracket", test_acc_bracket, n);
   section("acc set", test_acc_set, n);
+  section("acc mul_int64", test_acc_mul_int64, n);
   section("acc scale", test_acc_scale, n);
   section("remainder", test_remainder, n);
   section("quantize", test_quantize, n);

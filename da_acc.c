@@ -1,15 +1,8 @@
 /* The accumulator of dec-alpha.h: m × 10^E for a 128-bit m, products
    of two da and sums of them, rounded once at the exits.
 
-   ex holds the sign at bit 63, as in a da, the field f = E + 284 in
-   bits 1 to 30, and the sticky bit s at bit 0, or the infinity or NaN
-   itself, m being then ignored, which (ex & ~SIGN_MASK) >=
-   DA_R_INFINITY tells, as for a da. The lowest E is -284, that of the
-   product of two subnormals, no addition going below the units of its
-   operands, and da_acc_half lowering E only above it: 284 is the
-   least bias that keeps f non-negative, and it is twice that of a da,
-   so that the f of a product is the sum of the exponent fields of its
-   factors, and that of a da its field plus 142.
+   ex, the sign, the field f = E + ACC_BIAS and the sticky bit s, or
+   an infinity or a NaN, is described in da_internal.h.
 
    The pair (m, s) stands for the exact value v in units of 10^E: v is
    m when s is 0, and m < v < m + 1 when s is 1. An addition aligns its
@@ -30,8 +23,6 @@
    from an inexact one at each call. */
 #include "da_internal.h"
 
-/* the exponent field of a finite ex, below 2^30 */
-#define EXPONENT_EX(ex) ((int)((uint32_t)(ex) >> 1))
 /* the field at which E overflows to an infinity */
 #define EXPONENT_EX_CAP (1 << 30)
 
@@ -199,7 +190,30 @@ void da_acc_mul(da_acc *r, da dx, da dy) {
   ulll m = (ulll)mx * my;
   r->m[0] = (uint64_t)m;
   r->m[1] = (uint64_t)(m >> 64);
-  r->ex = (dx.r ^ dy.r) & SIGN_MASK | (uint64_t)(e + 284) << 1;
+  r->ex = (dx.r ^ dy.r) & SIGN_MASK | (uint64_t)(e + ACC_BIAS) << 1;
+}
+
+/* As da_acc_mul. The product is exact: the significand of x is
+   below 2^55.2 and |y| at most 2^63, so m is below 2^118.2. f = E +
+   ACC_BIAS lies in [0, 538]: e_x and e being at least -142, E is at
+   least -284, the floor of the accumulator, and the cap 2^30 is far.
+   y = 0 behaves like +0, as in da_mul_int64: a zero product has the
+   sign of x, flipped by a negative y, and an infinite x times 0 is
+   NaN, through da_mul_int64. m is the product of the significands,
+   not normalized, at E = e_x + e. */
+void da_acc_mul_int64(da_acc *r, da x, int64_t y, int e) {
+  uint64_t posx = x.r & ~SIGN_MASK, mx;
+  if (posx >= DA_R_INFINITY) {
+    r->ex = da_mul_int64(x, y, e).r;
+    return;
+  }
+  uint64_t uy = y < 0 ? -(uint64_t)y : (uint64_t)y;
+  int f = split(posx, &mx) + e + ACC_BIAS;
+  ulll m = (ulll)mx * uy;
+  r->m[0] = (uint64_t)m;
+  r->m[1] = (uint64_t)(m >> 64);
+  r->ex = (x.r ^ (uint64_t)(y < 0) << 63) & SIGN_MASK
+        | (uint64_t)f << 1;
 }
 
 void da_acc_add(da_acc *r, const da_acc *a) {
@@ -214,7 +228,7 @@ static inline uint64_t ex_of_da(da x, uint64_t *m) {
   *m = 0;
   if (pos < DA_R_INFINITY) {
     int e = split(pos, m);
-    ex = x.r & SIGN_MASK | (uint64_t)(e + 284) << 1;
+    ex = x.r & SIGN_MASK | (uint64_t)(e + ACC_BIAS) << 1;
   }
   return ex;
 }

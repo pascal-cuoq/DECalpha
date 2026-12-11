@@ -150,6 +150,21 @@ static inline int split(uint64_t r, uint64_t *m) {
   return (int)(o >> EXP_SHIFT) + EXP_MIN;
 }
 
+/* The ex of a da_acc, the accumulator of da_acc.c, holding A 10^E:
+   the sign at bit 63, as in a da, the field f = E + ACC_BIAS in bits
+   1 to 30, and the sticky bit s at bit 0, or the infinity or NaN
+   itself, m being then ignored, which (ex & ~SIGN_MASK) >=
+   DA_R_INFINITY tells, as for a da. The lowest E is -284, that of the
+   product of two subnormals, no addition going below the units of its
+   operands, and da_acc_half lowering E only above it: 284 is the
+   least bias that keeps f non-negative, and it is twice that of a da,
+   so that the f of a product is the sum of the exponent fields of its
+   factors, and that of a da its field plus 142. */
+#define ACC_BIAS 284
+
+/* the exponent field f of a finite ex, below 2^30 */
+#define EXPONENT_EX(ex) ((int)((uint32_t)(ex) >> 1))
+
 /* The da nearest to n 2^-64 10^(exp-142), ties to even, the integer
    part of n 2^-64 being in a decade or the holes above it, or below
    the decade when exp is 0. */

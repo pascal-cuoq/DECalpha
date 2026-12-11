@@ -346,7 +346,8 @@ The header declares the functions:
   prepared beforehand. The contract of this function is quite
   convoluted, it is intended for statically prepared constants. The
   library uses it for conversions between radians and degrees;
-* `da_acc_set_da`, `da_acc_mul`, `da_acc_add`, `da_acc_add_da`,
+* `da_acc_set_da`, `da_acc_mul`, `da_acc_mul_int64` (by an integer and
+  10^`e`), `da_acc_add`, `da_acc_add_da`,
   `da_acc_half`, `da_acc_times5`, `da_of_acc` and `da_acc_sqrt`, in
   `da_acc.c`, an accumulator `da_acc` for sums of products rounded
   once at the end: a 128-bit significand with a sticky bit, or an

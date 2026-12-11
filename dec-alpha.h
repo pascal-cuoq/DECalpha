@@ -245,6 +245,10 @@ typedef struct { uint64_t m[2], ex; } da_acc;
 /* *r = x × y, exactly. */
 void da_acc_mul(da_acc *r, da x, da y);
 
+/* *r = x × y × 10^e, exactly, as da_acc_mul. */
+/*@ requires -142 <= e <= 142; */
+void da_acc_mul_int64(da_acc *r, da x, int64_t y, int e);
+
 /* *r += *a, r and a possibly the same: exact while m has room, and
    otherwise truncated at the unit of m, the sticky bit set. With both
    operands inexact after alignment, it errs by one unit, at most
