@@ -62,9 +62,18 @@ endif
 demo: demo.o $(LIB)
 	$(CC) $(CFLAGS) -o $@ $^
 
-# dec-alpha.h compiled as C++
-demo-cpp: demo-cpp.o $(LIB)
-	$(CXX) $(CXXFLAGS) -o $@ $^
+# dec-alpha.hpp in C++14, for the literal suffix _da
+demo-cpp: demo-cpp.cpp dec-alpha-cpp.o $(LIB)
+	$(CXX) $(CXXFLAGS) -std=c++14 -o $@ $(filter %.cpp %.o,$^)
+
+# dec-alpha.hpp in C++14, which has the literal suffix _da, and in
+# C++20, which has <=>, to_chars and da_exactly, whose test needs the
+# objects that raise the inexact flag
+test-cpp14: test-cpp.cpp dec-alpha-cpp.o $(LIB)
+	$(CXX) $(CXXFLAGS) -std=c++14 -o $@ $(filter %.cpp %.o,$^)
+
+test-cpp20: test-cpp.cpp dec-alpha-cpp.o $(LIB_INEXACT)
+	$(CXX) $(CXXFLAGS) -std=c++20 -o $@ $(filter %.cpp %.o,$^)
 
 test-fixed: test-fixed.o hyperbolic.o $(LIB)
 	$(CC) $(CFLAGS) -o $@ $^
@@ -105,8 +114,9 @@ da_printing-inexact.o ref-da_printing.o: INEXACT = -DDA_INEXACT_PRINTF
 ref-%.o: %.c ref.h
 	$(CC) $(CFLAGS) $(INEXACT) -include ref.h -c -o $@ $<
 
-demo.o demo-cpp.o $(LIB) $(LIB_INEXACT) test-fixed.o test-random.o \
+demo.o $(LIB) $(LIB_INEXACT) test-fixed.o test-random.o \
 test-math-random.o test-asm.o hyperbolic.o: dec-alpha.h
+demo-cpp test-cpp14 test-cpp20 dec-alpha-cpp.o: dec-alpha.h dec-alpha.hpp
 hyperbolic.o test-fixed.o test-math-random.o: hyperbolic.h
 $(LIB) $(LIB_INEXACT): da_internal.h
 test-random.o test-math-random.o test-asm.o: test-random.h
@@ -124,7 +134,7 @@ gen_root: gen_root.c
 	$(CC) $(CFLAGS) -o $@ $^ -lmpfr -lgmp -lm
 
 .PHONY: check clean
-check: $(TESTS) demo-cpp
+check: $(TESTS) demo-cpp test-cpp14 test-cpp20
 	./test-fixed
 	./test-fixed-inexact
 	./test-fixed print > print.out
@@ -134,7 +144,19 @@ check: $(TESTS) demo-cpp
 	./test-math-random
 	./test-math-random-inexact
 	./test-asm
+	./test-cpp14
+	./test-cpp20
+	$(CXX) $(CXXFLAGS) -fsyntax-only -x c++ dec-alpha.hpp
+	for l in 0x10 017 1.00000000000000001 1e129 1e-143; do \
+	  $(CXX) $(CXXFLAGS) -std=c++14 -fsyntax-only -DBAD_LITERAL=$$l \
+	    test-cpp.cpp 2>&1 | grep -q '_da: ' || exit 1; \
+	done
+	for n in 3L 3LL 3u; do \
+	  test `$(CXX) $(CXXFLAGS) -std=c++14 -fsyntax-only \
+	    -DBAD_EXPONENT=$$n test-cpp.cpp 2>&1 \
+	    | grep -c 'deleted function'` = 2 || exit 1; \
+	done
 
 clean:
-	rm -f demo demo-cpp $(TESTS) gen_sincos gen_log gen_root *.o \
-	  print.out ref.h
+	rm -f demo demo-cpp $(TESTS) test-cpp14 test-cpp20 \
+	  gen_sincos gen_log gen_root *.o print.out ref.h

@@ -250,10 +250,51 @@ the enclosing block, so that its address taken in a branch of an `if`
 is invalid after it.
 
 The header can also be included from C++, from C++11 on: the functions
-have C linkage and the macro `DA_R` gives the same constants. The demo
-`demo-cpp.cpp`, built by `make demo-cpp`, keeps an order book in a
-`std::map` keyed by DEC α prices, where a book keyed by `double` splits
-a price level.
+have C linkage and the macro `DA_R` gives the same constants.
+
+`dec-alpha.hpp` adds, for C++, the operators `+`, `-`, `*`, `/`, their
+compound assignments and the comparisons, IEEE 754's, on `da` itself,
+the other operand being a `da` or an integer: of 64 bits at most for `*`,
+which rounds once, and of 32 bits at most otherwise, converted
+exactly. A defaulted `<=>` can compare a class with a `da` member
+from C++20 on. The literal suffix `_da`, from C++14 on, gives the
+`da` of a decimal literal as a constant expression: `1.10_da`,
+`-0._da`, `1e-142_da`. A literal whose value would be rounded, or is
+beyond the largest finite value, does not compile.
+
+`<<` writes a `da` as `num_put` writes a `double`, following
+`fixed`, `scientific`, `setprecision`, `setw` and the other flags of
+the stream, and `>>` reads what `strtoda` reads, `inf` and `nan`
+included. Where the standard library has `std::format`, a `da`
+formats as a floating type does, `{:.2f}`, `{:>10}` or `{:+e}`, and
+`{}` writes its exact value: `std::format("{}", 0.1_da + 0.2_da)` is
+`0.3`. `to_string` writes that text too, and from C++17 on `to_chars`
+writes it, or with `fixed` or `scientific` the exact value in that
+style, or with a precision what `printf` writes. These need
+`dec-alpha-cpp.cpp`.
+
+Generic code works with `da` as with `double`: `std::numeric_limits`
+gives its limits and `std::hash` agrees with `==`, and the functions of
+`<cmath>` that DEC α has, from `sqrt` and `fma` to `isnan` and
+`nextafter`, are found where generic code calls them after `using
+std::sqrt` and the like. C23's `exp10`, `exp10m1`, `log10p1`, `powr`,
+`rootn` and `compoundn` are there too, the last two taking an
+`int32_t` n where C23 takes a `long long`: an n of another type fails
+to compile. IEEE 754's minimum and maximum take C23's names
+`fminimum` and `fmaximum`. The trigonometric functions,
+which take degrees, are `sind`, `cosd`, `tand`, `asind`, `acosd` and
+`atan2d`, so that no code meant for radians calls them.
+`da_accumulator` is a `da_acc` with `+=`, `-=` and `add_product`, and
+`da(a)` rounds it once: `da_sum(first, last)` sums with it, giving 1
+for 1e20, 1 and −1e20, where `std::accumulate` gives 0. From C++17 on,
+`da_exactly(f)` returns what `f()` returns, or nothing when the
+inexact flag rose during the call, with the objects that raise it.
+`test-cpp.cpp` tests all of these.
+
+The demo `demo-cpp.cpp`, built by `make demo-cpp`, keeps an order book
+in a `std::map` keyed by DEC α prices, where a book keyed by `double`
+splits a price level: one template keeps both, `da` having the
+operators and the stream output of `double`.
 
 The header declares the functions:
 

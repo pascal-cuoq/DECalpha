@@ -60,6 +60,7 @@ dkms.conf
 
 # Build output
 demo
+demo-cpp
 test-fixed
 test-fixed-inexact
 test-random
@@ -67,6 +68,8 @@ test-random-inexact
 test-math-random
 test-math-random-inexact
 test-asm
+test-cpp14
+test-cpp20
 ref.h
 gen_sincos
 gen_log
