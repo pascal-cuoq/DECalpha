@@ -247,7 +247,15 @@ representation of `m` × 10^`e` as a constant expression, all of type
 `m` × 10^`e` is zero or normal. The header defines no compound literal
 of type `da`: one written in a function lives only until the end of
 the enclosing block, so that its address taken in a branch of an `if`
-is invalid after it. It declares the functions:
+is invalid after it.
+
+The header can also be included from C++, from C++11 on: the functions
+have C linkage and the macro `DA_R` gives the same constants. The demo
+`demo-cpp.cpp`, built by `make demo-cpp`, keeps an order book in a
+`std::map` keyed by DEC α prices, where a book keyed by `double` splits
+a price level.
+
+The header declares the functions:
 
 * `da_of_uint64(uint64_t)` and `da_of_int64(int64_t)`, which round an
   integer to nearest, 0 giving +0;

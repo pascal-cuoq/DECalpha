@@ -1,5 +1,6 @@
 CC = gcc
 CFLAGS = -std=c11 -O2 -Wall -Wextra -Wno-parentheses
+CXXFLAGS = -std=c++11 -O2 -Wall -Wextra -Wno-parentheses
 
 # Clang precedes a 64-bit division whose divisor is not constant with
 # a test of whether both operands fit in 32 bits, to use the shorter
@@ -61,6 +62,10 @@ endif
 demo: demo.o $(LIB)
 	$(CC) $(CFLAGS) -o $@ $^
 
+# dec-alpha.h compiled as C++
+demo-cpp: demo-cpp.o $(LIB)
+	$(CXX) $(CXXFLAGS) -o $@ $^
+
 test-fixed: test-fixed.o hyperbolic.o $(LIB)
 	$(CC) $(CFLAGS) -o $@ $^
 
@@ -100,7 +105,7 @@ da_printing-inexact.o ref-da_printing.o: INEXACT = -DDA_INEXACT_PRINTF
 ref-%.o: %.c ref.h
 	$(CC) $(CFLAGS) $(INEXACT) -include ref.h -c -o $@ $<
 
-demo.o $(LIB) $(LIB_INEXACT) test-fixed.o test-random.o \
+demo.o demo-cpp.o $(LIB) $(LIB_INEXACT) test-fixed.o test-random.o \
 test-math-random.o test-asm.o hyperbolic.o: dec-alpha.h
 hyperbolic.o test-fixed.o test-math-random.o: hyperbolic.h
 $(LIB) $(LIB_INEXACT): da_internal.h
@@ -119,7 +124,7 @@ gen_root: gen_root.c
 	$(CC) $(CFLAGS) -o $@ $^ -lmpfr -lgmp -lm
 
 .PHONY: check clean
-check: $(TESTS)
+check: $(TESTS) demo-cpp
 	./test-fixed
 	./test-fixed-inexact
 	./test-fixed print > print.out
@@ -131,4 +136,5 @@ check: $(TESTS)
 	./test-asm
 
 clean:
-	rm -f demo $(TESTS) gen_sincos gen_log gen_root *.o print.out ref.h
+	rm -f demo demo-cpp $(TESTS) gen_sincos gen_log gen_root *.o \
+	  print.out ref.h
