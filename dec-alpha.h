@@ -445,47 +445,47 @@ int da_print(da x);
 
 /* Sine and cosine of an angle in degrees, in da_sincos.c. The argument
    is reduced exactly, so the results of the angles that are exact in
-   degrees are as expected: da_sin(180) is 0, da_cos(90) is 0 and
-   da_sin(30) is 0.5. Both return NaN for an infinite argument and
+   degrees are as expected: da_sind(180) is 0, da_cosd(90) is 0 and
+   da_sind(30) is 0.5. Both return NaN for an infinite argument and
    are within 0.504 unit in the last place of the exact value. A zero
-   result has the sign of x in da_sin and is +0 in da_cos, as in IEEE
+   result has the sign of x in da_sind and is +0 in da_cosd, as in IEEE
    754's sinPi and cosPi. The inexact flag, in the build that raises
    it, is raised unless the result is exact. By Niven's theorem, the
    only exact results are 0, 0.5, 1, -0.5 and -1, which occur only at
    some multiples of 30. */
-da da_sin(da x);
-da da_cos(da x);
+da da_sind(da x);
+da da_cosd(da x);
 
 typedef struct { da sin, cos; } da_pair;
 
 /* The sine and the cosine of one angle. The inexact flag is raised
    unless both are exact, that is, unless x is a multiple of 90. */
-da_pair da_sincos(da x);
+da_pair da_sincosd(da x);
 
 /* Tangent of an angle in degrees, within 0.519 unit in the last
-   place of the exact value: da_tan(45) is 1, and the zeros and
-   infinities are the quotients of da_sin by da_cos, as IEEE 754's
-   tanPi, so da_tan(180) is -0, da_tan(90) is +inf and da_tan(270)
+   place of the exact value: da_tand(45) is 1, and the zeros and
+   infinities are the quotients of da_sind by da_cosd, as IEEE 754's
+   tanPi, so da_tand(180) is -0, da_tand(90) is +inf and da_tand(270)
    is -inf. The inexact flag is raised unless the result is 0, 1, -1
    or infinite for an argument of the form 45*n. */
-da da_tan(da x);
+da da_tand(da x);
 
 /* The inverse functions, in degrees, in da_sincos.c: IEEE 754's
    atan2Pi, asinPi and acosPi times 180, within 0.505, 0.507 and 0.507
-   unit in the last place of the exact value. da_atan2(y, x) is the
+   unit in the last place of the exact value. da_atan2d(y, x) is the
    angle of the point (x, y), from -180 to 180, with the sign of y
-   even when it is zero: da_atan2(±0, x) is ±0 for x positive or +0
-   and ±180 for x negative or -0, da_atan2(y, ±0) is ±90 for a
+   even when it is zero: da_atan2d(±0, x) is ±0 for x positive or +0
+   and ±180 for x negative or -0, da_atan2d(y, ±0) is ±90 for a
    nonzero y, and the infinities give ±45, ±135, ±0, ±180 and ±90 as
-   limits. da_asin is from -90 to 90 and da_acos from 0 to 180, both
-   NaN for |x| above 1, da_asin keeping the sign of a zero. The
+   limits. da_asind is from -90 to 90 and da_acosd from 0 to 180, both
+   NaN for |x| above 1, da_asind keeping the sign of a zero. The
    inexact flag is raised unless the result is exact, which by
-   Niven's theorem happens only for multiples of 45 from da_atan2,
+   Niven's theorem happens only for multiples of 45 from da_atan2d,
    when x or y is zero or infinite or |x| = |y|, and of 30 from the
    others, when x is 0, ±0.5 or ±1. */
-da da_atan2(da y, da x);
-da da_asin(da x);
-da da_acos(da x);
+da da_atan2d(da y, da x);
+da da_asind(da x);
+da da_acosd(da x);
 
 /* x radians in degrees, for the functions above and small angles,
    and x degrees in radians, for their results, in da_sincos.c, both

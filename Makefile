@@ -31,8 +31,8 @@ CFLAGS += $(IDIVQ)
 # da_of_uint64, da_of_int64, da_of_uint64_and_exp and
 # da_of_int64_and_exp, da_quantize and int64_of_da, da_remainder,
 # da_fma, da_succ, da_pred, da_compare and da_total_order, da_neg,
-# da_abs and da_copysign, da_sqrt and da_root, which da_asin and
-# da_acos call too, int64_and_exp_of_da and da_ilogb, strtoda and
+# da_abs and da_copysign, da_sqrt and da_root, which da_asind and
+# da_acosd call too, int64_and_exp_of_da and da_ilogb, strtoda and
 # da_to_string, da_acc_half and da_acc_times5, on x86-64 ELF targets
 # and x86-64 macOS, where dec-alpha.o, da_log.o, da_sincos.o and
 # da_acc.o leave them out, and nothing elsewhere. None raises the

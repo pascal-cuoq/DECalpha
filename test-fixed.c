@@ -1145,12 +1145,12 @@ static da apply(const char *op, da x, da y, da z) {
                  : op[4] == 'h' ? (op[1] == 's' ? da_asinh(x)
                                    : op[1] == 'c' ? da_acosh(x)
                                    : da_atanh(x))
-                 : op[1] == 't' ? da_atan2(x, y)
-                 : op[1] == 's' ? da_asin(x) : da_acos(x);
+                 : op[1] == 't' ? da_atan2d(x, y)
+                 : op[1] == 's' ? da_asind(x) : da_acosd(x);
   case 'c': return op[2] == 'p' ? da_copysign(x, y)
                  : op[2] == 'm' ? da_compound(x, (int32_t)int64_of_da(
                                     y, 0, DA_TIES_TO_EVEN))
-                 : op[3] ? da_cosh(x) : da_cos(x);
+                 : op[3] ? da_cosh(x) : da_cosd(x);
   case 'd': return da_degrees_of_radians(x);
   case 'e': return !op[3] ? da_exp(x) : op[3] == 'm' ? da_expm1(x)
                  : op[5] == 'm' ? da_exp10m1(x) : da_exp10(x);
@@ -1165,13 +1165,13 @@ static da apply(const char *op, da x, da y, da z) {
                                     y, 0, DA_TIES_TO_EVEN))
                  : da_remainder(x, y);
   case 't': return op[1] == 'w' ? da_twice(x)
-                 : op[3] ? da_tanh(x) : da_tan(x);
+                 : op[3] ? da_tanh(x) : da_tand(x);
   default: return op[1] == 'q' ? da_sqrt(x)
                 : op[1] == 'u' ? da_succ(x)
                 : op[1] == 'c' ? (op[5] == 'u' ? da_scaleup
                                   : da_scaledown)(x, (int)int64_of_da(
                                     y, 0, DA_TIES_TO_EVEN))
-                : op[3] ? da_sinh(x) : da_sin(x);
+                : op[3] ? da_sinh(x) : da_sind(x);
   }
 }
 
@@ -1184,9 +1184,9 @@ static void test_cases(void) {
              y, z);
     da x = val(cases[i].x), want = val(cases[i].want);
     expect(what, apply(cases[i].op, x, val(y), val(z)), want);
-    /* da_sincos must return the same sine and the same cosine */
-    if (!strcmp(cases[i].op, "sin")) expect(what, da_sincos(x).sin, want);
-    if (!strcmp(cases[i].op, "cos")) expect(what, da_sincos(x).cos, want);
+    /* da_sincosd must return the same sine and the same cosine */
+    if (!strcmp(cases[i].op, "sin")) expect(what, da_sincosd(x).sin, want);
+    if (!strcmp(cases[i].op, "cos")) expect(what, da_sincosd(x).cos, want);
   }
 }
 

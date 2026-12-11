@@ -374,12 +374,12 @@ inline da nextafter(da x, da y)
 {
   return x < y ? da_succ(x) : y < x ? da_pred(x) : isnan(x) ? x : y;
 }
-inline da sind(da x) { return da_sin(x); }
-inline da cosd(da x) { return da_cos(x); }
-inline da tand(da x) { return da_tan(x); }
-inline da asind(da x) { return da_asin(x); }
-inline da acosd(da x) { return da_acos(x); }
-inline da atan2d(da y, da x) { return da_atan2(y, x); }
+inline da sind(da x) { return da_sind(x); }
+inline da cosd(da x) { return da_cosd(x); }
+inline da tand(da x) { return da_tand(x); }
+inline da asind(da x) { return da_asind(x); }
+inline da acosd(da x) { return da_acosd(x); }
+inline da atan2d(da y, da x) { return da_atan2d(y, x); }
 
 /* A da_acc with operators, which the functions of dec-alpha.h take
    as a da_acc: it starts at +0 or at a da, adds a da, its negation or

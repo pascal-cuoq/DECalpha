@@ -203,7 +203,7 @@ pre-processing, is compiled).
 The file `dec-alpha.c`, or the assembly file if applicable, holds the
 arithmetic, the comparisons and the conversions from and to strings.
 The library uses no binary floating point: `da_sqrt`, `da_acc_sqrt`,
-`da_asin` and `da_acos` come with their own square root implementation
+`da_asind` and `da_acosd` come with their own square root implementation
 using integer operations only, so that no result depends on the
 rounding mode of the processor, and no flag of `<fenv.h>` is ever
 raised.
@@ -385,19 +385,19 @@ The header declares the functions:
   of them in one comparison;
 * `da_succ` and `da_pred`, the next value toward +inf and toward −inf,
   as IEEE 754's `nextUp` and `nextDown`;
-* `da_sin` and `da_cos`, in `da_sincos.c`, the sine and cosine of an
+* `da_sind` and `da_cosd`, in `da_sincos.c`, the sine and cosine of an
   angle in degrees, within 0.504 unit in the last place (ULP) of the
   exact value. The reduction of the argument is exact, so the angles
-  that are exact in degrees give the expected results, `da_cos(90)`
-  being 0 and `da_sin(30)` 0.5, and a zero result has the sign that
+  that are exact in degrees give the expected results, `da_cosd(90)`
+  being 0 and `da_sind(30)` 0.5, and a zero result has the sign that
   IEEE 754's `sinPi` and `cosPi` give it;
-* `da_tan`, the tangent of an angle in degrees, within 0.519 ULP.
-  `da_tan(45)` is 1, and the zeros and infinities have the signs of
-  IEEE 754's `tanPi`, `da_tan(90)` being +inf and `da_tan(180)` −0;
-* `da_sincos`, the sine and the cosine of one angle, as a `da_pair`
-  of the values `da_sin` and `da_cos` return, which costs about a
+* `da_tand`, the tangent of an angle in degrees, within 0.519 ULP.
+  `da_tand(45)` is 1, and the zeros and infinities have the signs of
+  IEEE 754's `tanPi`, `da_tand(90)` being +inf and `da_tand(180)` −0;
+* `da_sincosd`, the sine and the cosine of one angle, as a `da_pair`
+  of the values `da_sind` and `da_cosd` return, which costs about a
   third more than one of them;
-* `da_atan2`, `da_asin` and `da_acos`, the inverse functions in
+* `da_atan2d`, `da_asind` and `da_acosd`, the inverse functions in
   degrees, IEEE 754's `atan2Pi`, `asinPi` and `acosPi` times 180,
   within 0.505, 0.507 and 0.507 ULP. Their exact results are the
   multiples of 45 and of 30, with the signed zeros and the limits at

@@ -77,8 +77,8 @@
    the last place of the exact value; tan 45 is 1, the sum of the
    errors there being 0.003 unit.
 
-   da_sincos gives the sine and the cosine of one angle, each as
-   da_sin and da_cos round it: the reduction, θ and the polynomials
+   da_sincosd gives the sine and the cosine of one angle, each as
+   da_sind and da_cosd round it: the reduction, θ and the polynomials
    serve both, the second one costing the turn that the tangent
    divides by, or the other formula below 4.0032 degrees, and its own
    rounding. */
@@ -363,19 +363,19 @@ static da_pair trig(da dx, int op) {
   return r;
 }
 
-da da_sin(da x) {
+da da_sind(da x) {
   return trig(x, SIN).sin;
 }
 
-da da_cos(da x) {
+da da_cosd(da x) {
   return trig(x, COS).sin;
 }
 
-da da_tan(da x) {
+da da_tand(da x) {
   return trig(x, TAN).sin;
 }
 
-da_pair da_sincos(da x) {
+da_pair da_sincosd(da x) {
   return trig(x, PAIR);
 }
 
@@ -429,7 +429,7 @@ da da_radians_of_degrees(da x) {
    0.0043 unit in the last place at the top of a decade. R15 is the
    integer above R 10^15 plus half a unit, the one that centres that
    best: the integer below would leave the result from 2.56 units
-   below to 0.31 above. da_atan2 is so within 0.505 unit in the last
+   below to 0.31 above. da_atan2d is so within 0.505 unit in the last
    place of the exact value. */
 #define TAU (UINT64_C(9) << 57) // 9/128, Q64
 // the t_i, i 2^SHIFT - OFFSET femtodegrees, in units of 10^-14
@@ -537,7 +537,7 @@ static int quotient(uint64_t a, uint64_t b, uint64_t *tm) {
    the difference of the exponents is q 10^-G for q = a / (b 10^c),
    c being g up to 2: q is t itself when G is 0, below 0.1 when it is
    not, and the quotient that the kernel takes. */
-da da_atan2(da dy, da dx) {
+da da_atan2d(da dy, da dx) {
   uint64_t y = dy.r, x = dx.r, a = y & ~SIGN_MASK, b = x & ~SIGN_MASK;
   if (a > DA_R_INFINITY || b > DA_R_INFINITY)
     return a > DA_R_INFINITY ? dy : dx;
@@ -599,10 +599,10 @@ static da arcsine(da dx, int cosine) {
   return arctan(tm, z, ec - e, fold, cosine ? 0 : sign);
 }
 
-da da_asin(da x) {
+da da_asind(da x) {
   return arcsine(x, 0);
 }
 
-da da_acos(da x) {
+da da_acosd(da x) {
   return arcsine(x, 1);
 }

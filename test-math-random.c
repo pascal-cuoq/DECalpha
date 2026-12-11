@@ -1141,7 +1141,7 @@ static void arg_atan2(da *y, da *x) {
     if (coin()) *x = normal_rand(between(0, 40));
     break;
   case 5: { /* a uniform angle */
-    da_pair p = da_sincos(femto(below(360 * E15)));
+    da_pair p = da_sincosd(femto(below(360 * E15)));
     *y = da_mul_int64(p.sin, 1, e - BIAS);
     *x = da_mul_int64(p.cos, 1, e - BIAS);
     break;
@@ -1301,9 +1301,9 @@ static const struct fn {
   double bound; /* the one dec-alpha.h documents */
   const int *raises;
 } fns[] = {
-  {"sin", da_sin, NULL, arg_trig, 0.504, &inexact_sincos},
-  {"cos", da_cos, NULL, arg_trig, 0.504, &inexact_sincos},
-  {"tan", da_tan, NULL, arg_trig, 0.519, &inexact_sincos},
+  {"sin", da_sind, NULL, arg_trig, 0.504, &inexact_sincos},
+  {"cos", da_cosd, NULL, arg_trig, 0.504, &inexact_sincos},
+  {"tan", da_tand, NULL, arg_trig, 0.519, &inexact_sincos},
   {"exp10", da_exp10, o_exp10, arg_exp10, 0.501, &inexact_log},
   {"exp", da_exp, o_exp, arg_exp, 0.501, &inexact_log},
   {"exp10m1", da_exp10m1, o_exp10m1, arg_exp10m1, 0.503, &inexact_log},
@@ -1317,8 +1317,8 @@ static const struct fn {
   {"ln", da_ln_of_log10, o_ln, arg_ln, 0.501, &inexact_arith},
   {"log", da_log, o_log, arg_log, 0.501, &inexact_log},
   {"log1p", da_log1p, o_log1p, arg_log1p, 0.501, &inexact_log},
-  {"asin", da_asin, o_asin, arg_arcsine, 0.507, &inexact_sincos},
-  {"acos", da_acos, o_acos, arg_arcsine, 0.507, &inexact_sincos},
+  {"asin", da_asind, o_asin, arg_arcsine, 0.507, &inexact_sincos},
+  {"acos", da_acosd, o_acos, arg_arcsine, 0.507, &inexact_sincos},
 };
 
 /* The functions of hyperbolic.c, with the bounds hyperbolic.h gives,
@@ -1336,7 +1336,7 @@ static const struct fn hyp[] = {
 
 /* the n of the call of da_compound or da_rootn being checked, the x
    of the call
-   of da_atan2, whose y is the argument of check, and the y of the
+   of da_atan2d, whose y is the argument of check, and the y of the
    call of da_powr */
 static int32_t call_n;
 static da atan2_x, powr_y;
@@ -1421,7 +1421,7 @@ static void section(const struct fn *f, long n) {
   puts("");
 }
 
-/* n random angles for da_sin, da_cos, da_tan and da_sincos at once,
+/* n random angles for da_sind, da_cosd, da_tand and da_sincosd at once,
    against one call of sincosd, the exact tangent being the quotient of
    the exact sine and cosine, whose zeros and infinities then have the
    signs the library documents. The first three are checked and
@@ -1441,7 +1441,7 @@ static void section_trig(long n) {
       flag[op] = da_inexact;
     }
     da_inexact = 0;
-    da_pair pair = da_sincos(x);
+    da_pair pair = da_sincosd(x);
     int pair_flag = da_inexact;
     int irrational = sincosd(y[SIN], y[COS], x);
     mpfr_div(y[TAN], y[SIN], y[COS], MPFR_RNDN);
@@ -1452,7 +1452,7 @@ static void section_trig(long n) {
     if (likely(pair.sin.r == got[SIN].r && pair.cos.r == got[COS].r
                && pair_flag == (flag[SIN] | flag[COS])))
       continue;
-    failure("sincos", "the pair must be da_sin and da_cos, with the "
+    failure("sincos", "the pair must be da_sind and da_cosd, with the "
             "flag of either");
     show("x", x);
     show("sin", pair.sin);
@@ -1509,7 +1509,7 @@ static void section_n(const struct fn_n *f, long count) {
   printf(", with n = %" PRId32 "\n", rn);
 }
 
-/* n random pairs for da_atan2, checked and reported as above, with
+/* n random pairs for da_atan2d, checked and reported as above, with
    the x of the largest error. A NaN argument checks as the first NaN
    of the two, which must be returned. */
 static void section_atan2(long count) {
@@ -1523,7 +1523,7 @@ static void section_atan2(long count) {
     da y;
     arg_atan2(&y, &atan2_x);
     da_inexact = 0;
-    da got = da_atan2(y, atan2_x);
+    da got = da_atan2d(y, atan2_x);
     int flag = da_inexact;
     double before = w.err, rel_before = w.rel;
     int inexact = o_atan2(r, y, atan2_x);
@@ -1584,7 +1584,7 @@ int main(int argc, char **argv) {
   /* a probe of each file: the sine and the logarithm of 2 */
   da two = da_of_uint64(2);
   da_inexact = 0;
-  da_sin(two);
+  da_sind(two);
   inexact_sincos = da_inexact;
   da_inexact = 0;
   da_log10(two);

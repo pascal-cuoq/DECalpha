@@ -59,13 +59,13 @@ int ref_da_to_string(char buf[DA_STRING_SIZE], da x);
 da ref_da_ln_of_log10(da x);
 da ref_da_degrees_of_radians(da x);
 da ref_da_radians_of_degrees(da x);
-da ref_da_sin(da x);
-da ref_da_cos(da x);
-da ref_da_tan(da x);
-da_pair ref_da_sincos(da x);
-da ref_da_asin(da x);
-da ref_da_acos(da x);
-da ref_da_atan2(da y, da x);
+da ref_da_sind(da x);
+da ref_da_cosd(da x);
+da ref_da_tand(da x);
+da_pair ref_da_sincosd(da x);
+da ref_da_asind(da x);
+da ref_da_acosd(da x);
+da ref_da_atan2d(da y, da x);
 da ref_da_exp10(da x);
 da ref_da_exp(da x);
 da ref_da_exp10m1(da x);
@@ -273,11 +273,11 @@ static const struct {
   {"radians", da_radians_of_degrees, ref_da_radians_of_degrees},
   {"twice", da_twice, ref_da_twice},
   {"half", da_half, ref_da_half},
-  {"sin", da_sin, ref_da_sin},
-  {"cos", da_cos, ref_da_cos},
-  {"tan", da_tan, ref_da_tan},
-  {"asin", da_asin, ref_da_asin},
-  {"acos", da_acos, ref_da_acos},
+  {"sin", da_sind, ref_da_sind},
+  {"cos", da_cosd, ref_da_cosd},
+  {"tan", da_tand, ref_da_tand},
+  {"asin", da_asind, ref_da_asind},
+  {"acos", da_acosd, ref_da_acosd},
   {"exp10", da_exp10, ref_da_exp10},
   {"exp", da_exp, ref_da_exp},
   {"exp10m1", da_exp10m1, ref_da_exp10m1},
@@ -299,7 +299,7 @@ static const struct {
   {"min", da_min, ref_da_min},
   {"max", da_max, ref_da_max},
   {"copysign", da_copysign, ref_da_copysign},
-  {"atan2", da_atan2, ref_da_atan2},
+  {"atan2", da_atan2d, ref_da_atan2d},
   {"powr", da_powr, ref_da_powr},
 };
 
@@ -324,7 +324,7 @@ static void test_binary(long n) {
 static void test_sincos(long n) {
   for (long i = 0; i < n; i++) {
     da x = arg_rand();
-    da_pair got = da_sincos(x), want = ref_da_sincos(x);
+    da_pair got = da_sincosd(x), want = ref_da_sincosd(x);
     check("sincos.sin", &x, 1, got.sin, want.sin);
     check("sincos.cos", &x, 1, got.cos, want.cos);
   }

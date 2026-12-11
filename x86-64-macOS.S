@@ -24,8 +24,8 @@
    - da_succ and da_pred, which share a body, da_compare and
      da_total_order, which it falls into, da_neg, and da_abs,
      which falls into da_copysign;
-   - da_sqrt, which calls da_root, the integer root that da_asin
-     and da_acos call too;
+   - da_sqrt, which calls da_root, the integer root that da_asind
+     and da_acosd call too;
    - int64_and_exp_of_da and da_ilogb;
    - strtoda, which ends in da_round_wide, and da_to_string, the
      two written for size rather than speed;

@@ -169,7 +169,7 @@ static inline da nearest(ulll n, int exp) {
 /* The integer nearest to √x, or either of the two nearest when √x is
    within 2^-19 of their midpoint, for x from 2^126 to (2^64 - 1)²,
    with neither floating point nor division: the results of da_sqrt,
-   da_asin and da_acos depend on no rounding mode, and they raise no
+   da_asind and da_acosd depend on no rounding mode, and they raise no
    flag of <fenv.h>. Defined in dec-alpha.c, or in x86-64.S on
    x86-64. */
 /*@ requires (ulll)1 << 126 <= x <= (ulll)UINT64_MAX * UINT64_MAX; */

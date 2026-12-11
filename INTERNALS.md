@@ -42,7 +42,7 @@ The command `make check` builds and runs four test programs:
     largest error it met and the argument that produced it. Errors
     must stay within the bound that `dec-alpha.h` documents for the
     function, and signs, zeros, infinities and NaNs must be those of
-    the exact result. `da_sin`, `da_cos`, `da_tan` and `da_sincos`
+    the exact result. `da_sind`, `da_cosd`, `da_tand` and `da_sincosd`
     share one section, its angles and one call of `mpfr_sin_cos` per
     angle: the pair must be the sine and the cosine, with the flag of
     either. The arguments are uniform or drawn around
@@ -62,7 +62,7 @@ The command `make check` builds and runs four test programs:
     results at the top of a decade for `da_degrees_of_radians`,
     `da_radians_of_degrees` and `da_ln_of_log10`, and subnormal ones
     for the second,
-    neighbors of ±1, ±0.5 and 1/√2 for `da_asin` and `da_acos`, and of
+    neighbors of ±1, ±0.5 and 1/√2 for `da_asind` and `da_acosd`, and of
     the x where the table of the arctangent takes over.
     `da_compound` has a section of its own, whose arguments are pairs:
     rates with six decimals over up to 1200 periods, short decimals
@@ -100,7 +100,7 @@ The command `make check` builds and runs four test programs:
     are. Its oracle is MPFR's expm1 of log1p(x) / n, and tells an
     exact result by the roots of the numerator and the denominator
     of 1 + x.
-    `da_atan2` has a section of its own too: pairs of any kind, with
+    `da_atan2d` has a section of its own too: pairs of any kind, with
     exponents a few decades apart, with ratios next to 1 and to the
     tangents where the table, its index and the decade of the result
     change, with exponents far apart, a subnormal operand, a zero or

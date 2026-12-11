@@ -47,8 +47,8 @@ fit:
     `da_sincos.c`, for the absolute error of θ² times the polynomial,
     for θ up to 4.5036 degrees, the step of the table.
 
-  - `(1 - atan t/t) / t²`, the polynomial of `da_atan2`, `da_asin`
-    and `da_acos`, for the absolute error of t² times the polynomial,
+  - `(1 - atan t/t) / t²`, the polynomial of `da_atan2d`, `da_asind`
+    and `da_acosd`, for the absolute error of t² times the polynomial,
     which is relative to the result, for t up to 9/128, where the
     table takes over: 6.3e-22 at degree 5. Its coefficients are
     stored times 180/π 10^14, in Q13, so that t² times the
@@ -94,7 +94,7 @@ fit:
     bytes less.
 
   - `1/√μ`, the seed of `da_root`, which takes the square roots of
-    `da_sqrt`, `da_asin` and `da_acos`, for μ from 1 to 4, not by
+    `da_sqrt`, `da_asind` and `da_acosd`, for μ from 1 to 4, not by
     Remez's exchange but one line per interval [i/16, (i+1)/16),
     L(φ) = V 2^-16 - D 2^-13 φ for μ = (i + φ) / 16, V in 16 bits
     and D in 8. The line must stay below 1/√μ, so that the steps of
@@ -139,8 +139,8 @@ tried, those whose result is next to a midpoint being checked.
     for the sines: of the 100000 least offsets that keep 4.0032
     degrees in the first slice, it is the one for which the five
     sines below 0.4, so raised, are the closest to Q64 integers,
-    within 0.05 unit. The largest error found for `da_sin` and
-    `da_cos` went from 0.5084 unit in the last place to 0.5040.
+    within 0.05 unit. The largest error found for `da_sind` and
+    `da_cosd` went from 0.5084 unit in the last place to 0.5040.
 
   - `R15`, 180/π 10^15 in Q8, by which the arctangent of a small
     t is multiplied when it keeps its relative precision, is half a
@@ -156,7 +156,7 @@ tried, those whose result is next to a midpoint being checked.
     radians more than the angle of their entry, and the code adds
     half a unit, `R14 >> 12` in its units of 10^-14 degrees, to
     that angle: the largest error before rounding found went from
-    0.0036 to 0.0021. The integer root of `da_asin` and `da_acos`
+    0.0036 to 0.0021. The integer root of `da_asind` and `da_acosd`
     is rounded, not truncated, so that their errors, which it moves
     in opposite directions, are the same.
 
@@ -187,8 +187,8 @@ The functions of `da_sincos.c` and `da_log.c` are not correctly
 rounded: each documents a bound on its error, in units in the last
 place of the exact result, as `test-math-random.c` defines and
 measures it. This section records the largest errors known. They are
-the largest found, not proven maxima. Those of `da_sin`, `da_cos`
-and `da_tan` are close to what the error can be at all, computed
+the largest found, not proven maxima. Those of `da_sind`, `da_cosd`
+and `da_tand` are close to what the error can be at all, computed
 below: within 0.00002 for the sine, 0.00004 for the cosine and 0.0004
 for the tangent. The bounds of the others are not computed that way,
 as the end of the next section tells, and their searches were shorter.
@@ -203,11 +203,11 @@ count most, are recorded here too.
 
 | function   | bound | error   | argument             |
 |------------|-------|---------|----------------------|
-| `da_sin`   | 0.504 | 0.50396 |  8.506801566365325   |
-| `da_cos`   | 0.504 | 0.50394 | 81.49319846235657    |
-| `da_tan`   | 0.519 | 0.51807 | 88.56894477291725    |
-| `da_asin`  | 0.507 | 0.50474 | -0.06920440490005753 |
-| `da_acos`  | 0.507 | 0.50498 |  0.9975625374023649  |
+| `da_sind`  | 0.504 | 0.50396 |  8.506801566365325   |
+| `da_cosd`  | 0.504 | 0.50394 | 81.49319846235657    |
+| `da_tand`  | 0.519 | 0.51807 | 88.56894477291725    |
+| `da_asind` | 0.507 | 0.50474 | -0.06920440490005753 |
+| `da_acosd` | 0.507 | 0.50498 |  0.9975625374023649  |
 | `da_log10` | 0.501 | 0.50000 |  0.9273520347768296  |
 | `da_log`   | 0.501 | 0.50015 |  0.018258957445759745 |
 
@@ -227,20 +227,19 @@ count most, are recorded here too.
 |------------|-------|---------|--------------------|--------------------|
 | `da_powr`  | 0.505 | 0.50099 | 0.999999999999998  | 139764468457048380 |
 
-| function   | bound | error   | y                    | x                 |
-|------------|-------|---------|----------------------|-------------------|
-| `da_atan2` | 0.505 | 0.50351 | 3.177170939598876E-6 | 4.646365843129711 |
+`da_atan2d`, of bound 0.505, has its largest error known, 0.50351,
+at y = 3.177170939598876E-6 and x = 4.646365843129711.
 
-`da_sincos` returns what `da_sin` and `da_cos` do. The results
+`da_sincosd` returns what `da_sind` and `da_cosd` do. The results
 returned, each the neighbor of the nearest value:
 
 | call                                      | result                   |
 |-------------------------------------------|--------------------------|
-| `da_sin(8.506801566365325)`               |  0.14792681589137195     |
-| `da_cos(81.49319846235657)`               |  0.14792681539559537     |
-| `da_tan(88.56894477291725)`               | 40.029108327406578       |
-| `da_asin(-0.06920440490005753)`           | -3.9682921569271604      |
-| `da_acos(0.9975625374023649)`             |  4.0012424210264019      |
+| `da_sind(8.506801566365325)`              |  0.14792681589137195     |
+| `da_cosd(81.49319846235657)`              |  0.14792681539559537     |
+| `da_tand(88.56894477291725)`              | 40.029108327406578       |
+| `da_asind(-0.06920440490005753)`          | -3.9682921569271604      |
+| `da_acosd(0.9975625374023649)`            |  4.0012424210264019      |
 | `da_log10(0.9273520347768296)`            | -0.032755370776268166    |
 | `da_log(0.018258957445759745)`            | -4.003099500420117       |
 | `da_exp10(115.59558453641468)`            |  3.9408012877830121E+115 |
@@ -289,9 +288,9 @@ function:
 
 | function   | before rounding | where                                |
 |------------|-----------------|--------------------------------------|
-| `da_sin`   | 0.00398         | 8.506799, a point of the table       |
-| `da_cos`   | 0.00398         | 81.493201, the same sine             |
-| `da_tan`   | 0.01845         | 88.569048, the result below 40.032   |
+| `da_sind`  | 0.00398         | 8.506799, a point of the table       |
+| `da_cosd`  | 0.00398         | 81.493201, the same sine             |
+| `da_tand`  | 0.01845         | 88.569048, the result below 40.032   |
 
 The computation was checked on 2.4 million arguments of each
 function, the sine and the cosine sharing theirs: in exact
@@ -387,22 +386,22 @@ u adds 0.00004 at most. The result of the composition that
 `da_rootnm1` was before, `da_exp10m1` of the quotient of
 `da_log10p1` by n, could be 692 units in the last place off.
 
-The bounds of `da_atan2`, `da_asin` and `da_acos` follow from the
+The bounds of `da_atan2d`, `da_asind` and `da_acosd` follow from the
 analysis at the end of `da_sincos.c`, which takes each truncation as
 anything from nothing to a unit and the turn of each entry of the
 table as MPFR gives it: 0.0043 unit in the last place before rounding
 for the arctangent of a small quotient, which keeps its relative
-precision, and 0.0035 in the table, to which the root of `da_asin` and
-`da_acos` adds up to 0.0022. Their errors before rounding were mapped
+precision, and 0.0035 in the table, to which the root of `da_asind` and
+`da_acosd` adds up to 0.0022. Their errors before rounding were mapped
 with an instrumented copy of the library on 1.5 million small
 quotients and 300000 arguments of each function whose result is in
 the top 2.5% of a decade below 4 degrees, the largest found being
-0.0037 for `da_atan2`, 0.0051 for `da_asin` and 0.0053 for
-`da_acos`, and 0.0021 in the table. Their largest errors were then
+0.0037 for `da_atan2d`, 0.0051 for `da_asind` and 0.0053 for
+`da_acosd`, and 0.0021 in the table. Their largest errors were then
 searched on 640 million arguments drawn so, 320 million of
-`da_atan2` and 160 million of each of the others, and 80 million
+`da_atan2d` and 160 million of each of the others, and 80 million
 whose results are from 4.022 to 40.032 degrees, 30 million of
-`da_atan2` and of `da_asin` and 20 million of `da_acos`. Those whose
+`da_atan2d` and of `da_asind` and 20 million of `da_acosd`. Those whose
 value before rounding was within 0.0015 unit of a midpoint were
 checked against MPFR.
 
@@ -527,10 +526,10 @@ rounding has a local maximum:
 
 | function   | error   | argument            | where                     |
 |------------|---------|---------------------|---------------------------|
-| `da_sin`   | 0.50386 | 22.017600270766119  | another table point       |
-| `da_sin`   | 0.50366 |  2.2942771589400011 | no table, sine below 0.04 |
-| `da_cos`   | 0.50385 | 67.98240145790127   | another table point       |
-| `da_tan`   | 0.51784 | 88.56898778552451   | same place as the largest |
+| `da_sind`  | 0.50386 | 22.017600270766119  | another table point       |
+| `da_sind`  | 0.50366 |  2.2942771589400011 | no table, sine below 0.04 |
+| `da_cosd`  | 0.50385 | 67.98240145790127   | another table point       |
+| `da_tand`  | 0.51784 | 88.56898778552451   | same place as the largest |
 
 ### How the known worst errors were found
 
@@ -762,7 +761,7 @@ search, 13.5 billion arguments of which 48 million were checked,
 found 0.5020852 at x = 112146.33224108185 and n = -310 and, for a
 positive result, 0.5020424 at x = 0.11704475000125834 and n = 3.
 
-The constants of `da_sin`, of the former kernel of `da_log10` and
+The constants of `da_sind`, of the former kernel of `da_log10` and
 of that of `da_exp10` were then centred on their truncations, as the
 end of the previous section tells for the first.
 Before that, the largest errors found were 0.50844, 0.50842, 0.51807,
