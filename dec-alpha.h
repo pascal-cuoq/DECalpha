@@ -14,6 +14,9 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#ifdef __cplusplus
+#  include <type_traits>
+#endif
 
 /* A DEC α value. The representation r is public: the next value after a
    non-negative x is (da){x.r + 1}. */
@@ -44,10 +47,25 @@ typedef struct { uint64_t r; } da;
   (!(m) || (e) <= 128 && (e) + 142 >= 0 \
            && DA_R_(DA_R_ABS_(m), e) - DA_DECADE_LO \
               <= DA_R_MAX - DA_DECADE_LO)
-/* 0, after static assertions. % rejects floating types and pointers,
-   and accepts every integer type without a list, the bit-precise ones
-   of C23 included: the assertions compare the values, in their own
-   types. */
+/* 0, after static assertions. C++ defines no type in sizeof: the
+   assertions are those of a class template, and the integer types
+   those of <type_traits>, bool and the characters promoted. In C, %
+   rejects floating types and pointers, and accepts every integer
+   type without a list, the bit-precise ones of C23 included: the
+   assertions compare the values, in their own types. */
+#ifdef __cplusplus
+template <bool I, bool M, bool N> struct da_r_check_ {
+  static_assert(I, "DA_R: m and e must have integer types");
+  static_assert(M, "DA_R: |m| must be at most DA_DECADE_HI");
+  static_assert(N, "DA_R: m * 10^e must be zero or normal");
+};
+#define DA_R_CHECK_(m, e) \
+  0 * sizeof(da_r_check_<(DA_R_INT_(m) && DA_R_INT_(e)), \
+                         (DA_R_SMALL_(m)), \
+                         (DA_R_NORMAL_(m, e))>)
+#define DA_R_INT_(x) \
+  std::is_integral<decltype(+(x))>::value
+#else
 #define DA_R_CHECK_(m, e) \
   0 * sizeof(struct { \
     _Static_assert(DA_R_INT_(m) && DA_R_INT_(e), \
@@ -58,6 +76,7 @@ typedef struct { uint64_t r; } da;
                    "DA_R: m * 10^e must be zero or normal"); \
     char da_r_; })
 #define DA_R_INT_(x) ((x) % 1 == 0)
+#endif
 /* m scaled by the power of ten 10^k that brings it into the decade: */
 #define DA_R_(m, e) \
   (DA_R_ARM_(m, e, UINT64_C(1), 0) \
@@ -103,6 +122,10 @@ typedef struct { uint64_t r; } da;
 #define DA_R_MINUS_INFINITY \
   (UINT64_C(0xff80000000000000) + DA_DECADE_LO)
 #define DA_R_NAN (DA_R_INFINITY + 1)
+
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 /* The closest DEC α value to i, +0 for 0. */
 da da_of_uint64(uint64_t i);
@@ -161,20 +184,25 @@ da strtoda(const char *nptr, char **endptr);
 /* -x, |x| and x with the sign of y, IEEE 754's negate, abs and
    copySign: they change only the sign bit, of NaNs too. They are C99
    inline definitions, which the compiler may expand where they are
-   called; the library holds their external definitions. */
+   called; the library holds their external definitions. In C++,
+   they are inline functions, whose copies, emitted weak where not
+   expanded, give way to these at link time. */
 inline da da_neg(da x)
 {
-  return (da){x.r ^ DA_R_MINUS_ZERO};
+  da res = { x.r ^ DA_R_MINUS_ZERO };
+  return res;
 }
 
 inline da da_abs(da x)
 {
-  return (da){x.r & ~DA_R_MINUS_ZERO};
+  da res = { x.r & ~DA_R_MINUS_ZERO };
+  return res;
 }
 
 inline da da_copysign(da x, da y)
 {
-  return (da){x.r & ~DA_R_MINUS_ZERO | y.r & DA_R_MINUS_ZERO};
+  da res = { x.r & ~DA_R_MINUS_ZERO | y.r & DA_R_MINUS_ZERO };
+  return res;
 }
 
 /* x + y, x - y, x * y, x / y and the square root of x, with the special
@@ -611,7 +639,17 @@ da da_rootnm1(da x, int32_t n);
    DA_INEXACT defined raises it in the operations and the conversions,
    and da_printing.c compiled with DA_INEXACT_PRINTF defined raises it
    when the precision of da_snprintf and da_asprintf drops nonzero
-   digits. Otherwise the library never touches it. */
+   digits. Otherwise the library never touches it. In C++, it is
+   declared __thread rather than thread_local, which would make every
+   access test first for a dynamic initialization in another file. */
+#ifdef __cplusplus
+extern __thread int da_inexact;
+#else
 extern _Thread_local int da_inexact;
+#endif
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif
