@@ -34,24 +34,30 @@ typedef struct { uint64_t r; } da;
    + ((m) < 0 ? UINT64_C(1) << 63 | DA_R_(DA_R_ABS_(m), e) \
               : DA_R_((uint64_t)(m), e)))
 #define DA_R_ABS_(m) ((m) < 0 ? -(uint64_t)(m) : (uint64_t)(m))
-/* 0, after static assertions. A no-match in _Generic rejects floating
-   types. e must be from -142 to 128. */
+/* |m| is at most DA_DECADE_HI, compared in the type of m, which may
+   be wider than uint64_t: -(m + 1) cannot overflow. */
+#define DA_R_SMALL_(m) \
+  ((m) < 0 ? -((m) + 1) < DA_DECADE_HI : (m) <= DA_DECADE_HI)
+/* m * 10^e is zero or normal when e is from -142 to 128, compared in
+   the type of e, and m scaled into its decade gives a normal: */
+#define DA_R_NORMAL_(m, e) \
+  (!(m) || (e) <= 128 && (e) + 142 >= 0 \
+           && DA_R_(DA_R_ABS_(m), e) - DA_DECADE_LO \
+              <= DA_R_MAX - DA_DECADE_LO)
+/* 0, after static assertions. % rejects floating types and pointers,
+   and accepts every integer type without a list, the bit-precise ones
+   of C23 included: the assertions compare the values, in their own
+   types. */
 #define DA_R_CHECK_(m, e) \
   0 * sizeof(struct { \
     _Static_assert(DA_R_INT_(m) && DA_R_INT_(e), \
                    "DA_R: m and e must have integer types"); \
-    _Static_assert(DA_R_ABS_(m) <= DA_DECADE_HI, \
+    _Static_assert(DA_R_SMALL_(m), \
                    "DA_R: |m| must be at most DA_DECADE_HI"); \
-    _Static_assert(!(m) || (e) <= 128 \
-                   && (unsigned long long)(e) + 142 <= 270 \
-                   && DA_R_(DA_R_ABS_(m), e) - DA_DECADE_LO \
-                      <= DA_R_MAX - DA_DECADE_LO, \
+    _Static_assert(DA_R_NORMAL_(m, e), \
                    "DA_R: m * 10^e must be zero or normal"); \
     char da_r_; })
-#define DA_R_INT_(x) \
-  _Generic((x), signed char: 1, short: 1, int: 1, long: 1, \
-           long long: 1, unsigned char: 1, unsigned short: 1, \
-           unsigned: 1, unsigned long: 1, unsigned long long: 1)
+#define DA_R_INT_(x) ((x) % 1 == 0)
 /* m scaled by the power of ten 10^k that brings it into the decade: */
 #define DA_R_(m, e) \
   (DA_R_ARM_(m, e, UINT64_C(1), 0) \
