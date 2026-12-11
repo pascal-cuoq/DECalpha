@@ -1477,9 +1477,9 @@ static const struct fn_n {
   da (*f)(da, int32_t);
   int (*oracle)(mpfr_t, da, int32_t);
   void (*arg)(da *, int32_t *);
-} compound = {{"compound", NULL, NULL, NULL, 0.508, &inexact_log},
+} compound = {{"compound", NULL, NULL, NULL, 0.509, &inexact_log},
               da_compound, o_compound, arg_compound},
-  rootn = {{"rootn", NULL, NULL, NULL, 0.507, &inexact_log},
+  rootn = {{"rootn", NULL, NULL, NULL, 0.501, &inexact_log},
            da_rootn, o_rootn, arg_rootn},
   rootnm1 = {{"rootnm1", NULL, NULL, NULL, 0.503, &inexact_log},
              da_rootnm1, o_rootnm1, arg_rootnm1};
@@ -1547,7 +1547,7 @@ static void section_atan2(long count) {
    the y of the largest error. A NaN argument checks as the first NaN
    of the two, which must be returned. */
 static void section_powr(long count) {
-  static const struct fn f = {"powr", NULL, NULL, NULL, 0.507,
+  static const struct fn f = {"powr", NULL, NULL, NULL, 0.505,
                               &inexact_log};
   struct worst w = {0};
   da wy = (da){0}, rwy = (da){0};

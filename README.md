@@ -391,15 +391,15 @@ is invalid after it. It declares the functions:
 * `da_compound(x, n)`, also in `da_log.c`, (1 + `x`)^`n` for an
   `int32_t` `n`, IEEE 754's `compound`: what a unit grows to in `n`
   periods at the rate `x`, from which annuities and loan payments
-  follow, within 0.508 ULP. The results that are DEC α values are
+  follow, within 0.509 ULP. The results that are DEC α values are
   exact, `da_compound(0.05, 3)` being 1.157625 and
   `da_compound(0.25, -1)` 0.8, and `da_compound(NaN, 0)` is 1, as in
   IEEE 754;
 * `da_powr(x, y)`, also in `da_log.c`, `x`^`y` for `x` ≥ 0,
-  IEEE 754's `powr`, within 0.507 ULP. The results that are
+  IEEE 754's `powr`, within 0.505 ULP. The results that are
   representable in DEC α are exact, `da_powr(6.25, 1.5)` being 15.625;
 * `da_rootn(x, n)`, also in `da_log.c`, the `n`-th root of `x` for an
-  `int32_t` `n`, IEEE 754's `rootn`, within 0.507 ULP, negative `x`
+  `int32_t` `n`, IEEE 754's `rootn`, within 0.501 ULP, negative `x`
   included when `n` is odd. The results that are representable in
   DEC α are exact, `da_rootn(-0.001, 3)` being −0.1;
 * `da_rootnm1(x, n)`, also in `da_log.c`, (1 + `x`)^(1/`n`) − 1, the

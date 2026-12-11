@@ -123,7 +123,7 @@
    log10(1 + x) and (1 + x)^n, which need the logarithm to more bits
    than log10 x does and work on 1 + x without rounding it: log10 x
    is the case of a 1 + x that is a DEC α value, and is so within
-   0.00002 unit in the last place of its value before its rounding.
+   0.00001 unit in the last place of its value before its rounding.
 
    log10(1 + x) and (1 + x)^n. (1 + x)^n is 10^y for
    y = n log10(1 + x), and n multiplies the error of the logarithm:
@@ -150,40 +150,40 @@
    product by a is z0, below z by 4 units of Q66 at most: the
    remainder a 2^66 - z0 d is so at most 4 d, exact in 128 bits, and
    its product by the inverse corrects z0 to Q127, within 9 units.
-   W is of degree 6 in u = z^2, fitted to 5.4e-23 of its value, with
-   its constant term in Q128 and the others in Q65. u is the square
-   of z in Q68, and the polynomial after the constant term, which
-   needs u to less precision than its product does, is evaluated at
-   z0^2 while z is corrected. The truncations of u, of that argument
-   and of the evaluation make W smaller by 2^-71.0 of its value at
-   most, and the fit moves it by 2^-74 either way: z W is within
-   2^-70.9 of its value, and less above it than below. The sum
-   e + 16 + T ± z W is in Q119, T in two words, and z W is 0.8 of the
-   sum at most, the logarithms of the ends of the zones around the
-   zone of 10^16 being -0.0454 and 0.0515: the logarithm is within
-   2^-70.9 of its value plus 2^-118 everywhere.
+   W is of degree 6 in u = z^2, its constant term in Q128 and the
+   others in Q65. u is the square of z in Q68, and the polynomial
+   after the constant term, which needs u to less precision than its
+   product does, is evaluated at z0^2 while z is corrected. The
+   truncations of u, of that argument and of the evaluation make W
+   smaller, by 7.1e-23 of its value at most for z = 0 and 2^-71.25
+   for the largest z, and the polynomial is fitted to W plus half of
+   that, within 5.5e-23 of it: z W is within 2^-71.8 of its value,
+   either way. The sum e + 16 + T ± z W is in Q119, T in two words,
+   and z W is 0.8 of the sum at most, the logarithms of the ends of
+   the zones around the zone of 10^16 being -0.0454 and 0.0515: the
+   logarithm is within 2^-71.8 of its value plus 2^-118 everywhere.
    log10(1 + x) is rounded from the sum, from its 119 bits of
    fraction, and is so within 10^-6 unit in the last place of
    its value before the rounding. Next to 1, it is x W / (2 + x),
    the significand sd of x times V / 2 with the exponent of x, where
-   V = 2 W / (2 + x) = W (1 - z) = W - z W in Q128, within 2^-70.9,
-   0.00002 unit in the last place. A subnormal x stays as it is, and
+   V = 2 W / (2 + x) = W (1 - z) = W - z W in Q128, within 2^-71.8,
+   0.00001 unit in the last place. A subnormal x stays as it is, and
    so does the result, its exponent being 0.
    For (1 + x)^n, |y| is |n| times the magnitude of the logarithm,
-   truncated to Q64, plus a unit: the logarithm and the truncation
-   would make |y| smaller, by 2.2 units of Q64 at most, or larger by
-   0.43, and the unit centres it, at most 1.2 units below its value
-   and 1.43 above. Past two thresholds on y, the result is the
-   infinity of an overflow or the zero of an underflow; between them,
-   it is 10^y as for 10^x, from y in Q119. For an exact y, the
-   result is within 0.00056 unit in the last place of its value
-   before its rounding; an error of y adds at most 0.005 unit in the
-   last place per unit of Q64, 0.0072 at most, toward a smaller
-   result when y is negative and |y| too large. Before its rounding,
-   the result is within 0.0077 unit in the last place of the exact
-   value, and so exact when that is a DEC α value. The inexact flag,
-   raised in the other cases, needs its own test, of 1 + x as an
-   integer times a power of ten: inexact_power.
+   truncated to Q64: the logarithm makes |y| smaller or larger, by
+   0.62 unit of Q64 at most, and the truncation smaller, by less than
+   a unit, so that |y| is at most 1.62 units below its value and 0.62
+   above. Past two thresholds on y, the result is the infinity of an
+   overflow or the zero of an underflow; between them, it is 10^y as
+   for 10^x, from y in Q119. For an exact y, the result is within
+   0.00056 unit in the last place of its value before its rounding;
+   an error of y adds at most 0.005 unit in the last place per unit
+   of Q64, 0.0081 at most, toward a smaller result when y is positive
+   and |y| too small. Before its rounding, the result is within
+   0.0087 unit in the last place of the exact value, and so exact
+   when that is a DEC α value. The inexact flag, raised in the other
+   cases, needs its own test, of 1 + x as an integer times a power of
+   ten: inexact_power.
    ln x and ln(1 + x). The natural logarithm is the logarithm in base
    ten of log10 x and log10(1 + x), in Q119, times ln 10 before it is
    rounded: its magnitude M times 2, plus M (ln 10 - 2), the constant
@@ -198,7 +198,7 @@
    V (1/8 - ln 10 / 20), the constant in Q70, 0.08 unit below its
    value, and is in Q128. Below 4.0032e-18 in magnitude, ln(1 + x) is
    x - x^2 / 2 + ..., and x is its value within 0.08 unit in the last
-   place, as for e^x - 1. The logarithm in base ten is within 2^-70.9
+   place, as for e^x - 1. The logarithm in base ten is within 2^-71.8
    of its value plus 2^-118, the constant of ln 10 - 2 makes the
    result smaller by 3.8e-21 of its value at most, that of G larger
    by 5.9e-22, and the other truncations are below 2^-118: ln x and
@@ -227,23 +227,16 @@
    The truncations of the factors and of the product make |t|
    smaller, by 0.14 unit of Q64 at most, or larger by 0.01, through
    the table of 10^-k rounded up. The logarithm, or V, is within
-   2^-70.9 of its value, W being truncated low: next to 1, where it
-   is z W or V alone, it is above its value by the fit of W only,
-   2^-74, and elsewhere z W may be subtracted from T, being then 0.8
-   of the sum at most, and make it too large by 0.8 of 2^-70.9. For
-   a |t| of 142.3, |t| is so from 1.33 units of Q64 below its value
-   to 0.95 above. Mapped against MPFR on 30 million x, the logarithm
-   is at most 0.96 unit below and 0.43 above for that |t|, both at
-   1.1259, the end of the zone of 10^16: just below it the logarithm
-   is z W alone with the largest z, just above it z W is subtracted.
-   Ten units of Q69, 0.31 of Q64, are added to |t|, which is then
-   from 1.02 units below its value to 1.26 above by the analysis,
-   and from 0.77 below to 0.74 above by the map: before its rounding,
-   the result is within 0.0069 unit in the last place of the exact
-   value, 0.005 per unit of Q64 and the 0.00056 of 10^x, and so
-   exact when that is a DEC α value. The
-   inexact flag needs its own test here too, of the exponents of the
-   primes in x and in the result: inexact_powr.
+   2^-71.8 of its value either way: for a |t| of 142.3, |t| is so
+   from 0.76 unit of Q64 below its value to 0.63 above. Mapped
+   against MPFR on 45 million x, the logarithm is at most 0.55 unit
+   below and 0.54 above for that |t|, both next to 1.1259, the end of
+   the zone of 10^16, and y log10 x on 5.9 million pairs from there
+   from 0.53 below to 0.45 above: before its rounding, the result is
+   within 0.0044 unit in the last place of the exact value, 0.005 per
+   unit of Q64 and the 0.00056 of 10^x, and so exact when that is a
+   DEC α value. The inexact flag needs its own test here too, of the
+   exponents of the primes in x and in the result: inexact_powr.
    The n-th root of x. x^(1/n) is 10^t for t = log10(x) / n, the
    logarithm being that of x^y, and a negative x with an odd n gives
    the opposite of the root of -x. The magnitude M of the logarithm,
@@ -252,26 +245,27 @@
    on n only, is below 2^64 / |n| by less than 2, so that the high
    half of M R is below M / |n| by less than 2^64.2 units, and the
    remainder of M, below 2^95.2, times R gives the rest, below its
-   value by less than 2^32.7 units. |t| is so within 2^-70.9 of its
-   value, relatively, as the logarithm, plus 2^-86: from 1.19 units
-   of Q64 below its value to 0.95 above for n = -1 or 1 and |t| up
-   to 142.3, and half of it at most for the other n, |t| being then
-   71.2 at most. Past the thresholds of (1 + x)^n, which only n = -1
-   reaches, the result is the infinity of an overflow or the zero of
-   an underflow; between them it is 10^t as for 10^x, within 0.0066
-   unit in the last place of the exact value before its rounding,
-   and so exact when that is a DEC α value. The inexact flag tells
-   whether x is the power n of the result, as for x^y with
-   y = 1 / n: inexact_ratio.
+   value by less than 2^32.7 units. The integer part e + 16 of the
+   logarithm is exact and T within 2^-118, whatever the magnitude of
+   the logarithm: its error is that of z W, 2^-71.8 of 0.0515 at
+   most, and with the 2^-86 of the division, |t| is within 2^-76.1,
+   0.00023 unit of Q64, which moves the result by 0.000002 unit in
+   the last place at most. Past the thresholds of (1 + x)^n, which
+   only n = -1 reaches, the result is the infinity of an overflow or
+   the zero of an underflow; between them it is 10^t as for 10^x,
+   within 0.00056 unit in the last place of the exact value before
+   its rounding, and so exact when that is a DEC α value. The
+   inexact flag tells whether x is the power n of the result, as for
+   x^y with y = 1 / n: inexact_ratio.
    (1 + x)^(1/n) - 1. It is 10^u - 1 for u = log10(1 + x) / n, the
    logarithm being that of log10(1 + x) and the division that of the
    n-th root: |u| in Q119, less than 2^32.7 units below the quotient.
    From 1/32 on, the result is 10^u - 1 as for 10^x - 1, from u in
    Q119, down to -17, from where it rounds to -1. The error of the
    logarithm is there that of z W, 0.0515 at most: with the 2^-118 of
-   the sum and the 2^-86 of the division, u is within 2^-75.1 of its
+   the sum and the 2^-86 of the division, u is within 2^-76.1 of its
    value, which 10^u - 1 multiplies by ln 10 times 10^u over the
-   result, 34 at most, 0.00004 unit in the last place, on top of its
+   result, 34 at most, 0.00002 unit in the last place, on top of its
    own 0.0020.
    Below 1/32, the result is 10 u E(u) as for 10^x - 1, and u is
    needed with the relative precision of the logarithm, which Q119
@@ -291,7 +285,7 @@
    reciprocal as for the n-th root, truncated to Q68. The
    error relative to the result is that of E, 5.5e-20 for the fit,
    1.1e-20 for the truncations of its evaluation and 4.0e-21 for
-   that of |u|, plus that of u, 2^-70.9 with the 2^-83 of Q, and
+   that of |u|, plus that of u, 2^-71.8 with the 2^-83 of Q, and
    2^-77 for the two products: 7.1e-20 in all, 0.0029 unit in the
    last place of a significand at the top of a decade. An exact
    result, such as 0.05 for x = 0.1025 and n = 2, is so returned,
@@ -301,7 +295,7 @@
    10^x and e^x are so within 0.501 unit in the last place of the
    exact value, 10^x - 1 within 0.503, e^x - 1 within 0.502, log10 x,
    log10(1 + x), ln x and ln(1 + x) within 0.501, (1 + x)^n within
-   0.508, x^y and the n-th root of x within 0.507, and
+   0.509, x^y within 0.505, the n-th root of x within 0.501, and
    (1 + x)^(1/n) - 1 within 0.503. */
 #include "da_internal.h"
 
@@ -378,17 +372,17 @@ static const uint64_t EXPM1_E[8] = {
 // 2 / ln 10 atanh(z) / z in z^2, z up to 0.0592, to degree 6, its
 // terms of degree 1 to 6 in Q65 and its constant term in Q128
 static const uint64_t ATANH_WIDE[6] = {
-  UINT64_C(2491434166452514720),
-  UINT64_C(2913079221400840006),
-  UINT64_C(3560586599587470324),
-  UINT64_C(4577896662648280916),
-  UINT64_C(6409055328235077474),
-  UINT64_C(10681758880391427635),
+  UINT64_C(2491391183795358663),
+  UINT64_C(2913079720087444670),
+  UINT64_C(3560586597341229995),
+  UINT64_C(4577896662653232883),
+  UINT64_C(6409055328235071883),
+  UINT64_C(10681758880391427639),
 };
 
 #define ATANH0 \
   ((ulll)UINT64_C(16022638320587141525) << 64 \
-   | UINT64_C(3861468683074906154))
+   | UINT64_C(3871552064352481925))
 
 #define ZONE_E16 5 // the zone of 10^16
 // log10 of the centers of the zones, Q63
@@ -1034,8 +1028,8 @@ da da_compound(da dx, int32_t n) {
          : (n > 0) == (x == DA_R_INFINITY) ? (da){DA_R_INFINITY} : (da){0};
   ulll V, L = log10_1p(x, pos, &V);
   uint64_t minus = L >> 127, an = n < 0 ? -(int64_t)n : n;
-  // n log10(1 + x), its magnitude a unit of Q64 above its truncation
-  ulll y = negate(high(negate(L, minus), an << 9) + 1, minus ^ (n < 0));
+  // n log10(1 + x), its magnitude truncated
+  ulll y = negate(high(negate(L, minus), an << 9), minus ^ (n < 0));
   if (y + (Y_UNDER - 1) >= Y_OVER + (Y_UNDER - 1)) {
     INEXACT(1);
     return y >> 127 ? (da){0} : (da){DA_R_INFINITY};
@@ -1156,7 +1150,7 @@ da da_powr(da dx, da dy) {
     G = base < 2 ? high(V, (below ? E16 - sd : sd - E16) << 13)
                  : ~(ulll)0 >> 1;
   }
-  ulll t = high2(Y, G) + 10; // centred
+  ulll t = high2(Y, G);
   minus ^= y >> 63;
   if (t >= (minus ? Y_UNDER : Y_OVER) << 5) {
     INEXACT(1);

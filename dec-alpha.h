@@ -544,7 +544,7 @@ da da_log1p(da x);
    an infinity or NaN, when dec-alpha.c is built to raise it. */
 da da_ln_of_log10(da x);
 
-/* (1 + x)^n, IEEE 754's compound, in da_log.c, within 0.508 unit in
+/* (1 + x)^n, IEEE 754's compound, in da_log.c, within 0.509 unit in
    the last place of the exact value: what a unit grows to in n
    periods at the rate x, or was -n periods before when n is
    negative. The results that are DEC α values are exact, such as
@@ -557,7 +557,7 @@ da da_ln_of_log10(da x);
 da da_compound(da x, int32_t n);
 
 /* x^y for x >= 0, IEEE 754's powr, in da_log.c, the power of ten of
-   y log10 x, within 0.507 unit in the last place of the exact value.
+   y log10 x, within 0.505 unit in the last place of the exact value.
    The results that are DEC α values are exact, such as
    da_powr(6.25, 1.5), 15.625, and da_powr(0.0016, -0.25), 5, and the
    inexact flag, in the build that raises it, is raised for the
@@ -570,7 +570,7 @@ da da_compound(da x, int32_t n);
 da da_powr(da x, da y);
 
 /* The n-th root of x, x^(1/n), IEEE 754's rootn, in da_log.c, the
-   power of ten of log10(x) / n, within 0.507 unit in the last place
+   power of ten of log10(x) / n, within 0.501 unit in the last place
    of the exact value. The results that are DEC α values are exact,
    such as da_rootn(8, 3), 2, da_rootn(-0.001, 3), -0.1, and
    da_rootn(0.0016, -4), 5, and the inexact flag, in the build that

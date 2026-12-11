@@ -793,7 +793,7 @@ static const struct { const char *op, *x, *y, *z, *want; } cases[] = {
   {"log", "-nan", NULL, NULL, "-nan"},
   /* the furthest found, 0.50015 unit in the last place off: the
      exact value is 0.00015 below the midpoint */
-  {"log", "0.018261393886550736", NULL, NULL, "-4.002966071211157"},
+  {"log", "0.018258957445759745", NULL, NULL, "-4.003099500420117"},
   /* ln(1 + x): x itself below 4.0032e-18, precise above it, at both
      ends of the zone around 1, where the result of the zone goes
      from one decade to the next, and the special values */
@@ -825,7 +825,7 @@ static const struct { const char *op, *x, *y, *z, *want; } cases[] = {
   {"log1p", "-nan", NULL, NULL, "-nan"},
   /* the furthest found, 0.50015 unit in the last place off: the
      exact value is 0.00015 below the midpoint */
-  {"log1p", "-0.9817424553286648", NULL, NULL, "-4.0031768777341171"},
+  {"log1p", "-0.9817410747950317", NULL, NULL, "-4.0031012661737207"},
   /* (1 + x)^n, n as the second operand: exact results, of positive
      and negative n, overflow, underflow, the largest n, x next to 0
      and to -1, and the special values, n = 0 and x = 0 first */
@@ -1012,15 +1012,23 @@ static const struct { const char *op, *x, *y, *z, *want; } cases[] = {
   {"powr", "0.9999999999999999", "1e30", NULL, "0"},
   {"powr", "1.05", "1e-12", NULL, "1.0000000000000488"},
   {"powr", "2", "1e-30", NULL, "1"},
-  /* the furthest found, 0.50220, 0.50211 and 0.50207 unit in the
-     last place off, and the two of before the centring, now the
-     nearest */
+  /* the furthest found, 0.50099, 0.50097 and 0.50086 unit in the
+     last place off, then the three furthest found before the
+     polynomial of the logarithm was centred, 0.50220, 0.50211 and
+     0.50207 off then, and the two of before the centring of y log10 x,
+     all now the nearest */
+  {"powr", "0.999999999999998", "1.3976446845704838e17", NULL,
+   "4.0006003252708702e-122"},
+  {"powr", "1.0000000000049958", "59273383502857.06", NULL,
+   "4.0031333805222082e128"},
+  {"powr", "1.0000000000000383", "-6877570572060604", NULL,
+   "4.0001536960698312e-115"},
   {"powr", "0.999999999999079", "-321517887351316.48", NULL,
-   "4.0031531875356064e128"},
+   "4.0031531875356063e128"},
   {"powr", "1.0000000000000353", "-8049130924151877", NULL,
-   "3.9997421986501732e-124"},
+   "3.9997421986501733e-124"},
   {"powr", "0.9999999999999515", "5288743702475105", NULL,
-   "3.9966673257689738e-112"},
+   "3.9966673257689739e-112"},
   {"powr", "1.076724925591957", "4003.1996687736978", NULL,
    "3.3250027901403303e128"},
   {"powr", "1.0696208865976358", "3647.0030250603213", NULL,
@@ -1062,33 +1070,40 @@ static const struct { const char *op, *x, *y, *z, *want; } cases[] = {
   {"tan", "88.56894477291725", NULL, NULL, "40.029108327406578"},
   {"exp10", "1.5987025164455447", NULL, NULL, "39.69195738858039"},
   {"log10", "1.0000092103453737", NULL, NULL, "3.9999837516334096e-6"},
-  /* the furthest found of log10(1 + x), 0.500007 unit in the last
-     place off: the exact value is 0.0000068 above the midpoint; and
+  /* the furthest found of log10(1 + x), 0.500005 unit in the last
+     place off: the exact value is 0.0000049 above the midpoint; and
      that of (1 + x)^n, 0.533 off before ten to the x shared its
      kernel with ten to the x less one, now the nearest */
-  {"log10p1", "-0.0766207474649391", NULL, NULL, "-0.034619887864544777"},
+  {"log10p1", "-0.0726479652231704", NULL, NULL, "-0.032755370776268166"},
   /* the same for the logarithm, next to 1 the log10(1 + x) of x - 1,
-     and the five furthest found of the logarithm, from 0.5000082 to
-     0.5000080 unit in the last place off */
-  {"log10", "0.9233792525350609", NULL, NULL, "-0.034619887864544777"},
-  {"log10", "1.0830357635006636", NULL, NULL, "0.034642797931456556"},
-  {"log10", "0.9223984931726162", NULL, NULL, "-0.035081415174927734"},
-  {"log10", "0.9230086901416068", NULL, NULL, "-0.034794210065333642"},
-  {"log10", "0.9254379570165203", NULL, NULL, "-0.033652691798773875"},
-  {"log10", "0.9268193824622153", NULL, NULL, "-0.033004892438853091"},
+     the furthest found of the logarithm too, and the four next,
+     0.5000048 unit in the last place off */
+  {"log10", "0.9273520347768296", NULL, NULL, "-0.032755370776268166"},
+  {"log10", "0.9262807200503043", NULL, NULL, "-0.033257375420612572"},
+  {"log10", "0.9276850661918896", NULL, NULL, "-0.032599434587887539"},
+  {"log10", "1.0792782853847583", NULL, NULL, "0.033133439330202477"},
+  {"log10", "0.9227548609202185", NULL, NULL, "-0.034913658334670462"},
   {"compound", "0.14137206964754852", "-2114", NULL,
    "3.9702054456360776e-122"},
   /* the furthest found of ten to the x, of ten to the x less one and
-     of (1 + x)^n with their shared kernel, 0.50034, 0.50211 and
-     0.50693 unit in the last place off: the exact values are that
-     much beyond the midpoint, on the other side of the result */
-  {"exp10", "0.6024072520298856", NULL, NULL, "4.0031996683151447"},
+     of (1 + x)^n with their shared kernel, 0.50049, 0.50211 and
+     0.50674 unit in the last place off: the exact values are that
+     much beyond the midpoint, on the other side of the result; and
+     the furthest of ten to the x found before, 0.50034 off */
+  {"exp10", "115.59558453641468", NULL, NULL,
+   "3.9408012877830121e115"},
   {"exp10m1", "-0.016188810788167496", NULL, NULL,
    "-0.036589912771653346"},
-  {"compound", "0.12618549665288234", "-2391", NULL,
-   "3.9871006979879199e-124"},
-  /* the furthest found of the n-th root, 0.50035 unit in the last
-     place off */
+  {"compound", "0.11202826290621188", "2420", NULL,
+   "3.98379628264673e111"},
+  {"exp10", "0.6024072520298856", NULL, NULL, "4.0031996683151447"},
+  /* the furthest found of the n-th root, 0.50049 unit in the last
+     place off, and the furthest found before, in the top 1% of a
+     decade, 0.50044 off, and on random arguments, 0.50035 off */
+  {"rootn", "1.6333302192279144e124", "-3", NULL,
+   "3.9413227568102449e-42"},
+  {"rootn", "2.5077143052276479e-84", "-1", NULL,
+   "3.9876950811955469e83"},
   {"rootn", "2.4980018419706297e50", "-1", NULL,
    "4.0031996101776994e-51"},
   /* the furthest found of (1 + x)^(1/n) - 1, 0.50209 unit in the
@@ -1098,10 +1113,13 @@ static const struct { const char *op, *x, *y, *z, *want; } cases[] = {
    "-0.03652220381593122"},
   {"rootnm1", "0.16042616477914324", "4", NULL,
    "0.037897290338125023"},
-  /* the furthest of (1 + x)^n found before, 0.50497 and 0.50486 off */
+  /* the furthest of (1 + x)^n found before, 0.50693, 0.50497 and
+     0.50486 off then, now the nearest */
+  {"compound", "0.12618549665288234", "-2391", NULL,
+   "3.98710069798792e-124"},
   {"compound", "3.1346178646754917e-6", "94467153", NULL,
-   "4.0031013872718992e128"},
-  {"compound", "0.159404", "772", NULL, "3.8838393448358033e49"},
+   "4.0031013872718991e128"},
+  {"compound", "0.159404", "772", NULL, "3.8838393448358032e49"},
   /* the furthest found of the functions of hyperbolic.c, which round
      several times: 3.25005, 1.53673, 2.51265, 1.89846, 5.99170 and
      1.70843 units in the last place off */
