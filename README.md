@@ -191,22 +191,23 @@ integers the representations transformed by
 ## The library
 
 The library is the files `dec-alpha.c`, `da_printing.c`,
-`da_sincos.c`, `da_log.c` and `da_acc.c`, with their interface in
-`dec-alpha.h` and what they share among themselves in `da_internal.h`,
-and `demo.c` is a program that shows it off. On x86-64 ELF targets and
-x86-64 macOS, the core functions are provided as assembly code that's
-smaller than GCC or Clang produce at -Oz and faster than what they
-produce at -O2. The source for editing is in `x86-64.S` (for technical
-reasons, on macOS from `x86-64-macOS.S`, generated from it by simple
-pre-processing, is compiled).
+`da_direct_deg.c`, `da_direct_rad.c`, `da_inv_trig.c`, `da_trig.c`,
+`da_log.c` and `da_acc.c`, with their interface in `dec-alpha.h` and
+what they share among themselves in `da_internal.h`, and `demo.c` is a
+program that shows it off. On x86-64 ELF targets and x86-64 macOS, the
+core functions are provided as assembly code that's smaller than GCC
+or Clang produce at -Oz and faster than what they produce at -O2. The
+source for editing is in `x86-64.S` (for technical reasons, on macOS
+from `x86-64-macOS.S`, generated from it by simple pre-processing, is
+compiled).
 
 The file `dec-alpha.c`, or the assembly file if applicable, holds the
 arithmetic, the comparisons and the conversions from and to strings.
 The library uses no binary floating point: `da_sqrt`, `da_acc_sqrt`,
-`da_asind` and `da_acosd` come with their own square root implementation
-using integer operations only, so that no result depends on the
-rounding mode of the processor, and no flag of `<fenv.h>` is ever
-raised.
+and the arcsines and arccosines come with their own square root
+implementation using integer operations only, so that no result
+depends on the rounding mode of the processor, and no flag of
+`<fenv.h>` is ever raised.
 
 `da_printing.c` holds everything that writes to a stream or allocates,
 so that programs that need neither can leave it out. The locale is
@@ -281,9 +282,11 @@ std::sqrt` and the like. C23's `exp10`, `exp10m1`, `log10p1`, `powr`,
 `rootn` and `compoundn` are there too, the last two taking an
 `int32_t` n where C23 takes a `long long`: an n of another type fails
 to compile. IEEE 754's minimum and maximum take C23's names
-`fminimum` and `fmaximum`. The trigonometric functions,
-which take degrees, are `sind`, `cosd`, `tand`, `asind`, `acosd` and
-`atan2d`, so that no code meant for radians calls them.
+`fminimum` and `fmaximum`. `sin`, `cos`, `tan`, `asin`, `acos`,
+`atan` and `atan2` take or return radians, as in `<cmath>`; the
+trigonometric functions in degrees are `sind`, `cosd`, `tand`,
+`asind`, `acosd` and `atan2d`, so that no code meant for radians
+calls them.
 `da_accumulator` is a `da_acc` with `+=`, `-=` and `add_product`, and
 `da(a)` rounds it once: `da_sum(first, last)` sums with it, giving 1
 for 1e20, 1 and −1e20, where `std::accumulate` gives 0. From C++17 on,
@@ -386,7 +389,7 @@ The header declares the functions:
   of them in one comparison;
 * `da_succ` and `da_pred`, the next value toward +inf and toward −inf,
   as IEEE 754's `nextUp` and `nextDown`;
-* `da_sind` and `da_cosd`, in `da_sincos.c`, the sine and cosine of an
+* `da_sind` and `da_cosd`, in `da_direct_deg.c`, the sine and cosine of an
   angle in degrees, within 0.504 unit in the last place (ULP) of the
   exact value. The reduction of the argument is exact, so the angles
   that are exact in degrees give the expected results, `da_cosd(90)`
@@ -398,16 +401,31 @@ The header declares the functions:
 * `da_sincosd`, the sine and the cosine of one angle, as a `da_pair`
   of the values `da_sind` and `da_cosd` return, which costs about a
   third more than one of them;
-* `da_atan2d`, `da_asind` and `da_acosd`, the inverse functions in
-  degrees, IEEE 754's `atan2Pi`, `asinPi` and `acosPi` times 180,
-  within 0.505, 0.507 and 0.507 ULP. Their exact results are the
-  multiples of 45 and of 30, with the signed zeros and the limits at
-  the infinities of `atan2Pi`;
+* `da_atan2d`, `da_asind` and `da_acosd`, in `da_inv_trig.c`, the
+  inverse functions in degrees, IEEE 754's `atan2Pi`, `asinPi` and
+  `acosPi` times 180, within 0.505, 0.507 and 0.507 ULP. Their exact
+  results are the multiples of 45 and of 30, with the signed zeros
+  and the limits at the infinities of `atan2Pi`;
 * `da_degrees_of_radians` and `da_radians_of_degrees`, also in
-  `da_sincos.c`, a small angle in radians converted for the
-  functions above, and one in degrees for the radians their results
-  may be wanted in: one `da_mul_q64` by 180/π or π/180 as Q64
-  fractions, both within 0.501 ULP;
+  `da_direct_deg.c`, a small angle in radians converted for the functions
+  above, and one in degrees for the radians their results may be
+  wanted in: one `da_mul_q64` by 180/π or π/180 as Q64 fractions, both
+  within 0.501 ULP;
+* `da_sin`, `da_cos` and `da_tan`, in `da_direct_rad.c`,
+  the sine, cosine and tangent of an angle in radians, for every
+  finite argument, within 0.508, 0.508 and 0.516 ULP. The argument is
+  reduced by a multiple of π/2 with 2/π to as many bits as the largest
+  arguments need, and the kernel is that of `da_sind`;
+* `da_sin_medrange`, `da_cos_medrange` and `da_tan_medrange`, also
+  in `da_direct_rad.c`, the same below 400.32, bit for
+  bit, and NaN from there on: compiled without `DA_RAD_FULLRANGE`,
+  which the Makefile defines, the file has only these three, and
+  1512 bytes less of the table of the reduction;
+* `da_atan2`, `da_atan`, `da_asin` and `da_acos`, in
+  `da_inv_trig.c`, the inverse functions in radians, within 0.505,
+  0.505, 0.507 and 0.507 ULP, on the kernel of `da_atan2d`, whose
+  result is multiplied by π/180 before its one rounding. Their only
+  exact results are zeros, and `da_atan(x)` is `da_atan2(x, 1)`;
 * `da_exp10` and `da_log10`, in `da_log.c`, ten to the power x and the
   logarithm in base ten, both within 0.501 ULP. The base makes the
   reduction of the argument exact, as degrees do for the angles:
@@ -507,20 +525,20 @@ infinity or NaN being the defined result, not a rounded one.
 Raising the flag is a compile-time option, taken file by file:
 `dec-alpha.c` compiled with `DA_INEXACT` defined raises it in the
 operations and in the conversions from integers and strings,
-`da_acc.c` compiled with the same macro in `da_of_acc`,
-`da_acc_sqrt`, `da_hypot` and `da_hypot3`, and in `da_acc_add`,
-`da_acc_add_da` and `da_acc_times5` when the exponent of the
-accumulator overflows,
-`da_sincos.c` and `da_log.c` compiled with the same macro raise it in
-their functions, and `da_printing.c` compiled with `DA_INEXACT_PRINTF`
-defined raises it in `da_snprintf` and `da_asprintf` when the
-precision drops nonzero digits. A file compiled without its macro
-never touches the flag. The variable and its declaration exist in
-every build, so that a program compiles against the same header
-whatever the choice, which is made when linking: the Makefile builds
-`dec-alpha-inexact.o`, `da_sincos-inexact.o`, `da_log-inexact.o`,
-`da_acc-inexact.o` and `da_printing-inexact.o` beside the plain
-objects. The option costs a
+`da_acc.c` compiled with the same macro in `da_of_acc`, `da_acc_sqrt`,
+`da_hypot` and `da_hypot3`, and in `da_acc_add`, `da_acc_add_da` and
+`da_acc_times5` when the exponent of the accumulator overflows,
+`da_direct_deg.c`, `da_direct_rad.c`, `da_inv_trig.c` and `da_log.c`
+compiled with the same macro raise it in their functions, and
+`da_printing.c` compiled with `DA_INEXACT_PRINTF` defined raises it in
+`da_snprintf` and `da_asprintf` when the precision drops nonzero
+digits. A file compiled without its macro never touches the flag. The
+variable and its declaration exist in every build, so that a program
+compiles against the same header whatever the choice, which is made
+when linking: the Makefile builds `dec-alpha-inexact.o`,
+`da_direct_deg-inexact.o`, `da_direct_rad-inexact.o`,
+`da_inv_trig-inexact.o`, `da_log-inexact.o`, `da_acc-inexact.o` and
+`da_printing-inexact.o` beside the plain objects. The option costs a
 store per rounded result, one to three nanoseconds per operation on a
 current processor.[^tls]
 
@@ -646,19 +664,6 @@ could try to print only the digits the destination format can keep,
 rounded correctly, but between subnormals and DEC α's decades being
 misaligned with most other formats, converting losslessly from the
 source format to ASCII is the safe way.
-
-### Trigonometric functions in radians
-
-Honestly, if you need these functions at some point of your
-computation, you might be better off doing the entire computation in
-binary floating-point. See the opening paragraph of this README about
-constants not chosen by humans, such as π. This said,
-`da_degrees_of_radians` and `da_radians_of_degrees` can be applied
-before the direct trigonometric functions to make them take radians,
-or after the inverse trigonometric functions to make them return
-radians. Before the direct functions, this is for small angles only:
-applied to a million radians, the conversion naturally causes a large
-error in the result.
 
 ### Hyperbolic functions
 

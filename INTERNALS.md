@@ -6,9 +6,12 @@ The command `make check` builds and runs four test programs:
     results: syntax and rounding of `strtoda` on long numerals, signs
     of zero, special values, ties inside a decade and at the decade
     gap, overflow threshold, subnormals, NaN propagation, orderings,
-    inexact flag on cases of every kind, and output of `da_snprintf`
-    and `da_to_string`. It needs nothing beyond the library and
-    `hyperbolic.c`, whose largest errors known end its cases.
+    inexact flag on cases of every kind, the limit of the medium
+    range of the sine, the cosine and the tangent in radians, the
+    zeros, limits, subnormal results and flags of the inverse
+    functions in radians, and output of `da_snprintf` and
+    `da_to_string`. It needs nothing
+    beyond the library and `hyperbolic.c`.
 
   - `test-random.c` checks the library against an oracle built on GMP
     rationals. It requires GMP. The command `./test-random seed count`
@@ -36,61 +39,70 @@ The command `make check` builds and runs four test programs:
     the two values nudged slightly either way.
 
   - `test-math-random.c` measures the error of the functions of
-    `da_sincos.c` and `da_log.c`, which are not correctly rounded,
-    against MPFR at 256 bits. It requires MPFR and GMP, and takes the
-    arguments of `test-random`. It prints for each function the
-    largest error it met and the argument that produced it. Errors
-    must stay within the bound that `dec-alpha.h` documents for the
-    function, and signs, zeros, infinities and NaNs must be those of
-    the exact result. `da_sind`, `da_cosd`, `da_tand` and `da_sincosd`
-    share one section, its angles and one call of `mpfr_sin_cos` per
-    angle: the pair must be the sine and the cosine, with the flag of
-    either. The arguments are uniform or drawn around
-    the hard cases: multiples of 15 degrees, where the exact results
-    are, neighbors of multiples of 45 degrees, small angles, integers
-    and the thresholds of overflow and underflow for `da_exp10`,
-    the same thresholds and x next to ±5e-17, where the result
-    starts to round to 1, for `da_exp`,
-    integers, x next to 0 and to ±1/32, where the kernel of ten to
-    the x takes over, and to -17 for `da_exp10m1`,
-    x next to 0, to ±4.0032e-18, up to which the result is x, to
-    ±1/16, where the same kernel takes over, to -37.5345, where the
-    result starts to round to -1, and to -39 for `da_expm1`,
-    powers of ten and neighbors of 1 for `da_log10`, the x of
-    `da_log10p1` whose 1 + x is a power of ten, or next to 1 or to 0,
-    down to the subnormals, or at the ends of the zone around 1,
-    results at the top of a decade for `da_degrees_of_radians`,
-    `da_radians_of_degrees` and `da_ln_of_log10`, and subnormal ones
-    for the second,
-    neighbors of ±1, ±0.5 and 1/√2 for `da_asind` and `da_acosd`, and of
-    the x where the table of the arctangent takes over.
-    `da_compound` has a section of its own, whose arguments are pairs:
-    rates with six decimals over up to 1200 periods, short decimals
-    with small n, where most exact results are, an n that brings
-    n log10(1 + x) next to the thresholds of overflow and underflow,
-    and x next to 0 with any n. Its oracle computes the power as a
-    rational for |n| up to 64, which tells whether the result is
-    exact; for a larger |n|, the result is exact only when 1 + x is a
-    power of ten. `da_powr` has one too: pairs of any kind, any
-    positive x with y within 10 of 0, a y that brings y log10 x next
-    to the thresholds of overflow and underflow, to ±16, to where
-    the result leaves 1, or anywhere between, for any x and for x
-    next to 1, powers of short decimals with multiples of the
-    inverse of their exponent, where most exact results are, y next
-    to 4003.2, and zeros, infinities, 1 and NaN. Its oracle takes
-    the zeros, the infinities and NaN from MPFR's y log10 x and its
-    power of ten, and tells an exact result from the root of x that
-    the denominator of y asks for, which must be rational, and its
-    power as for `da_compound`.
-    `da_rootn` shares the section of `da_compound`, with arguments
-    of its own: any x with |n| up to 12, n = -1, where the error of
-    the logarithm weighs the most, x next to 1 with any n,
-    subnormal x, the powers of short decimals, |n| up to 9, and the
-    x whose root is just below the top of a decade, for n from -3 to
-    3. Its
-    oracle is MPFR's root of |n|, inverted for a negative n, and
-    tells an exact result by the roots of the numerator and the
-    denominator of x.
+    `da_direct_deg.c`, `da_direct_rad.c`, `da_inv_trig.c` and
+    `da_log.c` against MPFR at 256 bits. It requires MPFR and GMP,
+    and takes the arguments of `test-random`. It prints for each
+    function the largest error it met and the argument that produced
+    it. Errors must stay within the bound that `dec-alpha.h` documents
+    for the function, and signs, zeros, infinities and NaNs must be
+    those of the exact result.
+
+    `da_sind`, `da_cosd`, `da_tand` and `da_sincosd` share one
+    section, its angles and one call of `mpfr_sin_cos` per angle: the
+    pair must be the sine and the cosine, with the flag of either. The
+    arguments are uniform or drawn around the hard cases: multiples of
+    15 degrees, where the exact results are, neighbors of multiples of
+    45 degrees, small angles, zeros, subnormals and the tops of the
+    decades below 0.07, any value, the values next to multiples of π/2
+    at every magnitude and the closest approaches of section "The
+    reduction of radians" of `MATH.md`, with their neighbors, for
+    `da_sin`, `da_cos` and `da_tan`, on which `da_sin_medrange`,
+    `da_cos_medrange` and `da_tan_medrange` must return their results
+    bit for bit, with their flag, below 400.32, and NaN without the
+    flag from there on, integers and the thresholds of overflow and
+    underflow for `da_exp10`, the same thresholds and x next to
+    ±5e-17, where the result starts to round to 1, for `da_exp`,
+    integers, x next to 0 and to ±1/32, where the kernel of ten to the
+    x takes over, and to -17 for `da_exp10m1`, x next to 0, to
+    ±4.0032e-18, up to which the result is x, to ±1/16, where the same
+    kernel takes over, to -37.5345, where the result starts to round
+    to -1, and to -39 for `da_expm1`, powers of ten and neighbors of 1
+    for `da_log10`, the x of `da_log10p1` whose 1 + x is a power of
+    ten, or next to 1 or to 0, down to the subnormals, or at the ends
+    of the zone around 1, results at the top of a decade for
+    `da_degrees_of_radians`, `da_radians_of_degrees` and
+    `da_ln_of_log10`, and subnormal ones for the second, neighbors of
+    ±1, ±0.5 and 1/√2 for `da_asind` and `da_acosd`, and of the x
+    where the table of the arctangent takes over, the same for
+    `da_asin` and `da_acos`, and for `da_atan` any value, zeros,
+    subnormals, x from 1e-4 to 1e4, and neighbors of 9/128 and its
+    inverse, of 1 and of the tangents of 0.040032 and 0.40032, where
+    the decade of the result changes. `da_compound` has a
+    section of its own, whose arguments are pairs: rates with six
+    decimals over up to 1200 periods, short decimals with small n,
+    where most exact results are, an n that brings n log10(1 + x) next
+    to the thresholds of overflow and underflow, and x next to 0 with
+    any n. Its oracle computes the power as a rational for |n| up to
+    64, which tells whether the result is exact; for a larger |n|, the
+    result is exact only when 1 + x is a power of ten. `da_powr` has
+    one too: pairs of any kind, any positive x with y within 10 of 0,
+    a y that brings y log10 x next to the thresholds of overflow and
+    underflow, to ±16, to where the result leaves 1, or anywhere
+    between, for any x and for x next to 1, powers of short decimals
+    with multiples of the inverse of their exponent, where most exact
+    results are, y next to 4003.2, and zeros, infinities, 1 and NaN.
+    Its oracle takes the zeros, the infinities and NaN from MPFR's y
+    log10 x and its power of ten, and tells an exact result from the
+    root of x that the denominator of y asks for, which must be
+    rational, and its power as for `da_compound`.
+    
+    `da_rootn` shares the section of `da_compound`, with arguments of
+    its own: any x with |n| up to 12, n = -1, where the error of the
+    logarithm weighs the most, x next to 1 with any n, subnormal x,
+    the powers of short decimals, |n| up to 9, and the x whose root is
+    just below the top of a decade, for n from -3 to 3. Its oracle is
+    MPFR's root of |n|, inverted for a negative n, and tells an exact
+    result by the roots of the numerator and the denominator of x.
     `da_rootnm1` shares it too: rates with six decimals over up to
     1200 periods, x next to 0 with any n, down to the subnormals, a
     large x with a small n, x next to -1, the x whose result is next
@@ -98,13 +110,13 @@ The command `make check` builds and runs four test programs:
     where the kernel of ten to the x takes over, and the powers of
     short decimals and of integers, less 1, where most exact results
     are. Its oracle is MPFR's expm1 of log1p(x) / n, and tells an
-    exact result by the roots of the numerator and the denominator
-    of 1 + x.
-    `da_atan2d` has a section of its own too: pairs of any kind, with
-    exponents a few decades apart, with ratios next to 1 and to the
-    tangents where the table, its index and the decade of the result
-    change, with exponents far apart, a subnormal operand, a zero or
-    an infinity, or on a circle, at a uniform angle.
+    exact result by the roots of the numerator and the denominator of
+    1 + x. `da_atan2d` and `da_atan2` have a section each too, on the
+    same pairs: pairs of any kind, with exponents a few decades
+    apart, with ratios next to 1 and to the tangents where the table,
+    its index and the decade of the result in degrees change, with
+    exponents far apart, a subnormal operand, a zero or an infinity,
+    or on a circle, at a uniform angle.
 
     The error is in units in the last place of the exact result,
     which are of three kinds: 10^e inside a decade, 8 × 10^e in the
@@ -132,17 +144,17 @@ The command `make check` builds and runs four test programs:
     versions link into one program, and the C calls only the C. Every
     function of `x86-64.S`, the two rounding functions of
     `da_internal.h` it defines included, and every function of
-    `da_sincos.c` and `da_log.c`, which call it, must return the
-    result of the C bit for bit, NaN payloads and signs of zero
-    included, `strtoda` the same end pointer and `da_to_string` the
-    same bytes. The flag is not compared: the assembly never touches
-    it. With no arithmetic of its own, the test runs 200000
-    iterations per section by default in about a second. Its
-    operands are those of `test-random` where they need no oracle,
-    plus raw representations, squares and near squares for
-    `da_sqrt`, and for `strtoda` spaces, NaN payloads and replaced
-    characters at the edges of the classes of characters it tells
-    apart.
+    `da_direct_deg.c`, `da_inv_trig.c` and `da_log.c`, which call it,
+    must return the result of the C bit for bit, NaN payloads and
+    signs of zero included, `strtoda` the same end pointer and
+    `da_to_string` the same bytes.
+    The flag is not compared: the assembly never touches it. With no
+    arithmetic of its own, the test runs 200000 iterations per section
+    by default in about a second. Its operands are those of
+    `test-random` where they need no oracle, plus raw representations,
+    squares and near squares for `da_sqrt`, and for `strtoda` spaces,
+    NaN payloads and replaced characters at the edges of the classes
+    of characters it tells apart.
 
 The random tests share `test-random.h`: the decoding of a
 representation into GMP integers and rationals, the random generator

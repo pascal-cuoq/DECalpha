@@ -5,7 +5,7 @@
    on, which needs the library objects that raise the inexact flag.
 
    Build: c++ -std=c++14 test-cpp.cpp dec-alpha-cpp.o dec-alpha.o
-             x86-64.o da_printing.o da_sincos.o da_log.o da_acc.o
+             x86-64.o da_printing.o da_direct_deg.o da_log.o da_acc.o
           and with -std=c++20 for <=>. With -DBAD_LITERAL=l, the
           literal l_da must fail to compile with a message from
           the static assertions of _da, and with -DBAD_EXPONENT=n,
@@ -471,6 +471,13 @@ int main()
   SAME(nextafter(0._da, -0._da), -0._da);
   SAME(nextafter(limits::max(), inf), inf);
   TRUE(isnan(nextafter(nan, 1._da)) && isnan(nextafter(1._da, nan)));
+  SAME(sin(1._da), 0.8414709848078965_da);
+  SAME(cos(3._da), -0.9899924966004455_da);
+  SAME(tan(-0._da), -0._da);
+  SAME(asin(1._da), 1.5707963267948966_da);
+  SAME(acos(0.5_da), 1.0471975511965977_da);
+  SAME(atan(-0._da), -0._da);
+  SAME(atan2(-0._da, -1._da), -3.1415926535897932_da);
   SAME(sind(30._da), 0.5_da);
   SAME(cosd(90._da), 0._da);
   SAME(tand(45._da), 1._da);

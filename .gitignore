@@ -71,7 +71,7 @@ test-asm
 test-cpp14
 test-cpp20
 ref.h
-gen_sincos
+gen_trig
 gen_log
 gen_root
 

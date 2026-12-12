@@ -325,9 +325,9 @@ template <> struct hash<da> {
    rootn and compoundn are C23's too; rootn and compoundn take an
    int32_t n, as da_rootn and da_compound do, where C23 takes a long
    long, and an n of another type fails to compile rather than be
-   converted. The trigonometric functions take degrees: rather than
-   sin, cos and tan, which take radians, they are sind, cosd, tand,
-   asind, acosd and atan2d, as in Fortran and MATLAB. */
+   converted. sin, cos, tan, asin, acos, atan and atan2 take and
+   return radians, as those of <cmath> do, and sind, cosd, tand,
+   asind, acosd and atan2d degrees, as in Fortran and MATLAB. */
 constexpr da abs(da x) { return da{x.r & ~DA_R_MINUS_ZERO}; }
 constexpr da fabs(da x) { return abs(x); }
 constexpr da copysign(da x, da y)
@@ -374,6 +374,13 @@ inline da nextafter(da x, da y)
 {
   return x < y ? da_succ(x) : y < x ? da_pred(x) : isnan(x) ? x : y;
 }
+inline da sin(da x) { return da_sin(x); }
+inline da cos(da x) { return da_cos(x); }
+inline da tan(da x) { return da_tan(x); }
+inline da asin(da x) { return da_asin(x); }
+inline da acos(da x) { return da_acos(x); }
+inline da atan(da x) { return da_atan(x); }
+inline da atan2(da y, da x) { return da_atan2(y, x); }
 inline da sind(da x) { return da_sind(x); }
 inline da cosd(da x) { return da_cosd(x); }
 inline da tand(da x) { return da_tand(x); }

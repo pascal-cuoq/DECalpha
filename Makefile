@@ -18,6 +18,8 @@ CFLAGS += $(IDIVQ)
 # The library is built without and with the inexact flag (see the
 # README), and each test program is linked with both, but test-asm,
 # which checks x86-64.o against the C of the second, renamed.
+# da_trig.o, the tables that da_direct_deg.o, da_direct_rad.o and
+# da_inv_trig.o share, has no code and serves all three.
 # x86-64.o holds da_mul_int64 and da_mul_q64 with the functions
 # that call them with a constant, da_ln_of_log10 and the conversions
 # between degrees and radians, da_twice and da_half, da_scaleup and
@@ -31,15 +33,18 @@ CFLAGS += $(IDIVQ)
 # da_of_uint64, da_of_int64, da_of_uint64_and_exp and
 # da_of_int64_and_exp, da_quantize and int64_of_da, da_remainder,
 # da_fma, da_succ, da_pred, da_compare and da_total_order, da_neg,
-# da_abs and da_copysign, da_sqrt and da_root, which da_asind and
-# da_acosd call too, int64_and_exp_of_da and da_ilogb, strtoda and
+# da_abs and da_copysign, da_sqrt and da_root, which the arcsines and
+# arccosines call too, int64_and_exp_of_da and da_ilogb, strtoda and
 # da_to_string, da_acc_half and da_acc_times5, on x86-64 ELF targets
-# and x86-64 macOS, where dec-alpha.o, da_log.o, da_sincos.o and
-# da_acc.o leave them out, and nothing elsewhere. None raises the
-# flag, so the -inexact objects keep the C ones.
-LIB = dec-alpha.o x86-64.o da_printing.o da_sincos.o da_log.o da_acc.o
+# and x86-64 macOS, where dec-alpha.o, da_log.o, da_direct_deg.o and
+# da_acc.o leave them out, and nothing elsewhere. None raises the flag,
+# so the -inexact objects keep the C ones.
+LIB = dec-alpha.o x86-64.o da_printing.o da_direct_deg.o \
+      da_direct_rad.o da_inv_trig.o da_trig.o da_log.o da_acc.o
 LIB_INEXACT = dec-alpha-inexact.o da_printing-inexact.o \
-              da_sincos-inexact.o da_log-inexact.o da_acc-inexact.o
+              da_direct_deg-inexact.o da_direct_rad-inexact.o \
+              da_inv_trig-inexact.o da_trig.o da_log-inexact.o \
+              da_acc-inexact.o
 # test-math-random, whose oracle is MPFR, is built and run where a
 # program including mpfr.h links with it, which make checks once;
 # make check HAVE_MPFR= leaves it out anyway.
@@ -52,8 +57,8 @@ TESTS = test-fixed test-fixed-inexact test-random test-random-inexact \
 # The -inexact objects, which keep the C of the functions of x86-64.S,
 # with every global name prefixed by ref_, definitions and references
 # alike, by ref.h: the oracle of test-asm, linked beside the library.
-REF = ref-dec-alpha.o ref-da_printing.o ref-da_sincos.o ref-da_log.o \
-      ref-da_acc.o
+REF = ref-dec-alpha.o ref-da_printing.o ref-da_direct_deg.o \
+      ref-da_inv_trig.o ref-da_trig.o ref-da_log.o ref-da_acc.o
 
 # On macOS, x86-64.o comes from x86-64-macOS.S, x86-64.S in the
 # syntax of Mach-O, whose C symbols start with an underscore. It is
@@ -128,16 +133,25 @@ test-math-random.o test-asm.o hyperbolic.o: dec-alpha.h
 demo-cpp test-cpp14 test-cpp20 dec-alpha-cpp.o: dec-alpha.h dec-alpha.hpp
 hyperbolic.o test-fixed.o test-math-random.o: hyperbolic.h
 $(LIB) $(LIB_INEXACT): da_internal.h
+da_direct_deg.o da_direct_deg-inexact.o ref-da_direct_deg.o: da_trig.h
+da_inv_trig.o da_inv_trig-inexact.o ref-da_inv_trig.o: da_trig.h
+da_trig.o ref-da_trig.o: da_trig.h
+da_direct_rad.o da_direct_rad-inexact.o: \
+  da_trig.h
+# da_sin, da_cos and da_tan, for every finite x, beside the functions
+# of the medium range
+da_direct_rad.o da_direct_rad-inexact.o: \
+  CFLAGS += -DDA_RAD_FULLRANGE
 test-random.o test-math-random.o test-asm.o: test-random.h
 test-asm.o: da_internal.h
 
-gen_sincos: gen_sincos.c gen_approx.c
+gen_trig: gen_trig.c gen_approx.c
 	$(CC) $(CFLAGS) -o $@ $(filter %.c,$^) -lmpfr -lgmp -lm
 
 gen_log: gen_log.c gen_approx.c
 	$(CC) $(CFLAGS) -o $@ $(filter %.c,$^) -lmpfr -lgmp -lm
 
-gen_sincos gen_log: gen_approx.h
+gen_trig gen_log: gen_approx.h
 
 gen_root: gen_root.c
 	$(CC) $(CFLAGS) -o $@ $^ -lmpfr -lgmp -lm
@@ -168,4 +182,5 @@ check: $(TESTS) demo-cpp test-cpp14 test-cpp20
 
 clean:
 	rm -f demo demo-cpp $(TESTS) test-cpp14 test-cpp20 \
-	  gen_sincos gen_log gen_root *.o print.out ref.h
+	  gen_trig gen_log gen_root *.o \
+	  print.out ref.h

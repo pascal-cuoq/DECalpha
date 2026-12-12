@@ -66,6 +66,10 @@ da_pair ref_da_sincosd(da x);
 da ref_da_asind(da x);
 da ref_da_acosd(da x);
 da ref_da_atan2d(da y, da x);
+da ref_da_asin(da x);
+da ref_da_acos(da x);
+da ref_da_atan(da x);
+da ref_da_atan2(da y, da x);
 da ref_da_exp10(da x);
 da ref_da_exp(da x);
 da ref_da_exp10m1(da x);
@@ -143,7 +147,7 @@ static da special_rand(void) {
                 : either_sign((da){INF + 1 + below(1 << 20)});
 }
 
-/* from 1e-10 to 1e4 or so, where the functions of da_sincos.c and
+/* from 1e-10 to 1e4 or so, where the functions of da_direct_deg.c and
    da_log.c compute rather than return a limit */
 static da moderate(void) {
   return either_sign(normal_rand(between(BIAS - 26, BIAS - 12)));
@@ -278,6 +282,9 @@ static const struct {
   {"tan", da_tand, ref_da_tand},
   {"asin", da_asind, ref_da_asind},
   {"acos", da_acosd, ref_da_acosd},
+  {"asin_rad", da_asin, ref_da_asin},
+  {"acos_rad", da_acos, ref_da_acos},
+  {"atan_rad", da_atan, ref_da_atan},
   {"exp10", da_exp10, ref_da_exp10},
   {"exp", da_exp, ref_da_exp},
   {"exp10m1", da_exp10m1, ref_da_exp10m1},
@@ -300,6 +307,7 @@ static const struct {
   {"max", da_max, ref_da_max},
   {"copysign", da_copysign, ref_da_copysign},
   {"atan2", da_atan2d, ref_da_atan2d},
+  {"atan2_rad", da_atan2, ref_da_atan2},
   {"powr", da_powr, ref_da_powr},
 };
 

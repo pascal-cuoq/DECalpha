@@ -894,14 +894,13 @@ static inline da log_x(da dx, int ln) {
     return !pos ? (da){DA_R_MINUS_INFINITY}
          : x == pos | pos > DA_R_INFINITY ? dx : (da){DA_R_NAN};
   uint64_t sd;
-  int e = split(x, &sd);
+  int e = unpack(x, &sd);
   if (x - ONE_LO < ONE_HI - ONE_LO) {
     uint64_t below = sd < E16;
     da t = da_of_uint64_and_biased_exp(below ? E16 - sd : sd - E16,
                                        126, below << 63);
     return ln ? da_log1p(t) : da_log10p1(t);
   }
-  for (; sd < DECADE_LO; e--) sd *= 10; // a subnormal x
   return round_sum(log10_sum(sd, 0, e), ln);
 }
 
@@ -1136,8 +1135,7 @@ da da_powr(da dx, da dy) {
          : (px < DA_R(1, 0)) == (y != py) ? (da){DA_R_INFINITY} : (da){0};
   }
   uint64_t sd, sy, below;
-  int e = split(x, &sd), ey = split(py, &sy);
-  for (; sd < DECADE_LO; e--) sd *= 10; // a subnormal x
+  int e = unpack(x, &sd), ey = split(py, &sy);
   ulll a, d, W, base = zone(sd, 0, e, &a, &d, &below),
        rho = ratio(a, d, &W), L = base + negate(rho >> 8, below), Y, G;
   uint64_t minus = L >> 127;
@@ -1187,8 +1185,7 @@ da da_rootn(da dx, int32_t n) {
          : (da){((pos == 0) == (n < 0) ? DA_R_INFINITY : 0) | sign};
   uint64_t sd, an = n < 0 ? -(uint64_t)n : (uint64_t)n,
            R = UINT64_MAX / an;
-  int e = split(pos, &sd);
-  for (; sd < DECADE_LO; e--) sd *= 10; // a subnormal x
+  int e = unpack(pos, &sd);
   ulll L = log10_sum(sd, 0, e);
   uint64_t minus = L >> 127;
   ulll q = quotient(negate(L, minus), an, R);

@@ -1,8 +1,8 @@
 /* The arithmetic for x86-64 with BMI2, LZCNT and the System V ABI that
-   ends in a rounding or is a product by a constant, and the
-   functions on representations, replacing the C of dec-alpha.c,
-   da_log.c, da_sincos.c and da_acc.c, which leave it out under the
-   same condition:
+   ends in a rounding or is a product by a constant, and the functions
+   on representations, replacing the C of dec-alpha.c, da_log.c,
+   da_direct_deg.c and da_acc.c, which leave it out under the same
+   condition:
    - da_mul_int64 and da_ln_of_log10, which multiplies by a constant
      through it, and da_mul_q64 and its two callers, the conversions
      between degrees and radians;
@@ -2887,7 +2887,7 @@ da_mul_int64:
         movq    %rdi, %rax
         retq
 
-/* da da_radians_of_degrees(da x): x times π/180, see da_sincos.c */
+/* da da_radians_of_degrees(da x): x times π/180, see da_direct_deg.c */
         .globl  da_radians_of_degrees
         .type   da_radians_of_degrees, @function
 
@@ -2898,7 +2898,7 @@ da_radians_of_degrees:
         leal    6(%rsi), %edx           // t = 3
         jmp     .Lmul_q64               // 8-bit offset
 
-/* da da_degrees_of_radians(da x): x times 180/π, see da_sincos.c */
+/* da da_degrees_of_radians(da x): x times 180/π, see da_direct_deg.c */
         .globl  da_degrees_of_radians
         .type   da_degrees_of_radians, @function
 da_degrees_of_radians:

@@ -10,11 +10,14 @@
    multiplication and 128/64->64 division that the host processor
    hopefully provides. Prefer the standard C23 type; fall back to the
    GCC/Clang extension for compilers that provide the latter but not the
-   former. */
+   former. slll is its signed counterpart, for the signed 64x64->128
+   multiplication. */
 #if defined(__BITINT_MAXWIDTH__) && __BITINT_MAXWIDTH__ >= 128
 typedef unsigned _BitInt(128) ulll;
+typedef signed _BitInt(128) slll;
 #elif defined(__SIZEOF_INT128__)
 typedef __uint128_t ulll;
+typedef __int128_t slll;
 #else
 #error "DEC alpha needs a 128-bit unsigned integer type"
 #endif
@@ -148,6 +151,15 @@ static inline int split(uint64_t r, uint64_t *m) {
   }
   *m = DECADE_LO + (o & SD_MASK);
   return (int)(o >> EXP_SHIFT) + EXP_MIN;
+}
+
+/* m and e such that the finite nonzero positive da of representation
+   r is m 10^e with m in a decade, the significand of a subnormal
+   being scaled up */
+static inline int unpack(uint64_t r, uint64_t *m) {
+  int e = split(r, m);
+  for (; *m < DECADE_LO; e--) *m *= 10; // a subnormal r
+  return e;
 }
 
 /* The ex of a da_acc, the accumulator of da_acc.c, holding A 10^E:

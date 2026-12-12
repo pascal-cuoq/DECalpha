@@ -6,11 +6,11 @@
    4.0032E128, with the signed zeros, the infinities and the NaNs of
    IEEE 754. The operations and the conversions return the value
    nearest to the exact result, ties to even, unless they take a
-   rounding mode; the functions of da_sincos.c and da_log.c are within
-   the bounds given with them. An operation with NaN operands returns
-   the first unchanged. Values are passed and returned by value, the
-   only state is the inexact flag at the end, and only da_asprintf
-   allocates. */
+   rounding mode; the functions of da_direct_deg.c, da_direct_rad.c,
+   da_inv_trig.c and da_log.c are within the bounds given with them.
+   An operation with NaN operands returns the first unchanged. Values
+   are passed and returned by value, the only state is the inexact
+   flag at the end, and only da_asprintf allocates. */
 
 #include <stddef.h>
 #include <stdint.h>
@@ -447,7 +447,7 @@ int da_asprintf(char **strp, const char *fmt, da x);
    value on success, EOF on a write error. */
 int da_print(da x);
 
-/* Sine and cosine of an angle in degrees, in da_sincos.c. The argument
+/* Sine and cosine of an angle in degrees, in da_direct_deg.c. The argument
    is reduced exactly, so the results of the angles that are exact in
    degrees are as expected: da_sind(180) is 0, da_cosd(90) is 0 and
    da_sind(30) is 0.5. Both return NaN for an infinite argument and
@@ -474,30 +474,74 @@ da_pair da_sincosd(da x);
    or infinite for an argument of the form 45*n. */
 da da_tand(da x);
 
-/* The inverse functions, in degrees, in da_sincos.c: IEEE 754's
+/* The inverse functions, in degrees, in da_inv_trig.c: IEEE 754's
    atan2Pi, asinPi and acosPi times 180, within 0.505, 0.507 and 0.507
    unit in the last place of the exact value. da_atan2d(y, x) is the
-   angle of the point (x, y), from -180 to 180, with the sign of y
-   even when it is zero: da_atan2d(±0, x) is ±0 for x positive or +0
-   and ±180 for x negative or -0, da_atan2d(y, ±0) is ±90 for a
-   nonzero y, and the infinities give ±45, ±135, ±0, ±180 and ±90 as
-   limits. da_asind is from -90 to 90 and da_acosd from 0 to 180, both
-   NaN for |x| above 1, da_asind keeping the sign of a zero. The
-   inexact flag is raised unless the result is exact, which by
-   Niven's theorem happens only for multiples of 45 from da_atan2d,
-   when x or y is zero or infinite or |x| = |y|, and of 30 from the
-   others, when x is 0, ±0.5 or ±1. */
+   angle of the point (x, y), from -180 to 180, with the sign of y even
+   when it is zero: da_atan2d(±0, x) is ±0 for x positive or +0 and ±180
+   for x negative or -0, da_atan2d(y, ±0) is ±90 for a nonzero y, and
+   the infinities give ±45, ±135, ±0, ±180 and ±90 as limits. da_asind
+   is from -90 to 90 and da_acosd from 0 to 180, both NaN for |x| above
+   1, da_asind keeping the sign of a zero. The inexact flag is raised
+   unless the result is exact, which by Niven's theorem happens only for
+   multiples of 45 from da_atan2d, when x or y is zero or infinite or
+   |x| = |y|, and of 30 from the others, when x is 0, ±0.5 or ±1. */
 da da_atan2d(da y, da x);
 da da_asind(da x);
 da da_acosd(da x);
 
+/* The same in radians, in da_inv_trig.c, with one rounding:
+   da_atan2(y, x), from -π to π, and da_atan(x), which is
+   da_atan2(x, 1), within 0.505 unit in the last place of the exact
+   value, and da_asin and da_acos within 0.507. Their zeros, signs and
+   NaNs are those of the functions in degrees, and their limits the
+   nearest values of π/4, π/2, 3π/4 and π, all four below the exact
+   ones, as in binary64: da_asin(1), da_acos(0), da_atan2(1, 0) and
+   da_atan(inf) are 1.5707963267948966, whose da_cos is 1.9e-17. The
+   inexact flag is raised unless the result is a zero that the
+   arguments give exactly, da_atan2(±0, x) for x positive or +0,
+   da_atan2(y, +inf) for a finite y, da_atan(±0), da_asin(±0) and
+   da_acos(1): by the Lindemann-Weierstrass theorem, the other results
+   are irrational, da_asin(0.5) among them. */
+da da_atan2(da y, da x);
+da da_atan(da x);
+da da_asin(da x);
+da da_acos(da x);
+
 /* x radians in degrees, for the functions above and small angles,
-   and x degrees in radians, for their results, in da_sincos.c, both
+   and x degrees in radians, for their results, in da_direct_deg.c, both
    within 0.501 unit in the last place of the exact value. The
    inexact flag is raised unless x is a zero, an infinity or NaN, π
    being irrational, when dec-alpha.c is built to raise it. */
 da da_degrees_of_radians(da x);
 da da_radians_of_degrees(da x);
+
+/* Sine, cosine and tangent of an angle in radians, in
+   da_direct_rad.c, for every finite argument, reduced by a
+   multiple of π/2 with 2/π to as many bits as the largest arguments
+   need: da_sin and da_cos within 0.508 unit in the last place of the
+   exact value, and da_tan within 0.516. All three return NaN for an
+   infinite argument. A zero result has the sign of x in da_sin and
+   da_tan, and da_cos(±0) is 1. The inexact flag, in the build that
+   raises it, is raised unless x is a zero: by Lindemann's theorem,
+   the sine, the cosine and the tangent of a nonzero rational number
+   are irrational. */
+da da_sin(da x);
+da da_cos(da x);
+da da_tan(da x);
+
+/* The same in the medium range, |x| below 400.32, DA_DECADE_LO
+   10^-13: below it, da_sin_medrange, da_cos_medrange and
+   da_tan_medrange return what da_sin, da_cos and da_tan do, bit for
+   bit, and raise the inexact flag as they do; from it on, the
+   infinities included, they return NaN without raising it, and a
+   NaN argument as it is. da_direct_rad.c compiled
+   without DA_RAD_FULLRANGE, which the Makefile defines, has only
+   these three, and leaves out all the rows of its reduction but the
+   first two: 1512 bytes. */
+da da_sin_medrange(da x);
+da da_cos_medrange(da x);
+da da_tan_medrange(da x);
 
 /* Ten to the power x and the logarithm in base ten, in da_log.c,
    both within 0.501 unit in the last place of the exact value. Base

@@ -3,7 +3,8 @@
    neither a seed nor GMP; the random tests are in test-random.c.
 
    Build: cc -std=c11 test-fixed.c dec-alpha.o da_printing.o
-             da_sincos.o da_log.o da_acc.o hyperbolic.o
+             da_direct_deg.o da_direct_rad.o da_inv_trig.o da_trig.o
+             da_log.o da_acc.o hyperbolic.o
           with either build of the library: the inexact flag is checked
           when the library was built with it, and checked to stay clear
           otherwise
@@ -1830,6 +1831,300 @@ static void test_acc(int arith) {
          val("10000000000000002"));
 }
 
+/* ---- the sine, the cosine and the tangent in radians, with the
+   results MPFR rounds correctly, and the inexact flag, raised unless
+   x is a zero, an infinity or NaN ---- */
+
+static const struct { const char *op, *x, *want; } radian_cases[] = {
+  {"sin", "0", "0"}, {"cos", "0", "1"}, {"tan", "0", "0"},
+  {"sin", "-0", "-0"}, {"cos", "-0", "1"}, {"tan", "-0", "-0"},
+  {"sin", "inf", "nan"}, {"cos", "-inf", "nan"}, {"tan", "inf", "nan"},
+  /* the smallest subnormal and the smallest normal value */
+  {"sin", "-1e-142", "-1e-142"}, {"cos", "1e-142", "1"},
+  {"tan", "1e-142", "1e-142"},
+  {"sin", "4.003199668773775e-127", "4.003199668773775e-127"},
+  {"tan", "-4.003199668773775e-127", "-4.003199668773775e-127"},
+  /* θ taken as 0 below 4e-11, and the first value above */
+  {"sin", "3.9e-11", "3.9e-11"}, {"tan", "-3.9e-11", "-3.9e-11"},
+  {"sin", "-4e-11", "-4e-11"}, {"cos", "4e-11", "1"},
+  {"tan", "4e-11", "4e-11"},
+  /* the tangent above the top of the decade of x */
+  {"sin", "4.0031996687737742e-8", "4.0031996687737731e-8"},
+  {"cos", "4.0031996687737742e-8", "0.9999999999999992"},
+  {"tan", "-4.0031996687737742e-8", "-4.003199668773776e-8"},
+  {"sin", "0.040031996687737742", "0.040021305259958753"},
+  {"cos", "0.040031996687737742", "0.9991988266232548"},
+  {"tan", "0.040031996687737742", "0.04005339497365991"},
+  {"tan", "0.04003199668773775", "0.04005339497365992"},
+  {"sin", "0.01", "0.009999833334166665"},
+  {"cos", "0.01", "0.9999500004166653"},
+  {"tan", "0.01", "0.010000333346667206"},
+  /* the largest x below 0.07 */
+  {"sin", "-0.06999999999999999", "-0.06994284733753275"},
+  {"cos", "-0.06999999999999999", "0.9975510002532796"},
+  {"tan", "0.06999999999999999", "0.0701145578720027"},
+  /* case T from 0.07, 4.01 degrees, on */
+  {"sin", "0.07", "0.06994284733753276"},
+  {"cos", "0.07", "0.9975510002532796"},
+  {"tan", "-0.07", "-0.07011455787200271"},
+  /* pi/4 and its neighbours */
+  {"sin", "0.7853981633974482", "0.7071067811865474"},
+  {"cos", "0.7853981633974482", "0.7071067811865476"},
+  {"tan", "0.7853981633974482", "0.9999999999999998"},
+  {"sin", "0.7853981633974483", "0.7071067811865475"},
+  {"cos", "0.7853981633974483", "0.7071067811865475"},
+  {"tan", "0.7853981633974483", "1"},
+  {"sin", "0.7853981633974484", "0.7071067811865476"},
+  {"cos", "0.7853981633974484", "0.7071067811865475"},
+  {"tan", "0.7853981633974484", "1.0000000000000002"},
+  /* each fold, x = 90 q + r degrees: q mod 4 0 to 3, r >= 0 then
+     r < 0 */
+  {"sin", "0.5", "0.479425538604203"},
+  {"cos", "0.5", "0.8775825618903727"},
+  {"tan", "0.5", "0.5463024898437905"},
+  {"sin", "6", "-0.27941549819892587"},
+  {"cos", "6", "0.960170286650366"},
+  {"tan", "6", "-0.29100619138474916"},
+  {"sin", "2", "0.9092974268256817"},
+  {"cos", "2", "-0.4161468365471424"},
+  {"tan", "-2", "2.185039863261519"},
+  {"sin", "1", "0.8414709848078965"},
+  {"cos", "1", "0.5403023058681397"},
+  {"tan", "1", "1.5574077246549022"},
+  {"sin", "3.5", "-0.35078322768961985"},
+  {"cos", "3.5", "-0.9364566872907963"},
+  {"tan", "3.5", "0.37458564015859467"},
+  {"sin", "3", "0.14112000805986722"},
+  {"cos", "3", "-0.9899924966004455"},
+  {"tan", "3", "-0.14254654307427781"},
+  {"sin", "5", "-0.9589242746631385"},
+  {"cos", "5", "0.28366218546322626"},
+  {"tan", "5", "-3.3805150062465856"},
+  {"sin", "-4.5", "0.9775301176650971"},
+  {"cos", "4.5", "-0.21079579943077971"},
+  {"tan", "4.5", "4.637332054551184"},
+  /* large arguments */
+  {"sin", "1e22", "-0.8522008497671888"},
+  {"cos", "1e22", "0.5232147853951389"},
+  {"tan", "1e22", "-1.6287782256068989"},
+  {"sin", "-1e100", "0.37237612366127669"},
+  {"cos", "-1e100", "-0.9280819050746553"},
+  {"tan", "-1e100", "-0.4012319619908144"},
+  /* case N, below 4.0032 degrees from a multiple of 90: next to pi/2,
+     the cotangent then, pi, 3 pi/2 and 2 pi */
+  {"sin", "1.5707963267948966", "1"},
+  {"cos", "1.5707963267948966", "1.9231321691639751e-17"},
+  {"tan", "1.5707963267948966", "51998506188720270"},
+  {"cos", "1.5707963267948967", "-8.076867830836025e-17"},
+  {"tan", "1.5707963267948967", "-12381037067143532"},
+  {"tan", "1.5707963267948965", "8387057912401871"},
+  {"sin", "3.1415926535897932", "3.8462643383279503e-17"},
+  {"cos", "3.1415926535897932", "-1"},
+  {"tan", "3.1415926535897932", "-3.8462643383279503e-17"},
+  {"sin", "3.1415926535897933", "-6.15373566167205e-17"},
+  {"tan", "3.1415926535897931", "-1.384626433832795e-16"},
+  {"cos", "4.71238898038469", "1.4230603492508075e-16"},
+  {"tan", "4.71238898038469", "-7027108868056550"},
+  {"cos", "4.712388980384689", "-8.576939650749193e-16"},
+  {"tan", "4.712388980384689", "1165917029523054.1"},
+  {"sin", "6.283185307179586", "-4.76925286766559e-16"},
+  {"tan", "6.283185307179587", "5.23074713233441e-16"},
+  /* θ not 0, r from 1e-13 to 2.4 degrees */
+  {"cos", "1.5707963", "2.6794896619231318e-8"},
+  {"tan", "1.5707963", "37320539.586716541"},
+  {"sin", "3.14159265359", "-2.0676153735661672e-13"},
+  {"sin", "-6.2831853", "7.179586476925287e-9"},
+  {"sin", "355", "-3.0144353359488449e-5"},
+  {"tan", "355", "3.0144353373184265e-5"},
+  {"sin", "-103993", "1.912933577842375e-5"},
+  {"sin", "1.6", "0.9995736030415052"},
+  {"cos", "1.6", "-0.029199522301288726"},
+  {"tan", "1.6", "-34.232532735557417"},
+  {"sin", "3.1", "0.04158066243329058"},
+  {"tan", "3.1", "-0.04161665458563599"},
+  {"cos", "-1.5", "0.07073720166770291"},
+  {"tan", "-1.5", "-14.101419947171719"},
+  {"tan", "11", "-225.95084645419514"},
+  /* closest approaches, r 1.8e-17 to 1.1e-16 degree */
+  {"sin", "34313236956574075e80", "-1"},
+  {"cos", "34313236956574075e80", "-3.1857824551406416e-19"},
+  {"tan", "34313236956574075e80", "3.1389462842523356e18"},
+  {"sin", "6862647391314815e81", "6.371564910281283e-19"},
+  {"tan", "6862647391314815e81", "-6.371564910281283e-19"},
+  {"sin", "27440869351310767e-11", "-3.488400685261574e-18"},
+  {"cos", "36485106647049996e9", "-1.8340785525644824e-18"},
+  {"tan", "36485106647049996e9", "-5.452329174242618e17"},
+  {"cos", "32986722862692829e-15", "3.8577555244347803e-18"},
+  {"tan", "32986722862692829e-15", "2.5921808514460365e17"},
+  /* the furthest found of the sine, the cosine and the tangent in
+     radians, 0.50722, 0.50714 and 0.51471 unit in the last place
+     off: the exact values are that much beyond the midpoint */
+  {"sin", "15.856435074849448", "-0.14792692542649028"},
+  {"cos", "73.9759012868492", "0.14792902268464183"},
+  {"tan", "124.33770093273113", "-4.00319069593531"},
+};
+
+static da radian(const char *op, da x) {
+  return op[0] == 's' ? da_sin(x) : op[0] == 'c' ? da_cos(x)
+                                                : da_tan(x);
+}
+
+static void test_radians(int arith) {
+  char what[200];
+  for (size_t i = 0; i < sizeof radian_cases / sizeof *radian_cases;
+       i++) {
+    snprintf(what, sizeof what, "%s %s radians", radian_cases[i].op,
+             radian_cases[i].x);
+    da x = val(radian_cases[i].x);
+    da_inexact = 0;
+    expect(what, radian(radian_cases[i].op, x),
+           val(radian_cases[i].want));
+    uint64_t pos = x.r & ~SIGN;
+    expect_flag(what, arith && pos != 0 && pos < INF);
+  }
+  /* NaN is returned as it is, payload and sign included */
+  da a = {NAN_R + 5}, b = {(NAN_R + 9) | SIGN};
+  const char *ops[] = {"sin", "cos", "tan"};
+  for (int k = 0; k < 3; k++) {
+    snprintf(what, sizeof what, "%s nan radians", ops[k]);
+    da_inexact = 0;
+    expect(what, radian(ops[k], a), a);
+    expect(what, radian(ops[k], b), b);
+    expect_flag(what, 0);
+  }
+  /* the medium range: the results of the full range below
+     DECADE_LO 10^-13, the largest x below it included, and NaN from
+     it on, without the flag */
+  static const char *const meds[] = {
+    "0", "-1e-142", "0.07", "-1.5707963267948966",
+    "-400.31996687737742", "400.3199668773775", "1e100", "-inf"};
+  da (*const med[])(da) = {da_sin_medrange, da_cos_medrange,
+                           da_tan_medrange};
+  for (int k = 0; k < 3; k++)
+    for (size_t i = 0; i < sizeof meds / sizeof *meds; i++) {
+      snprintf(what, sizeof what, "%s_medrange %s", ops[k], meds[i]);
+      da x = val(meds[i]);
+      uint64_t pos = x.r & ~SIGN;
+      int below = pos < val("400.3199668773775").r;
+      da want = below ? radian(ops[k], x) : (da){NAN_R};
+      da_inexact = 0;
+      expect(what, med[k](x), want);
+      expect_flag(what, arith && below && pos != 0);
+    }
+  for (int k = 0; k < 3; k++) {
+    snprintf(what, sizeof what, "%s_medrange nan", ops[k]);
+    da_inexact = 0;
+    expect(what, med[k](a), a);
+    expect(what, med[k](b), b);
+    expect_flag(what, 0);
+  }
+}
+
+/* ---- the arctangent, the arcsine and the arccosine in radians, with
+   the results MPFR rounds correctly, and the inexact flag, raised
+   unless the result is a zero that the arguments give exactly: the
+   cases of da_atan2d, with π/4, π/2, 3π/4 and π rounded for 45, 90,
+   135 and 180 degrees, 30 and 60 degrees inexact too ---- */
+
+static const struct {
+  const char *op, *x, *y, *want; int inexact;
+} inverse_radian_cases[] = {
+  {"atan2", "0", "1", "0", 0}, {"atan2", "-0", "1", "-0", 0},
+  {"atan2", "0", "-1", "3.1415926535897932", 1},
+  {"atan2", "-0", "-1", "-3.1415926535897932", 1},
+  {"atan2", "0", "0", "0", 0}, {"atan2", "-0", "0", "-0", 0},
+  {"atan2", "0", "-0", "3.1415926535897932", 1},
+  {"atan2", "-0", "-0", "-3.1415926535897932", 1},
+  {"atan2", "1", "0", "1.5707963267948966", 1},
+  {"atan2", "-1", "-0", "-1.5707963267948966", 1},
+  {"atan2", "inf", "inf", "0.7853981633974483", 1},
+  {"atan2", "inf", "-inf", "2.3561944901923449", 1},
+  {"atan2", "-inf", "inf", "-0.7853981633974483", 1},
+  {"atan2", "-inf", "-inf", "-2.3561944901923449", 1},
+  {"atan2", "1", "inf", "0", 0}, {"atan2", "-1", "inf", "-0", 0},
+  {"atan2", "-1", "-inf", "-3.1415926535897932", 1},
+  {"atan2", "inf", "-1", "1.5707963267948966", 1},
+  {"atan2", "2", "2", "0.7853981633974483", 1},
+  {"atan2", "-3", "3", "-0.7853981633974483", 1},
+  {"atan2", "1e128", "-1e128", "2.3561944901923449", 1},
+  {"atan2", "nan", "1", "nan", 0}, {"atan2", "1", "-nan", "-nan", 0},
+  {"atan2", "-nan", "nan", "-nan", 0},
+  {"atan2", "1", "2", "0.4636476090008061", 1},
+  {"atan2", "2", "1", "1.1071487177940905", 1},
+  {"atan2", "3", "-4", "2.4980915447965089", 1},
+  {"atan2", "0.0703125", "1", "0.07019697107187052", 1},
+  {"atan2", "1e-142", "3e-142", "0.32175055439664219", 1},
+  {"atan2", "-1", "1e-5", "-1.570786326794897", 1},
+  {"atan2", "1e-5", "-1", "3.1415826535897936", 1},
+  {"atan2", "1e-20", "-1", "3.1415926535897932", 1},
+  /* on either side of 0.40032 radian, 22.94 degrees */
+  {"atan2", "0.4", "1", "0.38050637711236489", 1},
+  {"atan2", "0.40032", "1", "0.38078220873774111", 1},
+  {"atan2", "1", "0.40032", "1.1900141180571555", 1},
+  /* subnormal results, the smallest normal one, and underflows */
+  {"atan2", "1e-130", "1e10", "1e-140", 1},
+  {"atan2", "5e-128", "3", "1.66666666666667e-128", 1},
+  {"atan2", "-4.003199668773775e-127", "1.0000000000000001",
+   "-4.003199668773775e-127", 1},
+  {"atan2", "1e-142", "3", "0", 1},
+  {"atan2", "1e-142", "1e128", "0", 1},
+  {"atan2", "-1e-142", "1e128", "-0", 1},
+  /* da_atan(x), da_atan2(x, 1) */
+  {"atan", "0", NULL, "0", 0}, {"atan", "-0", NULL, "-0", 0},
+  {"atan", "inf", NULL, "1.5707963267948966", 1},
+  {"atan", "-inf", NULL, "-1.5707963267948966", 1},
+  {"atan", "-nan", NULL, "-nan", 0},
+  {"atan", "1", NULL, "0.7853981633974483", 1},
+  {"atan", "-1", NULL, "-0.7853981633974483", 1},
+  {"atan", "0.5", NULL, "0.4636476090008061", 1},
+  {"atan", "10", NULL, "1.4711276743037346", 1},
+  {"atan", "-1e20", NULL, "-1.5707963267948966", 1},
+  {"atan", "0.01", NULL, "0.009999666686665238", 1},
+  {"atan", "0.0703125", NULL, "0.07019697107187052", 1},
+  {"atan", "1e-142", NULL, "1e-142", 1},
+  {"asin", "0", NULL, "0", 0}, {"asin", "-0", NULL, "-0", 0},
+  {"asin", "0.5", NULL, "0.5235987755982989", 1},
+  {"asin", "-0.5", NULL, "-0.5235987755982989", 1},
+  {"asin", "1", NULL, "1.5707963267948966", 1},
+  {"asin", "-1", NULL, "-1.5707963267948966", 1},
+  {"asin", "1.0000000000000002", NULL, "nan", 0},
+  {"asin", "-inf", NULL, "nan", 0},
+  {"asin", "-nan", NULL, "-nan", 0},
+  {"asin", "0.25", NULL, "0.25268025514207865", 1},
+  {"asin", "0.7071067811865476", NULL, "0.7853981633974484", 1},
+  {"asin", "0.9999999999999999", NULL, "1.570796312652761", 1},
+  {"asin", "-0.001", NULL, "-0.0010000001666667417", 1},
+  {"asin", "1e-142", NULL, "1e-142", 1},
+  {"acos", "0", NULL, "1.5707963267948966", 1},
+  {"acos", "-0", NULL, "1.5707963267948966", 1},
+  {"acos", "0.5", NULL, "1.0471975511965977", 1},
+  {"acos", "-0.5", NULL, "2.0943951023931955", 1},
+  {"acos", "1", NULL, "0", 0},
+  {"acos", "-1", NULL, "3.1415926535897932", 1},
+  {"acos", "2", NULL, "nan", 0},
+  {"acos", "-0.3", NULL, "1.8754889808102941", 1},
+  {"acos", "0.9", NULL, "0.4510268117962624", 1},
+  {"acos", "0.9999999999999999", NULL, "1.4142135623730951e-8", 1},
+  {"acos", "1e-20", NULL, "1.5707963267948966", 1},
+};
+
+static void test_inverse_radians(int arith) {
+  char what[200];
+  for (size_t i = 0; i < sizeof inverse_radian_cases
+                         / sizeof *inverse_radian_cases; i++) {
+    const char *op = inverse_radian_cases[i].op;
+    const char *y = inverse_radian_cases[i].y;
+    snprintf(what, sizeof what, "%s %s %s radians", op,
+             inverse_radian_cases[i].x, y ? y : "");
+    da x = val(inverse_radian_cases[i].x);
+    da_inexact = 0;
+    da got = op[1] == 's' ? da_asin(x) : op[1] == 'c' ? da_acos(x)
+           : op[4] ? da_atan2(x, val(y)) : da_atan(x);
+    expect(what, got, val(inverse_radian_cases[i].want));
+    expect_flag(what, arith && inverse_radian_cases[i].inexact);
+  }
+}
+
 /* ---- da_snprintf and da_asprintf: the conversions of printf on exact
    decimals, with ties to even, truncation and invalid specifications.
    ---- */
@@ -2250,6 +2545,8 @@ static void test_inexact(void) {
   test_int64_of_da(arith);
   test_int64_and_exp(arith);
   test_acc(arith);
+  test_radians(arith);
+  test_inverse_radians(arith);
   for (size_t i = 0; i < sizeof multiplied / sizeof *multiplied; i++) {
     da x = val(multiplied[i].x);
     snprintf(what, sizeof what, "mul_int64 %s %" PRId64 " %d",
