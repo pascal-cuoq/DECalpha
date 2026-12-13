@@ -55,6 +55,11 @@ HAVE_MPFR := $(shell echo 'int main(void) { return 0; }' | \
                  2>/dev/null && echo yes)
 MATH_TESTS = $(if $(HAVE_MPFR),test-math-random test-math-random-inexact \
                                test-math-random-double)
+# test-cpp20 is built and run where the C++ compiler accepts
+# -std=c++20, which make checks once.
+HAVE_CXX20 := $(shell $(CXX) -std=c++20 -fsyntax-only -x c++ /dev/null \
+                2>/dev/null && echo yes)
+CPP_TESTS = test-cpp14 $(if $(HAVE_CXX20),test-cpp20)
 TESTS = test-fixed test-fixed-inexact test-random test-random-inexact \
         $(MATH_TESTS) test-asm
 # The -inexact objects, which keep the C of the functions of x86-64.S,
@@ -190,7 +195,7 @@ gen_root: gen_root.c
 	$(CC) $(CFLAGS) -o $@ $^ -lmpfr -lgmp -lm
 
 .PHONY: check clean
-check: $(TESTS) demo-cpp test-cpp14 test-cpp20
+check: $(TESTS) demo-cpp $(CPP_TESTS)
 	./test-fixed
 	./test-fixed-inexact
 	./test-fixed print > print.out
@@ -200,8 +205,8 @@ check: $(TESTS) demo-cpp test-cpp14 test-cpp20
 	for t in $(MATH_TESTS); do ./$$t || exit 1; done
 	$(if $(HAVE_MPFR),,@echo "MPFR not found: test-math-random skipped")
 	./test-asm
-	./test-cpp14
-	./test-cpp20
+	for t in $(CPP_TESTS); do ./$$t || exit 1; done
+	$(if $(HAVE_CXX20),,@echo "-std=c++20 not accepted: test-cpp20 skipped")
 	$(CXX) $(CXXFLAGS) -fsyntax-only -x c++ dec-alpha.hpp
 	for l in 0x10 017 1.00000000000000001 1e129 1e-143; do \
 	  $(CXX) $(CXXFLAGS) -std=c++14 -fsyntax-only -DBAD_LITERAL=$$l \
