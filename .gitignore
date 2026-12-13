@@ -67,6 +67,7 @@ test-random
 test-random-inexact
 test-math-random
 test-math-random-inexact
+test-math-random-double
 test-asm
 test-cpp14
 test-cpp20

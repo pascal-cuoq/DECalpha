@@ -553,8 +553,8 @@ round-trip back to the same double. Printing with any of `%.17e` to
 `%.33e` before parsing as a `da` also rounds twice
 (see https://en.wikipedia.org/wiki/Rounding#Double_rounding ).
 A single print guarantees the nearest `da` to every double only from
-`%.34e`; the algorithm provided in `conversion_from_double.md`
-obtains it from fewer digits. To illustrate, the doubles
+`%.34e`; an algorithm is provided in `conversion_from_double.md`
+that obtains it from fewer digits. To illustrate, the doubles
 `0x1.ed11480eb4de0p265` and `0x1.d3000353f2295p-298`, which you also
 get when you write `double d5 = 1.1418663325382416e+80;` and
 `double d4 = 3.5821045274648232e-90;`, are exactly:
@@ -592,6 +592,17 @@ or above 4.0032E+128. On why such bounds exists, see this fascinating
 answer by Mark Dickinson to a more general question of mine on Stack
 Overflow, about runs of 0 or 9 anywhere in the decimal expansion of a
 double: https://stackoverflow.com/a/20302431/139746
+
+The library also provides functions for converting to and from `long
+double`, particularly but not necessarily in the hope that `long
+double` is mapped to `binary80`. These functions are part of the
+compatibility layer that sacrifices niceness in favor of exhaustivity.
+The properties other functions have, of being correctly rounded or
+nearly correctly rounded, and of neither depending on nor disturbing
+FPU state, do not apply to them. These conversion functions will
+behave differently depending on what representation `long double` is
+mapped to on the host and on how the function `powl` behaves on the
+host. They are discussed in the file `conversion_from_double.md`.
 
 ### Conversion to or from another decimal floating-point format
 

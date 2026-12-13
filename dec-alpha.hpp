@@ -16,7 +16,7 @@
    and std::format's formatting, where the library has std::format,
    are those of a floating type. The stream operators, std::format,
    to_string and to_chars need dec-alpha-cpp.cpp, and ldexp, fmod,
-   pow and nextafter da_compatibility.c. */
+   pow, nextafter, erf and tgamma da_compatibility.c. */
 
 #include <climits>
 #include <cmath>
@@ -393,6 +393,8 @@ inline da compoundn(da x, int32_t n) { return da_compound(x, n); }
 template <class I> da compoundn(da, I) = delete;
 inline da remainder(da x, da y) { return da_remainder(x, y); }
 inline da fmod(da x, da y) { return da_fmod(x, y); }
+inline da erf(da x) { return da_erf(x); }
+inline da tgamma(da x) { return da_tgamma(x); }
 /* da_ilogb gives INT_MIN for zeros and -INT_MAX for NaN, where C++
    gives FP_ILOGB0, INT_MIN or -INT_MAX, and FP_ILOGBNAN, INT_MIN or
    INT_MAX: the tests are on the result, which no finite x gives, and

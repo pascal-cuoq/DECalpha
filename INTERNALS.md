@@ -47,6 +47,25 @@ The command `make check` builds and runs four test programs:
     for the function, and signs, zeros, infinities and NaNs must be
     those of the exact result.
 
+    Its last sections are for the two conversions of
+    `da_compatibility.c`, `da_erf` and `da_tgamma`, which compute in
+    `long double` with `powl`, `erfl`, `tgammal` and `sinl`. For
+    this test, `da_compatibility.c` is compiled with `DA_TEST_MATH`
+    and calls `pow_mpfr`, `erf_mpfr`, `tgamma_mpfr` and `sin_mpfr`
+    instead, which the test defines, correctly rounded by MPFR, so
+    that the results depend on the width of the significand of
+    `long double` alone, and checks the bounds that
+    `da_compatibility.h` gives under that assumption. Both files
+    compiled with `DA_BINARY_FP_DOUBLE` make
+    `test-math-random-double`, which runs these sections alone with
+    `double` for `long double`, the type `binary_fp` of
+    `da_compatibility.h`: 53 bits on a machine where `long double`
+    has more. With the
+    functions of an actual `<math.h>`, the results change from one
+    C library to the next, and are not tested. The largest errors
+    found under that assumption are in the test, not in `MATH.md`,
+    with their arguments, which each of these sections checks first.
+
     `da_sind`, `da_cosd`, `da_tand` and `da_sincosd` share one
     section, its angles and one call of `mpfr_sin_cos` per angle: the
     pair must be the sine and the cosine, with the flag of either. The

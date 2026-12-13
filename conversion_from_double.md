@@ -1,14 +1,34 @@
+# Conversion to and from `long double`
+
+Functions `da_of_long_double_approx` and `long_double_of_da_approx`
+are provided in `da_compatibility.c`. They are members of a set of
+functions that make heavy use of pre-processing so that, at the time
+of testing them, all the host `long double` functions whose results
+could vary are replace with MPFR-based test doubles. These functions
+even support, on a host where `long double` maps to binary80, testing
+what happens on a host where `long double` maps to binary64, by
+substituting `double` for `long double` and `ilogb` for `ilobl`. But
+all these preprocessing shenanigans are only for making the functions
+testable. By default, they are straightforward, fast, no-fuss
+conversion functions, that do not aim for correctly-rounded results
+because they are part of larger computations that introduce their own
+errors anyway.
+
+The accuracy of these two conversion functions depend on the behavior
+of the `long double` function they use, `powl`.
+
 # Conversion from double
 
-DEC α provides no conversion from binary floating-point. Printing a
-double with `%.34e` and parsing the result with `strtoda` gives the
-nearest `da`, but the 35 digits are costly to print, and the C
+DEC α provides no correcty rounded conversion from binary
+floating-point. Printing a binary64 number (`double` with most
+compilers) with `%.34e` and parsing the result with `strtoda` gives
+the nearest `da`, but the 35 digits are costly to print, and the C
 standard does not guarantee them: it only recommends that `printf`
 round correctly up to `DECIMAL_DIG` significant digits, which is 17
 where `long double` is `double`, as with MSVC. A `printf` that is
-exact to 17 significant digits, as every round-trip formatter must
-be, is enough to obtain the nearest `da` to any double `x`, with a
-second call for about 4% of doubles.
+exact to 17 significant digits, as every round-trip formatter must be,
+is enough to obtain the nearest `da` to any double `x`, with a second
+call for about 4% of doubles.
 
 ## The algorithm
 
@@ -115,3 +135,63 @@ da da_of_double(double x)
   return strtoda(s, 0);
 }
 ```
+
+## A curiosity
+
+As a curiosity, if you only need very rough order-of-magnitude
+conversion between binary64 and da, it is possible to take advantage
+of the fact that despite using different bases, they both use a
+logarithmic scale of the same nature. The following function converts
+a double that is zero or has a magnitude between 5.6E-127 and 5.5857E128
+to a da within a factor between 0.7 and 1.4. Below 5.6E-127, the
+result is too low, and below 4.25E-127 it is zero. Above 5.5857E128,
+infinities included, the result is garbage: a NaN, with the sign bit
+set from 4.3E129 on.
+
+```c
+#include <stdint.h>
+#include <string.h>
+#include "dec-alpha.h"
+
+da da_of_double_approx(double x) {
+  uint64_t r, u, s;
+  memcpy(&r, &x, sizeof r);
+  s = r & UINT64_C(0x8000000000000000);
+  u = r - s;
+
+  if (u < UINT64_C(0x25B26A0C00000000))
+    // return +/-0 rather than wrapping around in the formula next
+    return (da){s};
+
+  /* 0x268826A14 / 2^32 approximates 2^55 / (2^52·log2 10) */
+  u = (u >> 32) * UINT64_C(0x268826A14)
+                  - UINT64_C(0x5AC88364B18FF861);
+  return (da){u | s};
+}
+```
+
+This is the opposite transformation, for a da that is zero or normal.
+A subnormal da gives a zero, since the formula's double would be too
+high. An infinity or a NaN is wrongly converted to a finite double
+(between 5.5857E128 and 4.3E129).
+
+```c
+#include <stdint.h>
+#include <string.h>
+#include "dec-alpha.h"
+
+double double_of_da_approx(da x) {
+  uint64_t r = x.r, s = r & UINT64_C(0x8000000000000000), u = s;
+  r -= s;
+  if (r >= DA_DECADE_LO) {
+    /* offset and multiply by (2^52·log2 10) / 2^55, the latter
+       being approximated by 0x6A4D3C26 / 2^32 */
+    u += ((r + UINT64_C(0x5AC88364B18FF861)) >> 32)
+         * UINT64_C(0x6A4D3C26);
+  }
+  double d;
+  memcpy(&d, &u, sizeof d);
+  return d;
+}
+```
+

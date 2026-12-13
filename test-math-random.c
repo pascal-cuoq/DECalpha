@@ -1,6 +1,7 @@
 /* Random tests for da_direct_deg.c, da_direct_rad.c, da_inv_trig.c
-   and da_log.c, with MPFR as the oracle, and for the compositions of
-   hyperbolic.c, last.
+   and da_log.c, with MPFR as the oracle, for the compositions of
+   hyperbolic.c, and for the functions of da_compatibility.c that go
+   through long double, last, with MPFR in the place of <math.h> too.
    These functions are not correctly rounded: each documents a bound on
    its error, in units in the last place of the exact result, which is
    the largest error found, rounded up, for those of hyperbolic.c. The
@@ -32,16 +33,22 @@
 
    Build: cc -std=c11 -O2 test-math-random.c dec-alpha.o da_printing.o
              da_direct_deg.o da_direct_rad.o da_inv_trig.o da_trig.o
-             da_log.o hyperbolic.o -lmpfr -lgmp
-          with either build of the library
+             da_log.o hyperbolic.o da_compatibility-test.o -lmpfr
+             -lgmp -lm
+          with either build of the library, and da_compatibility.c
+          compiled with -DDA_TEST_MATH; with -DDA_BINARY_FP_DOUBLE
+          for both, the functions that go through long double alone,
+          with double instead
    Usage: ./test-math-random [seed] [count]
           (defaults: the time in seconds since 1970, and 2000) */
 
+#include <float.h>
 #include <math.h>
 #include <stdio.h> /* before mpfr.h, which then declares mpfr_printf */
 #include <mpfr.h>
 #include "test-random.h"
 #include "hyperbolic.h"
+#include "da_compatibility.h"
 
 #define E15 UINT64_C(1000000000000000)
 #define E16 (10 * E15)
@@ -1415,7 +1422,7 @@ static const struct fn {
   int (*oracle)(mpfr_t, da);
   da (*arg)(void);
   double bound; /* the one dec-alpha.h documents */
-  const int *raises;
+  const int *raises; /* none: the flag is not checked */
 } fns[] = {
   {"sin", da_sind, NULL, arg_trig, 0.504, &inexact_deg},
   {"cos", da_cosd, NULL, arg_trig, 0.504, &inexact_deg},
@@ -1492,7 +1499,8 @@ static void check(const struct fn *f, da x, da got, int flag,
       if (rel > w->rel) w->rel = rel, w->rel_at = x;
     }
   }
-  int want_flag = *f->raises & inexact;
+  /* no f->raises: a flag that tells nothing, and any will do */
+  int want_flag = f->raises ? *f->raises & inexact : flag;
   if (!why && flag != want_flag) why = "wrong inexact flag";
   if (unlikely(why)) {
     failure(f->name, why);
@@ -1736,6 +1744,314 @@ static void section_powr(long count) {
   printf(" = 0x%016" PRIx64 "\n", rwy.r);
 }
 
+/* ---- the functions that go through long double ----
+
+   The two conversions of da_compatibility.c, da_erf and da_tgamma
+   compute in binary_fp, long double or double, with POW, ERF, TGAMMA
+   and SIN, powl, erfl, tgammal and sinl of <math.h> or pow, erf,
+   tgamma and sin. C bounds the error of none of these four, and a
+   long double has 53, 64 or 113 bits: the results are those of one
+   C library on one processor, and so would be the errors measured
+   here. So da_compatibility.c, compiled with DA_TEST_MATH, calls
+   pow_mpfr, erf_mpfr, tgamma_mpfr and sin_mpfr in their place,
+   which this program defines, correctly rounded by MPFR.
+   The results then depend on the significand of binary_fp alone,
+   and so do the bounds of da_compatibility.h, which assume four
+   such functions: these sections check them, for 53 bits too in
+   test-math-random-double, built with DA_BINARY_FP_DOUBLE. Nothing
+   here tells what the functions of da_compatibility.c make of an
+   actual <math.h>. fma, ilogb, llrint and ldexp stay the library's:
+   IEC 60559 leaves them no error to have, and MPFR's would only be
+   slower, for fewer arguments checked in the same time. */
+
+/* The significand and the epsilon of binary_fp, and MPFR's
+   conversions of one, the nearest. */
+#define FP_MANT_DIG                                                 \
+  _Generic((binary_fp)0, double: DBL_MANT_DIG,                      \
+           long double: LDBL_MANT_DIG)
+#define FP_EPSILON                                                  \
+  _Generic((binary_fp)0, double: DBL_EPSILON,                       \
+           long double: LDBL_EPSILON)
+static void fp_set(mpfr_t t, binary_fp x) {
+  _Generic(x, double: mpfr_set_d, long double: mpfr_set_ld)(
+      t, x, MPFR_RNDN);
+}
+static binary_fp fp_get(mpfr_t t) {
+  return _Generic((binary_fp)0, double: mpfr_get_d,
+                  long double: mpfr_get_ld)(t, MPFR_RNDN);
+}
+
+/* f(x), rounded to the significand of a binary_fp, whose exponents
+   all the results here fit, or overflow to an infinity. */
+static binary_fp fp_fn(int (*f)(mpfr_ptr, mpfr_srcptr, mpfr_rnd_t),
+                       binary_fp x) {
+  mpfr_t t;
+  mpfr_init2(t, FP_MANT_DIG);
+  fp_set(t, x);
+  f(t, t, MPFR_RNDN);
+  x = fp_get(t);
+  mpfr_clear(t);
+  return x;
+}
+
+binary_fp erf_mpfr(binary_fp x) { return fp_fn(mpfr_erf, x); }
+binary_fp tgamma_mpfr(binary_fp x) { return fp_fn(mpfr_gamma, x); }
+binary_fp sin_mpfr(binary_fp x) { return fp_fn(mpfr_sin, x); }
+
+binary_fp pow_mpfr(binary_fp x, binary_fp y) {
+  mpfr_t t, u;
+  mpfr_inits2(FP_MANT_DIG, t, u, (mpfr_ptr)0);
+  fp_set(t, x);
+  fp_set(u, y);
+  mpfr_pow(t, t, u, MPFR_RNDN);
+  x = fp_get(t);
+  mpfr_clears(t, u, (mpfr_ptr)0);
+  return x;
+}
+
+/* What a rounding to the significand of a binary_fp costs at most
+   in ULPs of a da, 2^-FP_MANT_DIG of a result of up to HI + 1/2
+   ULPs, 4.0032e16, and the bound of da_compatibility.h for n of
+   them. */
+#define LD_ROUNDING (4.0032e16 * (FP_EPSILON / 2))
+#define LD_BOUND(n) (0.55 + (n) * LD_ROUNDING)
+
+/* The largest errors found of da_of_long_double_approx, da_erf and
+   da_tgamma, in ULPs of a da, in 12 runs of 500000 arguments of each
+   section, and the arguments that produce them, for a significand
+   of 64 bits and of 53: each section checks its own first, and
+   reports it unless it finds worse. No significand else was
+   searched, and its sections begin with the arguments 1.
+
+     of_ld    0.55014  -0xa.3a89c9536852266p+144
+     erf      0.55265  3.3016579414095677E-94
+     tgamma   0.55515  -69.13317664869882
+
+     of_ld    7.38551  -0x1.50eafd85aa836p+367
+     erf     18.03955  -3.4163649943070902E-89
+     tgamma  23.28431  -2.5128902412952766E-07
+
+   Errors with MPFR in the place of <math.h>, as all of these
+   sections: they are here for the bounds to be checked where they
+   are nearest, and tell nothing of a build of da_compatibility.c. */
+static const struct known {
+  int mant_dig;
+  binary_fp of_ld;
+  const char *erf, *tgamma;
+} knowns[] = {
+  {64, -0xa.3a89c9536852266p+144L, "3.3016579414095677E-94",
+   "-69.13317664869882"},
+  {53, -0x1.50eafd85aa836p+367L, "-3.4163649943070902E-89",
+   "-2.5128902412952766E-07"},
+  {0, 1, "1", "1"},
+};
+
+/* the row of the significand of binary_fp, or the last */
+static const struct known *known(void) {
+  const struct known *k = knowns;
+  while (k->mant_dig && k->mant_dig != FP_MANT_DIG) k++;
+  return k;
+}
+
+/* n random da for long_double_of_da_approx, each m 10^e for
+   int64_and_exp_of_da. Where a long double holds m and 10^|e|, which
+   MPFR tells, the product or the division is the only rounding, and
+   the result must be the long double nearest x; each of the two that
+   it does not hold allows one long double further. Zeros and
+   infinities keep their signs, a NaN gives a NaN, and
+   da_of_long_double_approx must give x back from a significand of
+   64 bits or more, and DA_R_NAN for a NaN from any. */
+static void section_to_ld(long n) {
+  mpfr_t y, r, t;
+  mpz_t z;
+  int worst = 0;
+  da at = {0};
+  mpfr_init2(y, PREC);
+  mpfr_inits2(FP_MANT_DIG, r, t, (mpfr_ptr)0);
+  mpz_init(z);
+  for (long i = 0; i < n; i++) {
+    da x = coin() ? any() : either_sign(normal_rand(exp_rand()));
+    binary_fp l = long_double_of_da_approx(x);
+    da back = da_of_long_double_approx(l);
+    da_int64_and_exp p = int64_and_exp_of_da(x);
+    const char *why = 0;
+    int steps = 0, may = 0;
+    checks++;
+    if (is_nan(x.r)) {
+      if (l == l) why = "a number for a NaN";
+      else if (back.r != NAN_R) why = "a NaN must come back DA_R_NAN";
+    } else if (l != l) why = "NaN for a number";
+    else if (!signbit(l) != !(x.r >> 63)) why = "wrong sign";
+    else {
+      if (!is_inf(x.r)) {
+        set_u64(z, (uint64_t)(p.m < 0 ? -p.m : p.m));
+        may = mpfr_set_z(t, z, MPFR_RNDN) != 0;
+        may += mpfr_ui_pow_ui(t, 10, (unsigned)abs(p.e),
+                              MPFR_RNDN) != 0;
+      }
+      fr_of(y, x);
+      mpfr_set(r, y, MPFR_RNDN);
+      fp_set(t, l);
+      while (steps < 4 && !mpfr_equal_p(r, t)) {
+        mpfr_nexttoward(r, t);
+        steps++;
+      }
+      if (steps > worst) worst = steps, at = x;
+      if (steps > may) why = "too far from the nearest binary_fp";
+      else if (FP_MANT_DIG >= 64 && back.r != x.r)
+        why = "the da does not come back";
+    }
+    if (unlikely(why)) {
+      failure("to_ld", why);
+      show("x", x);
+      printf("    got = %La, %d from the nearest, %d allowed\n",
+             (long double)l, steps, may);
+      show("back", back);
+      stop();
+    }
+  }
+  mpfr_clears(y, r, t, (mpfr_ptr)0);
+  mpz_clear(z);
+  printf("%-9s %7ld checks, at most %d from the nearest binary_fp, "
+         "at 0x%016" PRIx64 " = ", "to_ld", n, worst, at.r);
+  da_print(at);
+  puts("");
+}
+
+/* A long double for da_of_long_double_approx: a zero, an infinity, a
+   NaN or one of the two thresholds; any significand with an exponent
+   from 2^-482 to 2^434, the range of da and some more; or the long
+   double nearest the midpoint of two da, or one of its two
+   neighbours on either side. y is a scratch variable of PREC bits. */
+static binary_fp arg_of_ld(mpfr_t y) {
+  static const binary_fp s[] = {0, INFINITY, NAN, 0x1p-475, 0x1p429};
+  binary_fp v;
+  switch (below(8)) {
+  case 0: v = s[below(5)]; break;
+  case 1: case 2: case 3: {
+    v = (binary_fp)(rnd() | SIGN);
+    v = _Generic(v, double: ldexp, long double: ldexpl)(
+        v, between(-545, 370));
+    break;
+  }
+  default: {
+    mpfr_t r;
+    da x = (da){below(INF - 1)};
+    mpfr_init2(r, FP_MANT_DIG);
+    fr_of(y, (da){x.r + 1});
+    mpfr_set(r, y, MPFR_RNDN); /* the next da, where y gets x */
+    fr_of(y, x);
+    mpfr_add(y, y, r, MPFR_RNDN);
+    mpfr_div_2ui(y, y, 1, MPFR_RNDN);
+    mpfr_set(r, y, MPFR_RNDN);
+    for (int k = between(-2, 2); k; k -= k > 0 ? 1 : -1)
+      if (k > 0) mpfr_nextabove(r); else mpfr_nextbelow(r);
+    v = fp_get(r);
+    mpfr_clear(r);
+  }
+  }
+  return coin() ? -v : v;
+}
+
+/* known()->of_ld, then n - 1 random long doubles for
+   da_of_long_double_approx: a NaN gives DA_R_NAN, and any other the
+   da of its sign within the bound, which is that of the two
+   roundings of the function. */
+static void section_of_ld(long n) {
+  const double bound = LD_BOUND(2);
+  double worst = 0;
+  binary_fp at = 0;
+  mpfr_t y;
+  mpfr_init2(y, PREC);
+  for (long i = 0; i < n; i++) {
+    binary_fp v = i ? arg_of_ld(y) : known()->of_ld;
+    da got = da_of_long_double_approx(v);
+    const char *why = 0;
+    double err = 0;
+    checks++;
+    if (v != v) {
+      if (got.r != NAN_R) why = "the result must be DA_R_NAN";
+    } else if (is_nan(got.r)) why = "NaN for a number";
+    else if (got.r >> 63 != !!signbit(v)) why = "wrong sign";
+    else {
+      fp_set(y, v);
+      err = ulps(mag(got.r), y);
+      if (err > worst) worst = err, at = v;
+      if (err > bound) why = "error above the bound";
+    }
+    if (unlikely(why)) {
+      failure("of_ld", why);
+      printf("      x = %La\n", (long double)v);
+      show("got", got);
+      printf("  error %.5f, bound %.3f\n", err, bound);
+      stop();
+    }
+  }
+  mpfr_clear(y);
+  printf("%-9s %7ld checks, bound %.3f, worst %.5f at %La\n", "of_ld",
+         n, bound, worst, (long double)at);
+}
+
+/* erf and Gamma of x. erf(±0) is ±0 and Gamma(±0) ±inf, of the
+   sign of x, which fr_of drops, and Gamma of -inf and of a negative
+   integer is NaN, in MPFR as in C. What they return, the inexactness
+   of the other oracles, has no flag to be compared with. */
+static int o_erf(mpfr_t y, da x) { return o_hyp(y, x, mpfr_erf); }
+static int o_tgamma(mpfr_t y, da x) {
+  fr_of(y, x);
+  if (mpfr_zero_p(y)) mpfr_setsign(y, y, x.r >> 63, MPFR_RNDN);
+  mpfr_gamma(y, y, MPFR_RNDN);
+  return 1;
+}
+
+/* an argument for da_erf: known()->erf the first time; then any; a
+   normal one below 0.04, which da_erf turns into a long double with
+   10^|e| rounded from 4e-12 down; and one from there to 40, erf(x)
+   rounding to 1 from 5.9 on */
+static da arg_erf(void) {
+  static int later;
+  if (!later) return later = 1, strtoda(known()->erf, NULL);
+  switch (below(4)) {
+  case 0: return any();
+  case 1: return either_sign(normal_rand(between(0, BIAS - 18)));
+  default:
+    return either_sign(normal_rand(between(BIAS - 17, BIAS - 15)));
+  }
+}
+
+/* an argument for da_tgamma: known()->tgamma the first time; then
+   any; a normal one below 0.04, where Gamma is 1/x; an integer up to
+   100 in magnitude, a pole when negative, or one of the 1000 da on
+   either side of it, where Gamma is steepest; next to 86.08, where
+   it overflows; and one within ±100, the result being 0 from about
+   -93.5 down */
+static da arg_tgamma(void) {
+  static int later;
+  if (!later) return later = 1, strtoda(known()->tgamma, NULL);
+  switch (below(6)) {
+  case 0: return any();
+  case 1: return either_sign(normal_rand(between(0, BIAS - 18)));
+  case 2: {
+    da x = da_of_uint64(1 + below(100));
+    return either_sign(
+        (da){x.r + (coin() ? 0 : below(2001) - 1000)});
+  }
+  case 3: {
+    da t = strtoda("86.0789808474186", NULL);
+    return (da){t.r + below(1001) - 500};
+  }
+  default: return either_sign(femto(below(100 * E15)));
+  }
+}
+
+/* da_erf and da_tgamma, with the bounds of da_compatibility.h, for 6
+   and 15 roundings of a long double. Their inexact flag tells
+   nothing, as the header says, and is not looked at. */
+static const struct fn ld[] = {
+  {"erf", da_erf, o_erf, arg_erf, LD_BOUND(6), NULL},
+  {"tgamma", da_tgamma, o_tgamma, arg_tgamma, LD_BOUND(15), NULL},
+};
+
 int main(int argc, char **argv) {
   long n = setup(argc, argv, 2000);
   mpfr_set_emin(mpfr_get_emin_min());
@@ -1764,17 +2080,26 @@ int main(int argc, char **argv) {
          inexact_deg ? "on" : "off", inexact_radians ? "on" : "off",
          inexact_inv ? "on" : "off", inexact_log ? "on" : "off",
          inexact_arith ? "on" : "off");
-  section_trig(n);
-  for (size_t i = TAN + 1; i < sizeof fns / sizeof *fns; i++)
-    section(&fns[i], n);
-  section_n(&compound, n);
-  section_n(&rootn, n);
-  section_n(&rootnm1, n);
-  section_powr(n);
-  section_atan2(&atan2d, n);
-  section_atan2(&atan2_rad, n);
-  for (size_t i = 0; i < sizeof hyp / sizeof *hyp; i++)
-    section(&hyp[i], n);
+  /* the rest of the library, unless binary_fp is double instead of
+     long double, the only difference with the build without
+     DA_BINARY_FP_DOUBLE */
+  if (_Generic((binary_fp)0, long double: 1, default: 0)) {
+    section_trig(n);
+    for (size_t i = TAN + 1; i < sizeof fns / sizeof *fns; i++)
+      section(&fns[i], n);
+    section_n(&compound, n);
+    section_n(&rootn, n);
+    section_n(&rootnm1, n);
+    section_powr(n);
+    section_atan2(&atan2d, n);
+    section_atan2(&atan2_rad, n);
+    for (size_t i = 0; i < sizeof hyp / sizeof *hyp; i++)
+      section(&hyp[i], n);
+  }
+  section_to_ld(n);
+  section_of_ld(n);
+  for (size_t i = 0; i < sizeof ld / sizeof *ld; i++)
+    section(&ld[i], n);
   printf("math: %ld checks, all passed\n", checks);
   return 0;
 }

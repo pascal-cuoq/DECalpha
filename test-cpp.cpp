@@ -4,12 +4,22 @@
    support of generic code, the accumulator, and da_exactly from C++17
    on, which needs the library objects that raise the inexact flag.
 
-   Build: c++ -std=c++14 test-cpp.cpp dec-alpha-cpp.o dec-alpha.o
-             x86-64.o da_printing.o da_direct_deg.o da_log.o da_acc.o
-          and with -std=c++20 for <=>. With -DBAD_LITERAL=l, the
-          literal l_da must fail to compile with a message from
-          the static assertions of _da, and with -DBAD_EXPONENT=n,
-          rootn and compoundn of n, which is not an int32_t. */
+   Build: c++ -std=c++14 test-cpp.cpp dec-alpha-cpp.o
+             da_compatibility.o dec-alpha.o x86-64.o da_printing.o
+             da_direct_deg.o da_direct_rad.o da_inv_trig.o da_trig.o
+             da_log.o da_acc.o
+          and with -std=c++20 for <=>, with the objects that raise
+          the inexact flag for da_exactly: c++ -std=c++20
+             test-cpp.cpp dec-alpha-cpp.o da_compatibility.o
+             dec-alpha-inexact.o da_printing-inexact.o
+             da_direct_deg-inexact.o da_direct_rad-inexact.o
+             da_inv_trig-inexact.o da_trig.o da_log-inexact.o
+             da_acc-inexact.o
+          as make test-cpp14 and test-cpp20 do. With
+          -DBAD_LITERAL=l, the literal l_da must fail to compile with
+          a message from the static assertions of _da, and with
+          -DBAD_EXPONENT=n, rootn and compoundn of n, which is not an
+          int32_t. */
 
 #include <algorithm>
 #include <cmath>
@@ -551,6 +561,21 @@ int main()
   SAME(nextafter(0._da, -0._da), -0._da);
   SAME(nextafter(limits::max(), inf), inf);
   TRUE(isnan(nextafter(nan, 1._da)) && isnan(nextafter(1._da, nan)));
+  /* erf and tgamma go through long double, whose results C leaves
+     to the library: only those that no error of it can change */
+  SAME(erf(-0._da), -0._da);
+  SAME(erf(10._da), 1._da);
+  SAME(erf(-inf), -1._da);
+  SAME(erf(-nan), -nan);
+  SAME(tgamma(1._da), 1._da);
+  SAME(tgamma(5._da), 24._da);
+  SAME(tgamma(-0._da), -inf);
+  SAME(tgamma(inf), inf);
+  SAME(tgamma(87._da), inf);
+  SAME(tgamma(-100.5_da), -0._da);
+  SAME(tgamma(-99.5_da), 0._da);
+  SAME(tgamma(-nan), -nan);
+  TRUE(isnan(tgamma(-inf)) && isnan(tgamma(-2._da)));
   SAME(sin(1._da), 0.8414709848078965_da);
   SAME(cos(3._da), -0.9899924966004455_da);
   SAME(tan(-0._da), -0._da);

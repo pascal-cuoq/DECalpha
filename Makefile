@@ -53,7 +53,8 @@ LIB_INEXACT = dec-alpha-inexact.o da_printing-inexact.o \
 HAVE_MPFR := $(shell echo 'int main(void) { return 0; }' | \
                $(CC) -include mpfr.h -x c -o /dev/null - -lmpfr -lgmp \
                  2>/dev/null && echo yes)
-MATH_TESTS = $(if $(HAVE_MPFR),test-math-random test-math-random-inexact)
+MATH_TESTS = $(if $(HAVE_MPFR),test-math-random test-math-random-inexact \
+                               test-math-random-double)
 TESTS = test-fixed test-fixed-inexact test-random test-random-inexact \
         $(MATH_TESTS) test-asm
 # The -inexact objects, which keep the C of the functions of x86-64.S,
@@ -93,23 +94,42 @@ test-cpp20: test-cpp.cpp dec-alpha-cpp.o da_compatibility.o \
 	$(CXX) $(CXXFLAGS) -std=c++20 -o $@ $(filter %.cpp %.o,$^)
 
 test-fixed: test-fixed.o hyperbolic.o da_compatibility.o $(LIB)
-	$(CC) $(CFLAGS) -o $@ $^
+	$(CC) $(CFLAGS) -o $@ $^ -lm
 
 test-fixed-inexact: test-fixed.o hyperbolic.o da_compatibility.o \
                     $(LIB_INEXACT)
-	$(CC) $(CFLAGS) -o $@ $^
+	$(CC) $(CFLAGS) -o $@ $^ -lm
 
 test-random: test-random.o da_compatibility.o $(LIB)
-	$(CC) $(CFLAGS) -o $@ $^ -lgmp
+	$(CC) $(CFLAGS) -o $@ $^ -lgmp -lm
 
 test-random-inexact: test-random.o da_compatibility.o $(LIB_INEXACT)
-	$(CC) $(CFLAGS) -o $@ $^ -lgmp
+	$(CC) $(CFLAGS) -o $@ $^ -lgmp -lm
 
-test-math-random: test-math-random.o hyperbolic.o $(LIB)
-	$(CC) $(CFLAGS) -o $@ $^ -lmpfr -lgmp
+test-math-random: test-math-random.o hyperbolic.o \
+                  da_compatibility-test.o $(LIB)
+	$(CC) $(CFLAGS) -o $@ $^ -lmpfr -lgmp -lm
 
-test-math-random-inexact: test-math-random.o hyperbolic.o $(LIB_INEXACT)
-	$(CC) $(CFLAGS) -o $@ $^ -lmpfr -lgmp
+test-math-random-inexact: test-math-random.o hyperbolic.o \
+                          da_compatibility-test.o $(LIB_INEXACT)
+	$(CC) $(CFLAGS) -o $@ $^ -lmpfr -lgmp -lm
+
+# da_compatibility.c calling, for the functions of <math.h> whose
+# errors C does not bound, those that test-math-random.c defines.
+da_compatibility-test.o: da_compatibility.c
+	$(CC) $(CFLAGS) -DDA_TEST_MATH -c -o $@ $<
+
+# The functions of da_compatibility.c that go through long double,
+# with double instead, for a significand of 53 bits.
+test-math-random-double: test-math-random-double.o hyperbolic.o \
+                         da_compatibility-test-double.o $(LIB)
+	$(CC) $(CFLAGS) -o $@ $^ -lmpfr -lgmp -lm
+
+test-math-random-double.o: test-math-random.c
+	$(CC) $(CFLAGS) -DDA_BINARY_FP_DOUBLE -c -o $@ $<
+
+da_compatibility-test-double.o: da_compatibility.c
+	$(CC) $(CFLAGS) -DDA_TEST_MATH -DDA_BINARY_FP_DOUBLE -c -o $@ $<
 
 test-asm: test-asm.o $(LIB) $(REF)
 	$(CC) $(CFLAGS) -o $@ $^ -lgmp
@@ -133,12 +153,17 @@ ref-%.o: %.c ref.h
 	$(CC) $(CFLAGS) $(INEXACT) -include ref.h -c -o $@ $<
 
 demo.o $(LIB) $(LIB_INEXACT) test-fixed.o test-random.o \
-test-math-random.o test-asm.o hyperbolic.o: dec-alpha.h
+test-math-random.o test-math-random-double.o test-asm.o hyperbolic.o: \
+  dec-alpha.h
 demo-cpp test-cpp14 test-cpp20 dec-alpha-cpp.o: dec-alpha.h dec-alpha.hpp \
   da_compatibility.h
-hyperbolic.o test-fixed.o test-math-random.o: hyperbolic.h
-da_compatibility.o: dec-alpha.h da_internal.h da_compatibility.h
-test-fixed.o test-random.o: da_compatibility.h
+hyperbolic.o test-fixed.o test-math-random.o test-math-random-double.o: \
+  hyperbolic.h
+da_compatibility.o da_compatibility-test.o \
+da_compatibility-test-double.o: dec-alpha.h da_internal.h \
+  da_compatibility.h
+test-fixed.o test-random.o test-math-random.o \
+test-math-random-double.o: da_compatibility.h
 $(LIB) $(LIB_INEXACT): da_internal.h
 da_direct_deg.o da_direct_deg-inexact.o ref-da_direct_deg.o: da_trig.h
 da_inv_trig.o da_inv_trig-inexact.o ref-da_inv_trig.o: da_trig.h
@@ -149,7 +174,8 @@ da_direct_rad.o da_direct_rad-inexact.o: \
 # of the medium range
 da_direct_rad.o da_direct_rad-inexact.o: \
   CFLAGS += -DDA_RAD_FULLRANGE
-test-random.o test-math-random.o test-asm.o: test-random.h
+test-random.o test-math-random.o test-math-random-double.o test-asm.o: \
+  test-random.h
 test-asm.o: da_internal.h
 
 gen_trig: gen_trig.c gen_approx.c
