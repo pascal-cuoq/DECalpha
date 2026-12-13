@@ -251,53 +251,8 @@ the enclosing block, so that its address taken in a branch of an `if`
 is invalid after it.
 
 The header can also be included from C++, from C++11 on: the functions
-have C linkage and the macro `DA_R` gives the same constants.
-
-`dec-alpha.hpp` adds, for C++, the operators `+`, `-`, `*`, `/`, their
-compound assignments and the comparisons, IEEE 754's, on `da` itself,
-the other operand being a `da` or an integer: of 64 bits at most for `*`,
-which rounds once, and of 32 bits at most otherwise, converted
-exactly. A defaulted `<=>` can compare a class with a `da` member
-from C++20 on. The literal suffix `_da`, from C++14 on, gives the
-`da` of a decimal literal as a constant expression: `1.10_da`,
-`-0._da`, `1e-142_da`. A literal whose value would be rounded, or is
-beyond the largest finite value, does not compile.
-
-`<<` writes a `da` as `num_put` writes a `double`, following
-`fixed`, `scientific`, `setprecision`, `setw` and the other flags of
-the stream, and `>>` reads what `strtoda` reads, `inf` and `nan`
-included. Where the standard library has `std::format`, a `da`
-formats as a floating type does, `{:.2f}`, `{:>10}` or `{:+e}`, and
-`{}` writes its exact value: `std::format("{}", 0.1_da + 0.2_da)` is
-`0.3`. `to_string` writes that text too, and from C++17 on `to_chars`
-writes it, or with `fixed` or `scientific` the exact value in that
-style, or with a precision what `printf` writes. These need
-`dec-alpha-cpp.cpp`.
-
-Generic code works with `da` as with `double`: `std::numeric_limits`
-gives its limits and `std::hash` agrees with `==`, and the functions of
-`<cmath>` that DEC α has, from `sqrt` and `fma` to `isnan` and
-`nextafter`, are found where generic code calls them after `using
-std::sqrt` and the like. C23's `exp10`, `exp10m1`, `log10p1`, `powr`,
-`rootn` and `compoundn` are there too, the last two taking an
-`int32_t` n where C23 takes a `long long`: an n of another type fails
-to compile. IEEE 754's minimum and maximum take C23's names
-`fminimum` and `fmaximum`. `sin`, `cos`, `tan`, `asin`, `acos`,
-`atan` and `atan2` take or return radians, as in `<cmath>`; the
-trigonometric functions in degrees are `sind`, `cosd`, `tand`,
-`asind`, `acosd` and `atan2d`, so that no code meant for radians
-calls them.
-`da_accumulator` is a `da_acc` with `+=`, `-=` and `add_product`, and
-`da(a)` rounds it once: `da_sum(first, last)` sums with it, giving 1
-for 1e20, 1 and −1e20, where `std::accumulate` gives 0. From C++17 on,
-`da_exactly(f)` returns what `f()` returns, or nothing when the
-inexact flag rose during the call, with the objects that raise it.
-`test-cpp.cpp` tests all of these.
-
-The demo `demo-cpp.cpp`, built by `make demo-cpp`, keeps an order book
-in a `std::map` keyed by DEC α prices, where a book keyed by `double`
-splits a price level: one template keeps both, `da` having the
-operators and the stream output of `double`.
+have C linkage and the macro `DA_R` gives the same constants. See
+CPP.md for a description of the library's C++ interfaces.
 
 The header declares the functions:
 
@@ -470,6 +425,8 @@ The header declares the functions:
   `int32_t` `n`, IEEE 754's `rootn`, within 0.501 ULP, negative `x`
   included when `n` is odd. The results that are representable in
   DEC α are exact, `da_rootn(-0.001, 3)` being −0.1;
+* `da_cbrt(x)`, also in `da_log.c`, the cube root, C's `cbrt`:
+  `da_rootn(x, 3)`;
 * `da_rootnm1(x, n)`, also in `da_log.c`, (1 + `x`)^(1/`n`) − 1, the
   rate at which a unit grows to 1 + `x` in `n` periods, within 0.503
   ULP: no intermediate rounding, so that `da_rootnm1(0.05, 12)` is
@@ -508,6 +465,11 @@ The header declares the functions:
   precision, with ties to even: `".0f"` prints `2.5` as `2`. The return
   value is the length of the complete output, or −1 when `fmt` is not
   such a specification.
+
+For programs written for C's `<math.h>`, functions with its names and
+interfaces, such as `nextafter(x, y)` where the library has `da_succ`
+and `da_pred`, are declared in `da_compatibility.h` and implemented in
+`da_compatibility.c`, which only programs that need them need to link.
 
 ## The inexact flag
 
@@ -706,21 +668,10 @@ the quotient it gives only the sign and the low three bits or more,
 which serves the reduction of arguments in trigonometry and nothing
 else.
 
-The two halves are not equally missing. The "remainder of the sign of
-`x`" follows from `da_remainder`, by adding `y` with the sign of `x`
-back when the result has the sign opposite to that of `x`, and that
-addition is exact:
-
-```
-da da_fmod(da x, da y) {
-  da r = da_remainder(x, y);
-  if ((r.r ^ x.r) >> 63)
-    r = da_add(r, da_copysign(y, x));
-  return r;
-}
-```
-
-The quotient does not follow from anything: `da_div` followed by
+The two halves are not equally missing. `fmod` is `da_remainder`
+followed by one exact correction when the result and `x` differ in
+sign, and is provided in `da_compatibility.c`. By contrast, the
+quotient does not follow from anything: `da_div` followed by
 `da_quantize` with `DA_TOWARD_ZERO` rounds twice, so that a quotient
 just below an integer can come out as that integer.
 

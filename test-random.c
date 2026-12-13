@@ -1,15 +1,19 @@
-/* Random tests for dec-alpha.c, with GMP rationals as the oracle. Every
-   result of the library is compared with the correct rounding of the exact
-   rational result, which the function nearest() computes from the format's
-   definition alone, without any arithmetic of its own. Operands are drawn
-   at random, uniformly or constructed around the hard cases: ties, decade
-   boundaries, cancellation, subnormals, overflow. The printing functions
-   are compared with glibc's printf instead. The inexact flag is compared
-   with the oracle's when the library was built with it, and checked to
-   stay clear otherwise. The first failure stops the test. The fixed
-   tests, with expected results written by hand, are in test-fixed.c.
+/* Random tests for dec-alpha.c and da_compatibility.c, with GMP
+   rationals as the oracle. Every result of the library is compared
+   with the correct rounding of the exact rational result, which the
+   function nearest() computes from the format's definition alone,
+   without any arithmetic of its own; pow, with C's rules applied to
+   da_powr, whose accuracy test-math-random checks. Operands are drawn
+   at random, uniformly or constructed around the hard cases: ties,
+   decade boundaries, cancellation, subnormals, overflow. The printing
+   functions are compared with glibc's printf instead. The inexact flag
+   is compared with the oracle's when the library was built with it,
+   and checked to stay clear otherwise. The first failure stops the
+   test. The fixed tests, with expected results written by hand, are
+   in test-fixed.c.
 
-   Build: cc -std=c11 -O2 test-random.c dec-alpha.o da_printing.o -lgmp
+   Build: cc -std=c11 -O2 test-random.c dec-alpha.o da_printing.o
+             da_log.o da_acc.o da_compatibility.o -lgmp
           with either build of the library
    Usage: ./test-random [seed] [count]
           (defaults: the time in seconds since 1970, and 2000) */
@@ -18,6 +22,7 @@
 #include <math.h>
 #include <string.h>
 #include "test-random.h"
+#include "da_compatibility.h"
 
 /* internal to the library, declared in da_internal.h, whose other names
    would clash with those of the oracle */
@@ -1037,46 +1042,54 @@ static void test_fma(long n) {
   }
 }
 
+/* the operands of the i-th test of remainder, and of fmod */
+static void remainder_operands(long i, da *px, da *py) {
+  da x, y;
+  int e1, e2;
+  switch (i % 7) {
+  case 0: x = da_rand(); y = da_rand(); break;
+  case 1: /* exponents close, either above */
+    exps(&e1, &e2, -1, -2, 2);
+    x = either_sign(enc(coin() ? sd_edge() : sd_rand(), e1));
+    y = either_sign(enc(coin() ? sd_shaped() : sd_rand(), e2));
+    break;
+  case 2: { /* gaps up to the whole range, one loop step or many */
+    int lo = coin() ? 0 : 15;
+    exps(&e1, &e2, -1, lo, coin() ? 40 : 254);
+    x = either_sign(normal_rand(e1));
+    y = either_sign(coin() ? mk(1 + below(999), e2)
+                           : enc(sd_shaped(), e2));
+    break;
+  }
+  case 3: { /* ties at a gap of k: odd 10^k / 2^(k+1) is a half */
+    int k = between(0, 54), e = between(0, 254 - 17 - k);
+    x = either_sign(mk((rnd() >> 11) | 1, e + k));
+    y = either_sign(mk(UINT64_C(2) << k, e));
+    break;
+  }
+  case 4: /* a subnormal divisor or both subnormal */
+    y = either_sign((da){1 + below(LO - 1)});
+    x = coin() ? finite_rand() : either_sign((da){below(LO)});
+    break;
+  case 5: /* amounts: cents by 5, 25 or 100 cents, or by 3 or 7 */
+    x = either_sign(mk(below(UINT64_C(1) << 40), BIAS - 2));
+    y = either_sign(mk((uint64_t[]){5, 25, 100, 3, 7}[below(5)],
+                       BIAS - 2));
+    break;
+  default: /* exact multiples, and special values */
+    y = finite_rand();
+    x = coin() ? o_mul(y, mk(between(1, 99999), BIAS))
+               : special_rand();
+    break;
+  }
+  *px = x;
+  *py = y;
+}
+
 static void test_remainder(long n) {
   for (long i = 0; i < n; i++) {
     da x, y;
-    int e1, e2;
-    switch (i % 7) {
-    case 0: x = da_rand(); y = da_rand(); break;
-    case 1: /* exponents close, either above */
-      exps(&e1, &e2, -1, -2, 2);
-      x = either_sign(enc(coin() ? sd_edge() : sd_rand(), e1));
-      y = either_sign(enc(coin() ? sd_shaped() : sd_rand(), e2));
-      break;
-    case 2: { /* gaps up to the whole range, one loop step or many */
-      int lo = coin() ? 0 : 15;
-      exps(&e1, &e2, -1, lo, coin() ? 40 : 254);
-      x = either_sign(normal_rand(e1));
-      y = either_sign(coin() ? mk(1 + below(999), e2)
-                             : enc(sd_shaped(), e2));
-      break;
-    }
-    case 3: { /* ties at a gap of k: odd 10^k / 2^(k+1) is a half */
-      int k = between(0, 54), e = between(0, 254 - 17 - k);
-      x = either_sign(mk((rnd() >> 11) | 1, e + k));
-      y = either_sign(mk(UINT64_C(2) << k, e));
-      break;
-    }
-    case 4: /* a subnormal divisor or both subnormal */
-      y = either_sign((da){1 + below(LO - 1)});
-      x = coin() ? finite_rand() : either_sign((da){below(LO)});
-      break;
-    case 5: /* amounts: cents by 5, 25 or 100 cents, or by 3 or 7 */
-      x = either_sign(mk(below(UINT64_C(1) << 40), BIAS - 2));
-      y = either_sign(mk((uint64_t[]){5, 25, 100, 3, 7}[below(5)],
-                         BIAS - 2));
-      break;
-    default: /* exact multiples, and special values */
-      y = finite_rand();
-      x = coin() ? o_mul(y, mk(between(1, 99999), BIAS))
-                 : special_rand();
-      break;
-    }
+    remainder_operands(i, &x, &y);
     ROUNDING(check2("remainder", x, y, da_remainder(x, y),
                     o_remainder(x, y)));
     ROUNDING(check2("remainder", y, x, da_remainder(y, x),
@@ -2119,6 +2132,176 @@ static void section(const char *name, void (*f)(long), long n) {
   printf("%-16s %8ld checks %6ld ties\n", name, checks - c, ties - t);
 }
 
+/* ---- da_compatibility.c ---- */
+
+/* x * 2^n from the exact rational. Beyond ±1000, a nonzero result is
+   infinite or zero whatever x is, as it already is at ±1000: 10^-142
+   2^1000 is 1.1e159, and 4.1e128 2^-1000 3.8e-173. */
+static da o_ldexp(da dx, int n) {
+  uint64_t x = dx.r;
+  if (mag(x) == 0 || mag(x) >= INF) return dx;
+  if (n > 1000) n = 1000;
+  if (n < -1000) n = -1000;
+  mpq_t q;
+  mpq_init(q);
+  q_of(q, mag(x));
+  if (n >= 0) mpq_mul_2exp(q, q, (unsigned long)n);
+  else mpq_div_2exp(q, q, (unsigned long)-n);
+  da d = signed_da(nearest(q, 0), (x & SIGN) != 0);
+  mpq_clear(q);
+  return d;
+}
+
+/* x × 2^n against the exact rational: n small, where B fits in 128
+   bits or needs one or two steps, near the edges of overflow and
+   underflow of x, anywhere, or at the ends of int; x any, or with an
+   odd significand of 17 digits, whose halves are ties */
+static void test_ldexp(long n) {
+  for (long i = 0; i < n; i++) {
+    da x = coin() ? da_rand() : finite_rand();
+    /* about log10 |x|, and 2^k in powers of ten */
+    double lg = expo(x) - BIAS + 16.3, l2 = 3.3219;
+    int k;
+    switch (i % 6) {
+    case 0: k = between(-140, 140); break;
+    case 1: k = (int)((128.6 - lg) * l2) + between(-8, 8); break;
+    case 2: k = -(int)((lg + 142.3) * l2) + between(-8, 8); break;
+    case 3: k = between(-1000, 1000); break;
+    case 4: {
+      static const int ends[] = {INT_MIN, INT_MAX, -901, -900, -899,
+                                 899, 900, 901, 0, 1, -1, 64, -64};
+      k = ends[below(sizeof ends / sizeof *ends)];
+      break;
+    }
+    default:
+      x = either_sign(enc((HI - below(HI / 2)) | 1, exp_rand()));
+      k = -between(1, 4);
+      break;
+    }
+    ROUNDING(check2("ldexp", x, (da){(uint64_t)(int64_t)k},
+                    da_ldexp(x, k), o_ldexp(x, k)));
+  }
+}
+
+/* x - n y for the integer n of x / y truncated: exact, which
+   nearest() confirms by leaving the flag clear, and a zero has the
+   sign of x */
+static da o_fmod(da dx, da dy) {
+  uint64_t x = dx.r, y = dy.r;
+  if (is_nan(x)) return dx;
+  if (is_nan(y)) return dy;
+  if (is_inf(x) || mag(y) == 0) return (da){DA_R_NAN};
+  if (is_inf(y)) return dx;
+  mpq_t qx, qy, t;
+  mpz_t m;
+  mpq_inits(qx, qy, t, NULL);
+  mpz_init(m);
+  q_of(qx, mag(x));
+  if (x & SIGN) mpq_neg(qx, qx);
+  q_of(qy, mag(y));
+  mpq_div(t, qx, qy);
+  mpz_tdiv_q(m, mpq_numref(t), mpq_denref(t));
+  mpq_set_z(t, m);
+  mpq_mul(t, t, qy);
+  mpq_sub(qx, qx, t);
+  int neg = mpq_sgn(qx) ? mpq_sgn(qx) < 0 : (x & SIGN) != 0;
+  mpq_abs(qx, qx);
+  da d = signed_da(nearest(qx, 0), neg);
+  mpq_clears(qx, qy, t, NULL);
+  mpz_clear(m);
+  return d;
+}
+
+/* on the operands of remainder, both ways */
+static void test_fmod(long n) {
+  for (long i = 0; i < n; i++) {
+    da x, y;
+    remainder_operands(i, &x, &y);
+    ROUNDING(check2("fmod", x, y, da_fmod(x, y), o_fmod(x, y)));
+    ROUNDING(check2("fmod", y, x, da_fmod(y, x), o_fmod(y, x)));
+  }
+}
+
+/* C's rules for pow, from da_powr for the magnitude, with GMP telling
+   the integers y and their parity. The inexact flag is not compared:
+   da_powr raises it in both. */
+static da o_pow(da dx, da dy) {
+  uint64_t x = dx.r, y = dy.r, one = mk(1, BIAS).r;
+  if (mag(y) == 0 || x == one || x == (one | SIGN) && is_inf(y))
+    return (da){one};
+  if (is_nan(x)) return dx;
+  if (is_nan(y)) return dy;
+  if (!(x & SIGN)) return da_powr(dx, dy);
+  /* 0 for a y that is no integer, 1 for an even or infinite one, 2 for
+     an odd one */
+  int parity = 1;
+  if (!is_inf(y)) {
+    mpq_t q;
+    mpq_init(q);
+    q_of(q, mag(y));
+    parity = mpz_cmp_ui(mpq_denref(q), 1) ? 0
+             : mpz_odd_p(mpq_numref(q)) ? 2 : 1;
+    mpq_clear(q);
+  }
+  da z = da_powr((da){mag(x)}, dy);
+  if (parity == 2) return da_neg(z);
+  if (parity == 1 || mag(x) == 0 || is_inf(x)) return z;
+  return (da){DA_R_NAN};
+}
+
+/* x any, or ±1, a zero or an infinity, or a small integer; y any, or
+   an integer, odd or even, small, at 2^53 or beyond, a half, ±0 or
+   an infinity */
+static void test_pow(long n) {
+  for (long i = 0; i < n; i++) {
+    da x, y;
+    switch (below(3)) {
+    case 0: x = da_rand(); break;
+    case 1: {
+      static const uint64_t s[] = {0, INF, NAN_R};
+      x = either_sign(coin() ? mk(1, BIAS) : (da){s[below(3)]});
+      break;
+    }
+    default: x = either_sign(mk(1 + below(20), BIAS)); break;
+    }
+    switch (below(6)) {
+    case 0: y = da_rand(); break;
+    case 1: y = either_sign(mk(below(40), BIAS)); break;
+    case 2:
+      y = either_sign(mk((UINT64_C(1) << 53) + below(5), BIAS));
+      break;
+    case 3: y = either_sign(enc(sd_rand(), between(BIAS - 16, 254)));
+      break;
+    case 4: y = either_sign(mk(10 * below(40) + 5, BIAS - 1)); break;
+    default: y = special_rand(); break;
+    }
+    check2("pow", x, y, da_pow(x, y), o_pow(x, y));
+  }
+}
+
+/* the neighbor of x toward y, by the representations: up from -0 is
+   the least subnormal, down from +0 its negation */
+static da o_nextafter(da x, da y) {
+  int c = o_compare(x, y);
+  if (c == DA_UNORDERED) return is_nan(x.r) ? x : y;
+  if (c == 0) return y;
+  if (mag(x.r) == 0) return (da){c < 0 ? 1 : SIGN | 1};
+  return (da){(c < 0) == !(x.r & SIGN) ? x.r + 1 : x.r - 1};
+}
+
+static void test_nextafter(long n) {
+  for (long i = 0; i < n; i++) {
+    da x = da_rand(), y;
+    switch (i % 4) {
+    case 0: y = da_rand(); break;
+    case 1: y = coin() ? x : da_neg(x); break;
+    case 2: y = either_sign((da){INF}); break;
+    default: y = special_rand(); break;
+    }
+    check2("nextafter", x, y, da_nextafter(x, y), o_nextafter(x, y));
+  }
+}
+
 int main(int argc, char **argv) {
   long n = setup(argc, argv, 2000);
   /* a probe of each file: 1 / 3 and 0.5 printed with no decimals */
@@ -2162,6 +2345,10 @@ int main(int argc, char **argv) {
   section("int64_of_da", test_int64_of_da, n);
   section("to_string", test_to_string, n);
   section("snprintf", test_snprintf, n);
+  section("ldexp", test_ldexp, n);
+  section("fmod", test_fmod, n);
+  section("pow", test_pow, n);
+  section("nextafter", test_nextafter, n);
   printf("random: %ld checks, all passed\n", checks);
   return 0;
 }

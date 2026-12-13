@@ -15,14 +15,18 @@
    computation rounded. The stream operators << and >>, from C++11 on,
    and std::format's formatting, where the library has std::format,
    are those of a floating type. The stream operators, std::format,
-   to_string and to_chars need dec-alpha-cpp.cpp. */
+   to_string and to_chars need dec-alpha-cpp.cpp, and ldexp, fmod,
+   pow and nextafter da_compatibility.c. */
 
+#include <climits>
+#include <cmath>
 #include <functional>
 #include <iosfwd>
 #include <limits>
 #include <string>
 #include <type_traits>
 #include "dec-alpha.h"
+#include "da_compatibility.h"
 #ifdef __cpp_impl_three_way_comparison
 #  include <compare>
 #endif
@@ -124,6 +128,12 @@ template <class T> da_if_int32_<T, std::partial_ordering>
 operator<=>(da x, T n)
 {
   return x <=> da_of_int64(n);
+}
+/* IEEE 754's totalOrder, which std::strong_order applies to a double,
+   and finds here for a da. */
+inline std::strong_ordering strong_order(da x, da y)
+{
+  return da_total_order(x, y) <=> 0;
 }
 #endif
 
@@ -249,8 +259,11 @@ public:
   static constexpr bool has_infinity = true;
   static constexpr bool has_quiet_NaN = true;
   static constexpr bool has_signaling_NaN = false;
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
   static constexpr std::float_denorm_style has_denorm
     = std::denorm_present;
+#pragma GCC diagnostic pop
   static constexpr bool has_denorm_loss = false;
   static constexpr da infinity() noexcept
   {
@@ -318,7 +331,8 @@ template <> struct hash<da> {
 
 /* The functions of <cmath> that DEC α has, which argument-dependent
    lookup finds where generic code calls them after using std::sqrt
-   and the like, each the function of dec-alpha.h of the same meaning.
+   and the like, each the function of dec-alpha.h or
+   da_compatibility.h of the same meaning.
    IEEE 754's minimum and maximum, which return a NaN operand, take
    C23's names fminimum and fmaximum, fmin and fmax returning the
    other operand. nextup, nextdown, exp10, exp10m1, log10p1, powr,
@@ -347,6 +361,17 @@ constexpr bool isfinite(da x)
 {
   return (x.r & ~DA_R_MINUS_ZERO) < DA_R_INFINITY;
 }
+constexpr bool isnormal(da x)
+{
+  return (x.r & ~DA_R_MINUS_ZERO) - DA_R_MIN < DA_R_INFINITY - DA_R_MIN;
+}
+constexpr int fpclassify(da x)
+{
+  return abs(x).r == 0 ? FP_ZERO
+    : abs(x).r < DA_R_MIN ? FP_SUBNORMAL
+    : abs(x).r < DA_R_INFINITY ? FP_NORMAL
+    : abs(x).r == DA_R_INFINITY ? FP_INFINITE : FP_NAN;
+}
 inline da sqrt(da x) { return da_sqrt(x); }
 inline da fma(da x, da y, da z) { return da_fma(x, y, z); }
 inline da hypot(da x, da y) { return da_hypot(x, y); }
@@ -360,20 +385,77 @@ inline da exp10(da x) { return da_exp10(x); }
 inline da exp10m1(da x) { return da_exp10m1(x); }
 inline da log10p1(da x) { return da_log10p1(x); }
 inline da powr(da x, da y) { return da_powr(x, y); }
+inline da pow(da x, da y) { return da_pow(x, y); }
 inline da rootn(da x, int32_t n) { return da_rootn(x, n); }
+inline da cbrt(da x) { return da_cbrt(x); }
 template <class I> da rootn(da, I) = delete;
 inline da compoundn(da x, int32_t n) { return da_compound(x, n); }
 template <class I> da compoundn(da, I) = delete;
 inline da remainder(da x, da y) { return da_remainder(x, y); }
-inline int ilogb(da x) { return da_ilogb(x); }
+inline da fmod(da x, da y) { return da_fmod(x, y); }
+/* da_ilogb gives INT_MIN for zeros and -INT_MAX for NaN, where C++
+   gives FP_ILOGB0, INT_MIN or -INT_MAX, and FP_ILOGBNAN, INT_MIN or
+   INT_MAX: the tests are on the result, which no finite x gives, and
+   are folded away where the constants agree. */
+inline int ilogb(da x)
+{
+  int l = da_ilogb(x);
+  if (FP_ILOGB0 != INT_MIN && l == INT_MIN) return FP_ILOGB0;
+  if (FP_ILOGBNAN != -INT_MAX && l == -INT_MAX) return FP_ILOGBNAN;
+  return l;
+}
+/* 0 gives -inf, an infinity +inf and a NaN itself, as for a double */
+inline da logb(da x)
+{
+  return x.r << 1 == 0 ? da{DA_R_INFINITY | DA_R_MINUS_ZERO}
+    : !isfinite(x) ? abs(x) : da_of_int64(da_ilogb(x));
+}
+/* x × 10^n: past ±30000, the result is already infinite or zero */
+inline da scalbn(da x, int n)
+{
+  return n >= 0 && n <= 254 ? da_scaleup(x, n)
+    : n < 0 && n >= -255 ? da_scaledown(x, n)
+    : da_mul_int64(x, 1, n < -30000 ? -30000 : n > 30000 ? 30000 : n);
+}
+/* x × 2^n, rounded once, 2 being no power of ten */
+inline da ldexp(da x, int n) { return da_ldexp(x, n); }
+/* Rounding to an integer: the current rounding mode of nearbyint, rint
+   and llrint is ties to even, the only one of da. llround and llrint
+   saturate as int64_of_da does, where C leaves the result
+   unspecified. */
+inline da trunc(da x) { return da_quantize(x, 0, DA_TOWARD_ZERO); }
+inline da floor(da x) { return da_quantize(x, 0, DA_TOWARD_NEGATIVE); }
+inline da ceil(da x) { return da_quantize(x, 0, DA_TOWARD_POSITIVE); }
+inline da round(da x) { return da_quantize(x, 0, DA_TIES_TO_AWAY); }
+inline da roundeven(da x) { return da_quantize(x, 0, DA_TIES_TO_EVEN); }
+inline da nearbyint(da x) { return roundeven(x); }
+inline da rint(da x) { return roundeven(x); }
+inline long long llround(da x)
+{
+  return int64_of_da(x, 0, DA_TIES_TO_AWAY);
+}
+inline long long llrint(da x)
+{
+  return int64_of_da(x, 0, DA_TIES_TO_EVEN);
+}
 inline da fminimum(da x, da y) { return da_min(x, y); }
 inline da fmaximum(da x, da y) { return da_max(x, y); }
+/* IEEE 754's minimumNumber and maximumNumber, which return the other
+   operand when one is NaN: with no signaling NaN in DEC α, they are
+   also fmin and fmax, whose result for two zeros C leaves open. */
+inline da fminimum_num(da x, da y)
+{
+  return isnan(y) ? x : isnan(x) ? y : da_min(x, y);
+}
+inline da fmaximum_num(da x, da y)
+{
+  return isnan(y) ? x : isnan(x) ? y : da_max(x, y);
+}
+inline da fmin(da x, da y) { return fminimum_num(x, y); }
+inline da fmax(da x, da y) { return fmaximum_num(x, y); }
 inline da nextup(da x) { return da_succ(x); }
 inline da nextdown(da x) { return da_pred(x); }
-inline da nextafter(da x, da y)
-{
-  return x < y ? da_succ(x) : y < x ? da_pred(x) : isnan(x) ? x : y;
-}
+inline da nextafter(da x, da y) { return da_nextafter(x, y); }
 inline da sin(da x) { return da_sin(x); }
 inline da cos(da x) { return da_cos(x); }
 inline da tan(da x) { return da_tan(x); }
@@ -735,7 +817,7 @@ private:
         throw format_error("width or precision not an integer");
     };
     /* the member from C++26 on, where the function is deprecated, but
-       __cpp_lib_format can still be below 202306, as in libc++ 23 */
+       __cpp_lib_format can still be below 202306, as in libc++ 21 */
     if constexpr (requires { a.visit(f); })
       return a.visit(f);
     else

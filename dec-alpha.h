@@ -664,6 +664,9 @@ da da_powr(da x, da y);
    + when n is even. */
 da da_rootn(da x, int32_t n);
 
+/* The cube root of x, C's cbrt, in da_log.c: da_rootn(x, 3). */
+da da_cbrt(da x);
+
 /* (1 + x)^(1/n) - 1, in da_log.c, within 0.503 unit in the last place
    of the exact value: the rate at which a unit grows to 1 + x in n
    periods, da_compound of it and n being 1 + x. Neither 1 + x nor the

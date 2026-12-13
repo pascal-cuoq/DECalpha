@@ -309,8 +309,8 @@ int main(void)
        "cent_factor = da_rootn(two, 1200):");
   da cent_factor = da_rootn(two, 1200);
   da_print(cent_factor);
-  puts("\nComputed this way, the last digits are gone and cannot be recovered:\n"
-       "da_sub(cent_factor, one):");
+  puts("\nComputed this way, the last digits are gone and cannot "
+       "be recovered:\nda_sub(cent_factor, one):");
   da_print(da_sub(cent_factor, one));
   puts("\nThe function da_rootnm1 allows to get 17 digits of accuracy.\n"
        "da_rootnm1(one, 1200):");

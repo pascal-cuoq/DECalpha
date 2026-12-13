@@ -85,6 +85,16 @@ static_assert(isfinite(limits::max()) && !isfinite(limits::infinity())
               && signbit(-0._da) && !signbit(0._da), "");
 static_assert(abs(-0._da).r == 0 && fabs(-1.5_da).r == (1.5_da).r
               && copysign(1.5_da, -0._da).r == (-1.5_da).r, "");
+static_assert(isnormal(limits::min()) && isnormal(-limits::max())
+              && !isnormal(4.003199668773774e-127_da)
+              && !isnormal(-0._da) && !isnormal(limits::infinity())
+              && !isnormal(limits::quiet_NaN()), "");
+static_assert(fpclassify(-0._da) == FP_ZERO
+              && fpclassify(4.003199668773774e-127_da) == FP_SUBNORMAL
+              && fpclassify(-limits::min()) == FP_NORMAL
+              && fpclassify(limits::max()) == FP_NORMAL
+              && fpclassify(-limits::infinity()) == FP_INFINITE
+              && fpclassify(limits::quiet_NaN()) == FP_NAN, "");
 
 /* Generic code, which finds the functions for da as for double */
 template <class T> T norm(T x, T y)
@@ -288,6 +298,12 @@ int main()
   TRUE((order{1._da, 2} == order{1.00_da, 2}));
   TRUE(!(order{nan, 2} == order{nan, 2}));
 #endif
+#ifdef __cpp_lib_three_way_comparison
+  TRUE(std::strong_order(-0._da, 0._da) == std::strong_ordering::less);
+  TRUE(std::strong_order(1._da, 1.0_da) == std::strong_ordering::equal);
+  TRUE(std::strong_order(nan, inf) == std::strong_ordering::greater);
+  TRUE(std::strong_order(-nan, -inf) == std::strong_ordering::less);
+#endif
 
   /* << as num_put formats a double */
   OUT("1.1", << 1.10_da);
@@ -451,6 +467,14 @@ int main()
   SAME(log10p1(9._da), 1._da);
   SAME(powr(6.25_da, 1.5_da), 15.625_da);
   TRUE(isnan(powr(-1._da, 2._da)) && isnan(powr(0._da, 0._da)));
+  SAME(pow(-2._da, 3._da), -8._da);
+  SAME(pow(-2._da, -2._da), 0.25_da);
+  SAME(pow(-0._da, -1._da), -inf);
+  SAME(pow(-inf, 0.5_da), inf);
+  SAME(pow(-1._da, inf), 1._da);
+  SAME(pow(nan, 0._da), 1._da);
+  SAME(pow(0._da, 0._da), 1._da);
+  TRUE(isnan(pow(-8._da, 0.5_da)));
   SAME(rootn(8._da, 3), 2._da);
   SAME(rootn(-0.001_da, 3), -0.1_da);
   TRUE(isnan(rootn(-4._da, 2)) && isnan(rootn(4._da, 0)));
@@ -459,10 +483,66 @@ int main()
   SAME(compoundn(nan, 0), 1._da);
   TRUE(isnan(compoundn(-2._da, 1)));
   SAME(remainder(5._da, 3._da), -1._da);
+  SAME(fmod(5._da, 3._da), 2._da);
+  SAME(fmod(-5._da, 3._da), -2._da);
+  SAME(fmod(-6._da, 3._da), -0._da);
+  SAME(fmod(5.5_da, inf), 5.5_da);
+  TRUE(isnan(fmod(inf, 3._da)) && isnan(fmod(5._da, 0._da)));
   TRUE(ilogb(999._da) == 2 && ilogb(0.001_da) == -3);
+  TRUE(ilogb(-0._da) == FP_ILOGB0 && ilogb(nan) == FP_ILOGBNAN
+       && ilogb(-inf) == INT_MAX);
+  SAME(logb(999._da), 2._da);
+  SAME(logb(-0.001_da), -3._da);
+  SAME(logb(1e-142_da), -142._da);
+  SAME(logb(-0._da), -inf);
+  SAME(logb(-inf), inf);
+  TRUE(isnan(logb(nan)));
+  SAME(scalbn(1.5_da, 2), 150._da);
+  SAME(scalbn(150._da, -2), 1.5_da);
+  SAME(scalbn(1e-142_da, 270), 1e128_da);
+  SAME(scalbn(1e128_da, -270), 1e-142_da);
+  SAME(scalbn(1._da, 1000), inf);
+  SAME(scalbn(-1._da, INT_MIN), -0._da);
+  SAME(ldexp(3._da, 4), 48._da);
+  SAME(ldexp(-3._da, -4), -0.1875_da);
+  SAME(ldexp(1._da, 64), 1.8446744073709552e19_da);
+  SAME(ldexp(1._da, 100), 1.2676506002282294e30_da);
+  SAME(ldexp(1._da, -100), 7.888609052210118e-31_da);
+  SAME(ldexp(1e-142_da, 900), inf);
+  SAME(ldexp(-limits::max(), INT_MIN), -0._da);
+  SAME(cbrt(-27._da), -3._da);
+  SAME(cbrt(0.001_da), 0.1_da);
+  SAME(cbrt(-0._da), -0._da);
+  SAME(trunc(-2.5_da), -2._da);
+  SAME(floor(-2.5_da), -3._da);
+  SAME(ceil(-2.5_da), -2._da);
+  SAME(round(-2.5_da), -3._da);
+  SAME(roundeven(-2.5_da), -2._da);
+  SAME(roundeven(3.5_da), 4._da);
+  SAME(nearbyint(2.5_da), 2._da);
+  SAME(rint(0.5_da), 0._da);
+  SAME(ceil(-0.5_da), -0._da);
+  SAME(trunc(-0.5_da), -0._da);
+  SAME(floor(-inf), -inf);
+  SAME(round(1e20_da), 1e20_da);
+  TRUE(isnan(floor(nan)));
+  TRUE(llround(-2.5_da) == -3 && llrint(2.5_da) == 2);
+  TRUE(llround(1e30_da) == INT64_MAX && llrint(-inf) == INT64_MIN);
+  TRUE(llrint(nan) == -INT64_MAX);
   SAME(fminimum(-0._da, 0._da), -0._da);
   SAME(fmaximum(-0._da, 0._da), 0._da);
   TRUE(isnan(fminimum(nan, 1._da)) && isnan(fmaximum(1._da, nan)));
+  SAME(fminimum_num(2._da, 1._da), 1._da);
+  SAME(fmaximum_num(2._da, 1._da), 2._da);
+  SAME(fminimum_num(-0._da, 0._da), -0._da);
+  SAME(fmaximum_num(0._da, -0._da), 0._da);
+  SAME(fminimum_num(nan, 1._da), 1._da);
+  SAME(fmaximum_num(-inf, nan), -inf);
+  TRUE(isnan(fminimum_num(nan, nan)) && isnan(fmaximum_num(nan, nan)));
+  SAME(fmin(1._da, nan), 1._da);
+  SAME(fmax(nan, -1._da), -1._da);
+  SAME(fmin(0._da, -0._da), -0._da);
+  SAME(fmax(-0._da, 0._da), 0._da);
   SAME(nextup(1._da), 1.0000000000000001_da);
   SAME(nextdown(1._da), 0.9999999999999999_da);
   SAME(nextafter(1._da, 2._da), 1.0000000000000001_da);

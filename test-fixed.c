@@ -4,7 +4,7 @@
 
    Build: cc -std=c11 test-fixed.c dec-alpha.o da_printing.o
              da_direct_deg.o da_direct_rad.o da_inv_trig.o da_trig.o
-             da_log.o da_acc.o hyperbolic.o
+             da_log.o da_acc.o hyperbolic.o da_compatibility.o
           with either build of the library: the inexact flag is checked
           when the library was built with it, and checked to stay clear
           otherwise
@@ -19,6 +19,7 @@
 #include <string.h>
 #include "dec-alpha.h"
 #include "hyperbolic.h"
+#include "da_compatibility.h"
 
 #define SIGN UINT64_C(0x8000000000000000)
 #define INF (UINT64_C(0x7f80000000000000) + DA_DECADE_LO)
@@ -1010,6 +1011,82 @@ static const struct { const char *op, *x, *y, *z, *want; } cases[] = {
   {"powr", "1.0000000000000001", "1e16", NULL, "2.7182818284590451"},
   {"powr", "0.9999999999999999", "1e16", NULL, "0.3678794411714423"},
   {"powr", "1.0000000000000001", "4e18", NULL, "inf"},
+  /* da_compatibility.c: pow, C's, beside powr: 1 for a zero y and
+     for x = 1, even beside a NaN, and for x = -1 and an infinite y;
+     the sign of a negative x, -0 and -inf included, for an odd y,
+     NaN for a y that is no integer when x is finite and nonzero */
+  {"pow", "-2", "3", NULL, "-8"}, {"pow", "-2", "-3", NULL, "-0.125"},
+  {"pow", "-2", "2", NULL, "4"}, {"pow", "-2", "0.5", NULL, "nan"},
+  {"pow", "-1e-142", "1e-142", NULL, "nan"},
+  {"pow", "-10", "127", NULL, "-1e127"},
+  {"pow", "-1.5", "1e17", NULL, "inf"},
+  {"pow", "-0.5", "9007199254740993", NULL, "-0"},
+  {"pow", "-nan", "0", NULL, "1"}, {"pow", "0", "-0", NULL, "1"},
+  {"pow", "inf", "0", NULL, "1"}, {"pow", "1", "nan", NULL, "1"},
+  {"pow", "1", "-inf", NULL, "1"}, {"pow", "-1", "inf", NULL, "1"},
+  {"pow", "-1", "-inf", NULL, "1"}, {"pow", "-1", "nan", NULL, "nan"},
+  {"pow", "-1", "1e30", NULL, "1"}, {"pow", "-1", "3", NULL, "-1"},
+  {"pow", "-0", "-3", NULL, "-inf"}, {"pow", "-0", "-2", NULL, "inf"},
+  {"pow", "-0", "3", NULL, "-0"}, {"pow", "-0", "0.5", NULL, "0"},
+  {"pow", "-0", "-inf", NULL, "inf"}, {"pow", "-0", "inf", NULL, "0"},
+  {"pow", "0", "-3", NULL, "inf"},
+  {"pow", "-inf", "-3", NULL, "-0"}, {"pow", "-inf", "3", NULL, "-inf"},
+  {"pow", "-inf", "-2", NULL, "0"}, {"pow", "-inf", "0.5", NULL, "inf"},
+  {"pow", "-0.5", "inf", NULL, "0"}, {"pow", "-2", "-inf", NULL, "0"},
+  {"pow", "-2", "inf", NULL, "inf"},
+  {"pow", "-nan", "2", NULL, "-nan"}, {"pow", "-2", "-nan", NULL, "-nan"},
+  {"pow", "2", "-nan", NULL, "-nan"},
+  {"pow", "6.25", "1.5", NULL, "15.625"},
+  /* fmod: the remainder of the quotient truncated, of the sign of x,
+     exact, after a remainder of the other sign, a tie included */
+  {"fmod", "5", "3", NULL, "2"}, {"fmod", "-5", "3", NULL, "-2"},
+  {"fmod", "5", "-3", NULL, "2"}, {"fmod", "-5", "-3", NULL, "-2"},
+  {"fmod", "7", "2", NULL, "1"}, {"fmod", "4.5", "3", NULL, "1.5"},
+  {"fmod", "5.5", "1.5", NULL, "1"}, {"fmod", "-6", "3", NULL, "-0"},
+  {"fmod", "6", "-3", NULL, "0"}, {"fmod", "-0", "3", NULL, "-0"},
+  {"fmod", "1e128", "3", NULL, "1"}, {"fmod", "1e128", "7", NULL, "2"},
+  {"fmod", "1e-142", "3e-142", NULL, "1e-142"},
+  {"fmod", "5", "inf", NULL, "5"}, {"fmod", "-5", "-inf", NULL, "-5"},
+  {"fmod", "inf", "3", NULL, "nan"}, {"fmod", "-inf", "3", NULL, "nan"},
+  {"fmod", "5", "0", NULL, "nan"}, {"fmod", "-5", "-0", NULL, "nan"},
+  {"fmod", "-nan", "3", NULL, "-nan"}, {"fmod", "3", "-nan", NULL, "-nan"},
+  {"fmod", "inf", "-nan", NULL, "-nan"},
+  /* ldexp, n as the second operand: exact products, a tie, products
+     of 64 bits and more, both ways, and the ends of the range */
+  {"ldexp", "3", "4", NULL, "48"}, {"ldexp", "-3", "-4", NULL, "-0.1875"},
+  {"ldexp", "0", "1000", NULL, "0"}, {"ldexp", "-0", "-5", NULL, "-0"},
+  {"ldexp", "-inf", "-5", NULL, "-inf"},
+  {"ldexp", "-nan", "3", NULL, "-nan"},
+  {"ldexp", "4.0031996687737741", "-1", NULL, "2.001599834386887"},
+  {"ldexp", "4.0031996687737741", "-3", NULL, "0.5003999585967218"},
+  {"ldexp", "1", "64", NULL, "1.8446744073709552e19"},
+  {"ldexp", "1", "300", NULL, "2.0370359763344861e90"},
+  {"ldexp", "1", "-300", NULL, "4.909093465297727e-91"},
+  {"ldexp", "3e-142", "600", NULL, "1.2448546706642979e39"},
+  {"ldexp", "1e-142", "898", NULL, "2.113178124542661e128"},
+  {"ldexp", "1e-142", "899", NULL, "inf"},
+  {"ldexp", "-1e-142", "2147483647", NULL, "-inf"},
+  {"ldexp", "40031996687737742e112", "-898", NULL, "2e-142"},
+  {"ldexp", "40031996687737742e112", "-899", NULL, "1e-142"},
+  {"ldexp", "40031996687737742e112", "-900", NULL, "0"},
+  {"ldexp", "-1", "-2147483648", NULL, "-0"},
+  {"ldexp", "1e-142", "1", NULL, "2e-142"},
+  {"ldexp", "3e-142", "-1", NULL, "2e-142"},
+  {"ldexp", "5e-142", "-1", NULL, "2e-142"},
+  /* nextafter: y when equal, the zeros included, and the first NaN */
+  {"nextafter", "1", "2", NULL, "1.0000000000000001"},
+  {"nextafter", "1", "-inf", NULL, "0.9999999999999999"},
+  {"nextafter", "1", "1", NULL, "1"}, {"nextafter", "0", "-0", NULL, "-0"},
+  {"nextafter", "-0", "1", NULL, "1e-142"},
+  {"nextafter", "0", "-1", NULL, "-1e-142"},
+  {"nextafter", "40031996687737742e112", "inf", NULL, "inf"},
+  {"nextafter", "inf", "0", NULL, "40031996687737742e112"},
+  {"nextafter", "-nan", "1", NULL, "-nan"},
+  {"nextafter", "1", "-nan", NULL, "-nan"},
+  /* cbrt */
+  {"cbrt", "-27", NULL, NULL, "-3"}, {"cbrt", "-0", NULL, NULL, "-0"},
+  {"cbrt", "-inf", NULL, NULL, "-inf"},
+  {"cbrt", "2", NULL, NULL, "1.2599210498948732"},
   {"powr", "0.9999999999999999", "1e30", NULL, "0"},
   {"powr", "1.05", "1e-12", NULL, "1.0000000000000488"},
   {"powr", "2", "1e-30", NULL, "1"},
@@ -1139,7 +1216,7 @@ static da apply(const char *op, da x, da y, da z) {
   case '-': return da_sub(x, y);
   case '*': return da_mul(x, y);
   case '/': return da_div(x, y);
-  case 'f': return da_fma(x, y, z);
+  case 'f': return op[2] == 'o' ? da_fmod(x, y) : da_fma(x, y, z);
   case 'h': return da_half(x);
   case 'm': return da_muldiv(x, y, z);
   case 'a': return op[1] == 'b' ? da_abs(x)
@@ -1148,18 +1225,22 @@ static da apply(const char *op, da x, da y, da z) {
                                    : da_atanh(x))
                  : op[1] == 't' ? da_atan2d(x, y)
                  : op[1] == 's' ? da_asind(x) : da_acosd(x);
-  case 'c': return op[2] == 'p' ? da_copysign(x, y)
+  case 'c': return op[1] == 'b' ? da_cbrt(x)
+                 : op[2] == 'p' ? da_copysign(x, y)
                  : op[2] == 'm' ? da_compound(x, (int32_t)int64_of_da(
                                     y, 0, DA_TIES_TO_EVEN))
                  : op[3] ? da_cosh(x) : da_cosd(x);
   case 'd': return da_degrees_of_radians(x);
   case 'e': return !op[3] ? da_exp(x) : op[3] == 'm' ? da_expm1(x)
                  : op[5] == 'm' ? da_exp10m1(x) : da_exp10(x);
-  case 'l': return op[1] == 'n' ? da_ln_of_log10(x)
+  case 'l': return op[1] == 'd' ? da_ldexp(x, (int)int64_of_da(
+                                    y, 0, DA_TIES_TO_EVEN))
+                 : op[1] == 'n' ? da_ln_of_log10(x)
                  : !op[3] ? da_log(x) : op[4] == 'p' ? da_log1p(x)
                  : op[5] == 'p' ? da_log10p1(x) : da_log10(x);
-  case 'n': return da_neg(x);
-  case 'p': return op[1] == 'o' ? da_powr(x, y) : da_pred(x);
+  case 'n': return op[2] == 'x' ? da_nextafter(x, y) : da_neg(x);
+  case 'p': return op[1] == 'r' ? da_pred(x)
+                 : op[3] ? da_powr(x, y) : da_pow(x, y);
   case 'r': return op[1] == 'a' ? da_radians_of_degrees(x)
                  : op[1] == 'o' ? (op[5] ? da_rootnm1 : da_rootn)(
                                     x, (int32_t)int64_of_da(

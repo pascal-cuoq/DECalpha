@@ -1199,6 +1199,10 @@ da da_rootn(da dx, int32_t n) {
   return (da){r.r | sign};
 }
 
+da da_cbrt(da x) {
+  return da_rootn(x, 3);
+}
+
 // 10^19 2^64 and 10^35 2^9, both exact
 #define TEN19 ((ulll)UINT64_C(10000000000000000000) << 64)
 #define TEN35 \

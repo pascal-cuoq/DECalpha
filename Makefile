@@ -18,6 +18,8 @@ CFLAGS += $(IDIVQ)
 # The library is built without and with the inexact flag (see the
 # README), and each test program is linked with both, but test-asm,
 # which checks x86-64.o against the C of the second, renamed.
+# da_compatibility.o, the functions of <math.h> that dec-alpha.h
+# lacks, for dec-alpha.hpp, raises no flag itself and serves both.
 # da_trig.o, the tables that da_direct_deg.o, da_direct_rad.o and
 # da_inv_trig.o share, has no code and serves all three.
 # x86-64.o holds da_mul_int64 and da_mul_q64 with the functions
@@ -83,22 +85,24 @@ demo-cpp: demo-cpp.cpp dec-alpha-cpp.o $(LIB)
 # dec-alpha.hpp in C++14, which has the literal suffix _da, and in
 # C++20, which has <=>, to_chars and da_exactly, whose test needs the
 # objects that raise the inexact flag
-test-cpp14: test-cpp.cpp dec-alpha-cpp.o $(LIB)
+test-cpp14: test-cpp.cpp dec-alpha-cpp.o da_compatibility.o $(LIB)
 	$(CXX) $(CXXFLAGS) -std=c++14 -o $@ $(filter %.cpp %.o,$^)
 
-test-cpp20: test-cpp.cpp dec-alpha-cpp.o $(LIB_INEXACT)
+test-cpp20: test-cpp.cpp dec-alpha-cpp.o da_compatibility.o \
+            $(LIB_INEXACT)
 	$(CXX) $(CXXFLAGS) -std=c++20 -o $@ $(filter %.cpp %.o,$^)
 
-test-fixed: test-fixed.o hyperbolic.o $(LIB)
+test-fixed: test-fixed.o hyperbolic.o da_compatibility.o $(LIB)
 	$(CC) $(CFLAGS) -o $@ $^
 
-test-fixed-inexact: test-fixed.o hyperbolic.o $(LIB_INEXACT)
+test-fixed-inexact: test-fixed.o hyperbolic.o da_compatibility.o \
+                    $(LIB_INEXACT)
 	$(CC) $(CFLAGS) -o $@ $^
 
-test-random: test-random.o $(LIB)
+test-random: test-random.o da_compatibility.o $(LIB)
 	$(CC) $(CFLAGS) -o $@ $^ -lgmp
 
-test-random-inexact: test-random.o $(LIB_INEXACT)
+test-random-inexact: test-random.o da_compatibility.o $(LIB_INEXACT)
 	$(CC) $(CFLAGS) -o $@ $^ -lgmp
 
 test-math-random: test-math-random.o hyperbolic.o $(LIB)
@@ -130,8 +134,11 @@ ref-%.o: %.c ref.h
 
 demo.o $(LIB) $(LIB_INEXACT) test-fixed.o test-random.o \
 test-math-random.o test-asm.o hyperbolic.o: dec-alpha.h
-demo-cpp test-cpp14 test-cpp20 dec-alpha-cpp.o: dec-alpha.h dec-alpha.hpp
+demo-cpp test-cpp14 test-cpp20 dec-alpha-cpp.o: dec-alpha.h dec-alpha.hpp \
+  da_compatibility.h
 hyperbolic.o test-fixed.o test-math-random.o: hyperbolic.h
+da_compatibility.o: dec-alpha.h da_internal.h da_compatibility.h
+test-fixed.o test-random.o: da_compatibility.h
 $(LIB) $(LIB_INEXACT): da_internal.h
 da_direct_deg.o da_direct_deg-inexact.o ref-da_direct_deg.o: da_trig.h
 da_inv_trig.o da_inv_trig-inexact.o ref-da_inv_trig.o: da_trig.h
