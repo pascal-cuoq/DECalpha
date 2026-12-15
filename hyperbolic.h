@@ -21,6 +21,10 @@
 
 #include "dec-alpha.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* within 3.3, ±inf for |x| above 296.811 */
 da da_sinh(da x);
 
@@ -38,5 +42,9 @@ da da_acosh(da x);
 
 /* within 1.8, ±inf at ±1 and NaN beyond */
 da da_atanh(da x);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

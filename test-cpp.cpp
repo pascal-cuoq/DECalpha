@@ -5,13 +5,14 @@
    on, which needs the library objects that raise the inexact flag.
 
    Build: c++ -std=c++14 test-cpp.cpp dec-alpha-cpp.o
-             da_compatibility.o dec-alpha.o x86-64.o da_printing.o
+             da_compatibility.o hyperbolic.o dec-alpha.o x86-64.o
+             da_printing.o
              da_direct_deg.o da_direct_rad.o da_inv_trig.o da_trig.o
              da_log.o da_acc.o
           and with -std=c++20 for <=>, with the objects that raise
           the inexact flag for da_exactly: c++ -std=c++20
              test-cpp.cpp dec-alpha-cpp.o da_compatibility.o
-             dec-alpha-inexact.o da_printing-inexact.o
+             hyperbolic.o dec-alpha-inexact.o da_printing-inexact.o
              da_direct_deg-inexact.o da_direct_rad-inexact.o
              da_inv_trig-inexact.o da_trig.o da_log-inexact.o
              da_acc-inexact.o
@@ -589,6 +590,22 @@ int main()
   SAME(asind(0.5_da), 30._da);
   SAME(acosd(0.5_da), 60._da);
   SAME(atan2d(-1._da, -1._da), -135._da);
+  /* the hyperbolic functions, composed: only their exact results */
+  SAME(sinh(-0._da), -0._da);
+  SAME(sinh(-inf), -inf);
+  SAME(sinh(300._da), inf);
+  SAME(cosh(-0._da), 1._da);
+  SAME(cosh(-inf), inf);
+  SAME(tanh(-0._da), -0._da);
+  SAME(tanh(-inf), -1._da);
+  SAME(asinh(-0._da), -0._da);
+  SAME(asinh(inf), inf);
+  SAME(acosh(1._da), 0._da);
+  SAME(acosh(inf), inf);
+  SAME(atanh(-0._da), -0._da);
+  SAME(atanh(-1._da), -inf);
+  SAME(atanh(-nan), -nan);
+  TRUE(isnan(acosh(0.5_da)) && isnan(atanh(2._da)));
 
   text(__LINE__, to_string(0.1_da + 0.2_da), "0.3");
   text(__LINE__, text_of(1e17_da), "1e+17");

@@ -15,8 +15,9 @@
    computation rounded. The stream operators << and >>, from C++11 on,
    and std::format's formatting, where the library has std::format,
    are those of a floating type. The stream operators, std::format,
-   to_string and to_chars need dec-alpha-cpp.cpp, and ldexp, fmod,
-   pow, nextafter, erf and tgamma da_compatibility.c. */
+   to_string and to_chars need dec-alpha-cpp.cpp, ldexp, fmod, pow,
+   nextafter, erf and tgamma da_compatibility.c, and sinh, cosh, tanh,
+   asinh, acosh and atanh hyperbolic.c. */
 
 #include <climits>
 #include <cmath>
@@ -27,6 +28,7 @@
 #include <type_traits>
 #include "dec-alpha.h"
 #include "da_compatibility.h"
+#include "hyperbolic.h"
 #ifdef __cpp_impl_three_way_comparison
 #  include <compare>
 #endif
@@ -331,8 +333,8 @@ template <> struct hash<da> {
 
 /* The functions of <cmath> that DEC α has, which argument-dependent
    lookup finds where generic code calls them after using std::sqrt
-   and the like, each the function of dec-alpha.h or
-   da_compatibility.h of the same meaning.
+   and the like, each the function of dec-alpha.h,
+   da_compatibility.h or hyperbolic.h of the same meaning.
    IEEE 754's minimum and maximum, which return a NaN operand, take
    C23's names fminimum and fmaximum, fmin and fmax returning the
    other operand. nextup, nextdown, exp10, exp10m1, log10p1, powr,
@@ -471,6 +473,13 @@ inline da tand(da x) { return da_tand(x); }
 inline da asind(da x) { return da_asind(x); }
 inline da acosd(da x) { return da_acosd(x); }
 inline da atan2d(da y, da x) { return da_atan2d(y, x); }
+/* composed, within the units in the last place of hyperbolic.h */
+inline da sinh(da x) { return da_sinh(x); }
+inline da cosh(da x) { return da_cosh(x); }
+inline da tanh(da x) { return da_tanh(x); }
+inline da asinh(da x) { return da_asinh(x); }
+inline da acosh(da x) { return da_acosh(x); }
+inline da atanh(da x) { return da_atanh(x); }
 
 /* A da_acc with operators, which the functions of dec-alpha.h take
    as a da_acc: it starts at +0 or at a da, adds a da, its negation or

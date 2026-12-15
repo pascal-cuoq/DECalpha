@@ -91,11 +91,12 @@ demo-cpp: demo-cpp.cpp dec-alpha-cpp.o $(LIB)
 # dec-alpha.hpp in C++14, which has the literal suffix _da, and in
 # C++20, which has <=>, to_chars and da_exactly, whose test needs the
 # objects that raise the inexact flag
-test-cpp14: test-cpp.cpp dec-alpha-cpp.o da_compatibility.o $(LIB)
+test-cpp14: test-cpp.cpp dec-alpha-cpp.o da_compatibility.o \
+            hyperbolic.o $(LIB)
 	$(CXX) $(CXXFLAGS) -std=c++14 -o $@ $(filter %.cpp %.o,$^)
 
 test-cpp20: test-cpp.cpp dec-alpha-cpp.o da_compatibility.o \
-            $(LIB_INEXACT)
+            hyperbolic.o $(LIB_INEXACT)
 	$(CXX) $(CXXFLAGS) -std=c++20 -o $@ $(filter %.cpp %.o,$^)
 
 test-fixed: test-fixed.o hyperbolic.o da_compatibility.o $(LIB)
@@ -161,7 +162,7 @@ demo.o $(LIB) $(LIB_INEXACT) test-fixed.o test-random.o \
 test-math-random.o test-math-random-double.o test-asm.o hyperbolic.o: \
   dec-alpha.h
 demo-cpp test-cpp14 test-cpp20 dec-alpha-cpp.o: dec-alpha.h dec-alpha.hpp \
-  da_compatibility.h
+  da_compatibility.h hyperbolic.h
 hyperbolic.o test-fixed.o test-math-random.o test-math-random-double.o: \
   hyperbolic.h
 da_compatibility.o da_compatibility-test.o \

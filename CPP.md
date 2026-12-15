@@ -24,8 +24,9 @@ formats as a floating type does, `{:.2f}`, `{:>10}` or `{:+e}`, and
 `0.3`. `to_string` writes that text too, and from C++17 on `to_chars`
 writes it, or with `fixed` or `scientific` the exact value in that
 style, or with a precision what `printf` writes. These need
-`dec-alpha-cpp.cpp`, and `ldexp`, `fmod`, `pow`, `nextafter`, `erf`
-and `tgamma`, below, `da_compatibility.c`.
+`dec-alpha-cpp.cpp`, `ldexp`, `fmod`, `pow`, `nextafter`, `erf` and
+`tgamma`, below, `da_compatibility.c`, and `sinh`, `cosh`, `tanh`,
+`asinh`, `acosh` and `atanh`, below too, `hyperbolic.c`.
 
 Generic code works with `da` as with `double`: `std::numeric_limits`
 gives its limits and `std::hash` agrees with `==`, and the functions of
@@ -56,6 +57,9 @@ whatever their values, and `cbrt`, `fmod`, exact, `pow`, which unlike
 `sin`, `cos`, `tan`, `asin`, `acos`, `atan` and `atan2` take or
 return radians, as in `<cmath>`; the trigonometric functions in
 degrees are `sind`, `cosd`, `tand`, `asind`, `acosd` and `atan2d`.
+`sinh`, `cosh`, `tanh`, `asinh`, `acosh` and `atanh` are those of
+`hyperbolic.c`, composed from the library's functions and within the
+few units in the last place that `hyperbolic.h` gives for each.
 
 `da_accumulator` is a `da_acc` with `+=`, `-=`, `add_product`, and
 `half()` and `times5()`, which divide it by 2 and multiply it by 5
