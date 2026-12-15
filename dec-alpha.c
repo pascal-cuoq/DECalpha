@@ -1,8 +1,8 @@
 #include <limits.h>
 #include <string.h>
-#include "da_internal.h"
+#include "internal.h"
 
-/* The inexact flag, which the INEXACT of da_internal.h raises: */
+/* The inexact flag, which the INEXACT of internal.h raises: */
 _Thread_local int da_inexact;
 
 #ifndef X86_64_ASM

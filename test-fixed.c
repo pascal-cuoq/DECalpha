@@ -2,9 +2,9 @@
    with expected results written down rather than computed. They need
    neither a seed nor GMP; the random tests are in test-random.c.
 
-   Build: cc -std=c11 test-fixed.c dec-alpha.o da_printing.o
-             da_direct_deg.o da_direct_rad.o da_inv_trig.o da_trig.o
-             da_log.o da_acc.o hyperbolic.o da_compatibility.o
+   Build: cc -std=c11 test-fixed.c dec-alpha.o printing.o
+             direct_deg.o direct_rad.o inv_trig.o trig.o
+             log.o acc.o hyperbolic.o compatibility.o
           with either build of the library: the inexact flag is checked
           when the library was built with it, and checked to stay clear
           otherwise
@@ -19,7 +19,7 @@
 #include <string.h>
 #include "dec-alpha.h"
 #include "hyperbolic.h"
-#include "da_compatibility.h"
+#include "compatibility.h"
 
 #define SIGN UINT64_C(0x8000000000000000)
 #define INF (UINT64_C(0x7f80000000000000) + DA_DECADE_LO)
@@ -1011,7 +1011,7 @@ static const struct { const char *op, *x, *y, *z, *want; } cases[] = {
   {"powr", "1.0000000000000001", "1e16", NULL, "2.7182818284590451"},
   {"powr", "0.9999999999999999", "1e16", NULL, "0.3678794411714423"},
   {"powr", "1.0000000000000001", "4e18", NULL, "inf"},
-  /* da_compatibility.c: pow, C's, beside powr: 1 for a zero y and
+  /* compatibility.c: pow, C's, beside powr: 1 for a zero y and
      for x = 1, even beside a NaN, and for x = -1 and an infinite y;
      the sign of a negative x, -0 and -inf included, for an odd y,
      NaN for a y that is no integer when x is finite and nonzero */
@@ -1670,7 +1670,7 @@ static void test_nan(void) {
 }
 
 /* ---- the accumulator: specials, zeros, the exits at their edges,
-   and the inexact flag. Some cases set the fields as da_acc.c lays
+   and the inexact flag. Some cases set the fields as acc.c lays
    them out: the sign at bit 63, E + 284 in bits 1 to 30, the sticky
    bit at bit 0. ---- */
 
@@ -2406,7 +2406,7 @@ static void test_to_string(void) {
    of each of the strings above by da_print, or the text it should be. */
 /* ---- the inexact flag: raised on every rounded result and on no other
    when the library was built with DA_INEXACT, in dec-alpha.c, and
-   DA_INEXACT_PRINTF, in da_printing.c, and never touched otherwise. A
+   DA_INEXACT_PRINTF, in printing.c, and never touched otherwise. A
    probe of each file tells which build this is. ---- */
 
 static const struct {
@@ -2603,7 +2603,7 @@ static void test_inexact(void) {
   da_inexact = 0;
   da_snprintf(buf, sizeof buf, ".0f", val("0.5"));
   int print = da_inexact;
-  printf("inexact flag %s in dec-alpha.c, %s in da_printing.c\n",
+  printf("inexact flag %s in dec-alpha.c, %s in printing.c\n",
          arith ? "on" : "off", print ? "on" : "off");
   for (size_t i = 0; i < sizeof flagged / sizeof *flagged; i++) {
     const char *y = flagged[i].y ? flagged[i].y : "";

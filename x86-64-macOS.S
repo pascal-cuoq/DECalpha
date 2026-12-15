@@ -2,8 +2,8 @@
    run to_macOS.sh. */
 /* The arithmetic for x86-64 with BMI2, LZCNT and the System V ABI that
    ends in a rounding or is a product by a constant, and the functions
-   on representations, replacing the C of dec-alpha.c, da_log.c,
-   da_direct_deg.c and da_acc.c, which leave it out under the same
+   on representations, replacing the C of dec-alpha.c, log.c,
+   direct_deg.c and acc.c, which leave it out under the same
    condition:
    - da_mul_int64 and da_ln_of_log10, which multiplies by a constant
      through it, and da_mul_q64 and its two callers, the conversions
@@ -1317,7 +1317,7 @@ L_da_ilogb:
         retq
 
 /* void da_acc_times5(da_acc *r) and void da_acc_half(da_acc *r): *r
-   times 5 and *r / 2, r in rdi, see da_acc.c, whose layout this
+   times 5 and *r / 2, r in rdi, see acc.c, whose layout this
    follows: m at 0 and 8, ex at 16, with the sign at bit 63, f in bits
    1 to 30 and s at bit 0, bits 31 to 62 being zero unless ex is an
    infinity or a NaN, which has bit 62 set. One body, Lacc_scale,
@@ -2816,7 +2816,7 @@ L_int64_and_exp_of_da:
         // CIE's rule, the return address at rsp, holds at every
         // instruction but around Lfma_special's call, which says so
 
-/* da da_ln_of_log10(da x): x times ln 10, to 19 digits, see da_log.c */
+/* da da_ln_of_log10(da x): x times ln 10, to 19 digits, see log.c */
         .globl  _da_ln_of_log10
 L_da_ln_of_log10:
         .set    _da_ln_of_log10, L_da_ln_of_log10
@@ -2884,7 +2884,7 @@ Lreturn_x:
         movq    %rdi, %rax
         retq
 
-/* da da_radians_of_degrees(da x): x times π/180, see da_direct_deg.c */
+/* da da_radians_of_degrees(da x): x times π/180, see direct_deg.c */
         .globl  _da_radians_of_degrees
 
 L_da_radians_of_degrees:
@@ -2895,7 +2895,7 @@ L_da_radians_of_degrees:
         leal    6(%rsi), %edx           // t = 3
         jmp     Lmul_q64               // 8-bit offset
 
-/* da da_degrees_of_radians(da x): x times 180/π, see da_direct_deg.c */
+/* da da_degrees_of_radians(da x): x times 180/π, see direct_deg.c */
         .globl  _da_degrees_of_radians
 L_da_degrees_of_radians:
         .set    _da_degrees_of_radians, L_da_degrees_of_radians

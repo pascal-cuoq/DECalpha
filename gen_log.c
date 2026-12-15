@@ -1,7 +1,7 @@
-/* The fixed-point constants and the tables of da_log.c.
+/* The fixed-point constants and the tables of log.c.
 
    Prints on stdout the C source to paste over the generated block of
-   da_log.c, and a report on stderr. Qn denotes an integer standing for
+   log.c, and a report on stderr. Qn denotes an integer standing for
    its quotient by 2^n. The polynomial of the logarithms is Sollya's,
    which must be on the path. */
 #define _POSIX_C_SOURCE 200809L // popen
@@ -160,7 +160,7 @@ static void expm1_e_inverse(mpfr_ptr y, mpfr_srcptr u)
 /* 2 / ln 10 atanh(z) / z as a polynomial of degree 6 in z^2, for z
    from 0 to n / d, by Sollya's fpminimax for the relative error, its
    terms of degree 1 to 6 in Q65 and its constant term in Q128: in C,
-   highest degree first, exactly. ratio in da_log.c evaluates it below
+   highest degree first, exactly. ratio in log.c evaluates it below
    its value by t(z) at most, the truncations of u = z^2, of the
    argument of its tail and of the steps of that tail, and of the
    product, t being reckoned with the series of the tail: the target

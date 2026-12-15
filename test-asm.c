@@ -16,7 +16,7 @@
 
 #include <limits.h>
 #include "test-random.h"
-#include "da_internal.h" /* ulll and the functions of rounding */
+#include "internal.h" /* ulll and the functions of rounding */
 
 /* ---- the C, renamed ---- */
 
@@ -147,8 +147,8 @@ static da special_rand(void) {
                 : either_sign((da){INF + 1 + below(1 << 20)});
 }
 
-/* from 1e-10 to 1e4 or so, where the functions of da_direct_deg.c and
-   da_log.c compute rather than return a limit */
+/* from 1e-10 to 1e4 or so, where the functions of direct_deg.c and
+   log.c compute rather than return a limit */
 static da moderate(void) {
   return either_sign(normal_rand(between(BIAS - 26, BIAS - 12)));
 }
@@ -555,7 +555,7 @@ static void test_of_integer(long n) {
   }
 }
 
-/* the two functions of rounding of da_internal.h, whose arguments the
+/* the two functions of rounding of internal.h, whose arguments the
    public ones do not all reach */
 static void test_rounding(long n) {
   for (long i = 0; i < n; i++) {

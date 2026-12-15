@@ -1,6 +1,6 @@
-/* Random tests for da_direct_deg.c, da_direct_rad.c, da_inv_trig.c
-   and da_log.c, with MPFR as the oracle, for the compositions of
-   hyperbolic.c, and for the functions of da_compatibility.c that go
+/* Random tests for direct_deg.c, direct_rad.c, inv_trig.c
+   and log.c, with MPFR as the oracle, for the compositions of
+   hyperbolic.c, and for the functions of compatibility.c that go
    through long double, last, with MPFR in the place of <math.h> too.
    These functions are not correctly rounded: each documents a bound on
    its error, in units in the last place of the exact result, which is
@@ -31,11 +31,11 @@
    representation of +inf as DECADE_LO 10^113 gives the last interval,
    and an exact result beyond it has the position of +inf.
 
-   Build: cc -std=c11 -O2 test-math-random.c dec-alpha.o da_printing.o
-             da_direct_deg.o da_direct_rad.o da_inv_trig.o da_trig.o
-             da_log.o hyperbolic.o da_compatibility-test.o -lmpfr
+   Build: cc -std=c11 -O2 test-math-random.c dec-alpha.o printing.o
+             direct_deg.o direct_rad.o inv_trig.o trig.o
+             log.o hyperbolic.o compatibility-test.o -lmpfr
              -lgmp -lm
-          with either build of the library, and da_compatibility.c
+          with either build of the library, and compatibility.c
           compiled with -DDA_TEST_MATH; with -DDA_BINARY_FP_DOUBLE
           for both, the functions that go through long double alone,
           with double instead
@@ -48,7 +48,7 @@
 #include <mpfr.h>
 #include "test-random.h"
 #include "hyperbolic.h"
-#include "da_compatibility.h"
+#include "compatibility.h"
 
 #define E15 UINT64_C(1000000000000000)
 #define E16 (10 * E15)
@@ -1406,8 +1406,8 @@ static da arg_atanh(void) {
 
 /* ---- the tests ---- */
 
-/* whether da_direct_deg.c, da_direct_rad.c, da_inv_trig.c,
-   da_log.c and dec-alpha.c, whose da_mul_q64 rounds for
+/* whether direct_deg.c, direct_rad.c, inv_trig.c,
+   log.c and dec-alpha.c, whose da_mul_q64 rounds for
    da_degrees_of_radians and da_radians_of_degrees, were built with
    the inexact flag: main probes the library. */
 static int inexact_deg, inexact_radians, inexact_inv, inexact_log,
@@ -1453,7 +1453,7 @@ static const struct fn {
 /* The functions of hyperbolic.c, with the bounds hyperbolic.h gives,
    the largest errors found, rounded up. Their inexact flag is that of
    the operations of the library they call, which are in the files
-   built with it or not together, da_log.c among them. */
+   built with it or not together, log.c among them. */
 static const struct fn hyp[] = {
   {"sinh", da_sinh, o_sinh, arg_sinh, 3.3, &inexact_log},
   {"cosh", da_cosh, o_cosh, arg_cosh, 1.6, &inexact_log},
@@ -1746,20 +1746,20 @@ static void section_powr(long count) {
 
 /* ---- the functions that go through long double ----
 
-   The two conversions of da_compatibility.c, da_erf and da_tgamma
+   The two conversions of compatibility.c, da_erf and da_tgamma
    compute in binary_fp, long double or double, with POW, ERF, TGAMMA
    and SIN, powl, erfl, tgammal and sinl of <math.h> or pow, erf,
    tgamma and sin. C bounds the error of none of these four, and a
    long double has 53, 64 or 113 bits: the results are those of one
    C library on one processor, and so would be the errors measured
-   here. So da_compatibility.c, compiled with DA_TEST_MATH, calls
+   here. So compatibility.c, compiled with DA_TEST_MATH, calls
    pow_mpfr, erf_mpfr, tgamma_mpfr and sin_mpfr in their place,
    which this program defines, correctly rounded by MPFR.
    The results then depend on the significand of binary_fp alone,
-   and so do the bounds of da_compatibility.h, which assume four
+   and so do the bounds of compatibility.h, which assume four
    such functions: these sections check them, for 53 bits too in
    test-math-random-double, built with DA_BINARY_FP_DOUBLE. Nothing
-   here tells what the functions of da_compatibility.c make of an
+   here tells what the functions of compatibility.c make of an
    actual <math.h>. fma, ilogb, llrint and ldexp stay the library's:
    IEC 60559 leaves them no error to have, and MPFR's would only be
    slower, for fewer arguments checked in the same time. */
@@ -1811,7 +1811,7 @@ binary_fp pow_mpfr(binary_fp x, binary_fp y) {
 
 /* What a rounding to the significand of a binary_fp costs at most
    in ULPs of a da, 2^-FP_MANT_DIG of a result of up to HI + 1/2
-   ULPs, 4.0032e16, and the bound of da_compatibility.h for n of
+   ULPs, 4.0032e16, and the bound of compatibility.h for n of
    them. */
 #define LD_ROUNDING (4.0032e16 * (FP_EPSILON / 2))
 #define LD_BOUND(n) (0.55 + (n) * LD_ROUNDING)
@@ -1833,7 +1833,7 @@ binary_fp pow_mpfr(binary_fp x, binary_fp y) {
 
    Errors with MPFR in the place of <math.h>, as all of these
    sections: they are here for the bounds to be checked where they
-   are nearest, and tell nothing of a build of da_compatibility.c. */
+   are nearest, and tell nothing of a build of compatibility.c. */
 static const struct known {
   int mant_dig;
   binary_fp of_ld;
@@ -2044,7 +2044,7 @@ static da arg_tgamma(void) {
   }
 }
 
-/* da_erf and da_tgamma, with the bounds of da_compatibility.h, for 6
+/* da_erf and da_tgamma, with the bounds of compatibility.h, for 6
    and 15 roundings of a long double. Their inexact flag tells
    nothing, as the header says, and is not looked at. */
 static const struct fn ld[] = {
@@ -2074,8 +2074,8 @@ int main(int argc, char **argv) {
   da_inexact = 0;
   da_div(two, da_of_uint64(3));
   inexact_arith = da_inexact;
-  printf("seed %" PRIu64 ", inexact flag %s in da_direct_deg.c, %s in "
-         "da_direct_rad.c, %s in da_inv_trig.c, %s in da_log.c, %s in "
+  printf("seed %" PRIu64 ", inexact flag %s in direct_deg.c, %s in "
+         "direct_rad.c, %s in inv_trig.c, %s in log.c, %s in "
          "dec-alpha.c\n", seed,
          inexact_deg ? "on" : "off", inexact_radians ? "on" : "off",
          inexact_inv ? "on" : "off", inexact_log ? "on" : "off",

@@ -16,7 +16,7 @@
    and std::format's formatting, where the library has std::format,
    are those of a floating type. The stream operators, std::format,
    to_string and to_chars need dec-alpha-cpp.cpp, ldexp, fmod, pow,
-   nextafter, erf and tgamma da_compatibility.c, and sinh, cosh, tanh,
+   nextafter, erf and tgamma compatibility.c, and sinh, cosh, tanh,
    asinh, acosh and atanh hyperbolic.c. */
 
 #include <climits>
@@ -27,7 +27,7 @@
 #include <string>
 #include <type_traits>
 #include "dec-alpha.h"
-#include "da_compatibility.h"
+#include "compatibility.h"
 #include "hyperbolic.h"
 #ifdef __cpp_impl_three_way_comparison
 #  include <compare>
@@ -334,7 +334,7 @@ template <> struct hash<da> {
 /* The functions of <cmath> that DEC α has, which argument-dependent
    lookup finds where generic code calls them after using std::sqrt
    and the like, each the function of dec-alpha.h,
-   da_compatibility.h or hyperbolic.h of the same meaning.
+   compatibility.h or hyperbolic.h of the same meaning.
    IEEE 754's minimum and maximum, which return a NaN operand, take
    C23's names fminimum and fmaximum, fmin and fmax returning the
    other operand. nextup, nextdown, exp10, exp10m1, log10p1, powr,

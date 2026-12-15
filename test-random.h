@@ -215,7 +215,7 @@ static inline int64_t y_rand(void) {
   return coin() ? a : -a;
 }
 
-/* An accumulator of any content, white-box, as da_acc.c lays it out:
+/* An accumulator of any content, white-box, as acc.c lays it out:
    m zero, small, of any width, next to 2^128 / 5, the bound of an m
    that can be multiplied by 5, or next to 2^128; the field f at
    either end or anywhere a sum of products puts it; the sticky bit

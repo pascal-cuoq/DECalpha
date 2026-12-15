@@ -6,8 +6,8 @@
    4.0032E128, with the signed zeros, the infinities and the NaNs of
    IEEE 754. The operations and the conversions return the value
    nearest to the exact result, ties to even, unless they take a
-   rounding mode; the functions of da_direct_deg.c, da_direct_rad.c,
-   da_inv_trig.c and da_log.c are within the bounds given with them.
+   rounding mode; the functions of direct_deg.c, direct_rad.c,
+   inv_trig.c and log.c are within the bounds given with them.
    An operation with NaN operands returns the first unchanged. Values
    are passed and returned by value, the only state is the inexact
    flag at the end, and only da_asprintf allocates. */
@@ -447,7 +447,7 @@ int da_asprintf(char **strp, const char *fmt, da x);
    value on success, EOF on a write error. */
 int da_print(da x);
 
-/* Sine and cosine of an angle in degrees, in da_direct_deg.c. The argument
+/* Sine and cosine of an angle in degrees, in direct_deg.c. The argument
    is reduced exactly, so the results of the angles that are exact in
    degrees are as expected: da_sind(180) is 0, da_cosd(90) is 0 and
    da_sind(30) is 0.5. Both return NaN for an infinite argument and
@@ -474,7 +474,7 @@ da_pair da_sincosd(da x);
    or infinite for an argument of the form 45*n. */
 da da_tand(da x);
 
-/* The inverse functions, in degrees, in da_inv_trig.c: IEEE 754's
+/* The inverse functions, in degrees, in inv_trig.c: IEEE 754's
    atan2Pi, asinPi and acosPi times 180, within 0.505, 0.507 and 0.507
    unit in the last place of the exact value. da_atan2d(y, x) is the
    angle of the point (x, y), from -180 to 180, with the sign of y even
@@ -490,7 +490,7 @@ da da_atan2d(da y, da x);
 da da_asind(da x);
 da da_acosd(da x);
 
-/* The same in radians, in da_inv_trig.c, with one rounding:
+/* The same in radians, in inv_trig.c, with one rounding:
    da_atan2(y, x), from -π to π, and da_atan(x), which is
    da_atan2(x, 1), within 0.505 unit in the last place of the exact
    value, and da_asin and da_acos within 0.507. Their zeros, signs and
@@ -509,7 +509,7 @@ da da_asin(da x);
 da da_acos(da x);
 
 /* x radians in degrees, for the functions above and small angles,
-   and x degrees in radians, for their results, in da_direct_deg.c, both
+   and x degrees in radians, for their results, in direct_deg.c, both
    within 0.501 unit in the last place of the exact value. The
    inexact flag is raised unless x is a zero, an infinity or NaN, π
    being irrational, when dec-alpha.c is built to raise it. */
@@ -517,7 +517,7 @@ da da_degrees_of_radians(da x);
 da da_radians_of_degrees(da x);
 
 /* Sine, cosine and tangent of an angle in radians, in
-   da_direct_rad.c, for every finite argument, reduced by a
+   direct_rad.c, for every finite argument, reduced by a
    multiple of π/2 with 2/π to as many bits as the largest arguments
    need: da_sin and da_cos within 0.508 unit in the last place of the
    exact value, and da_tan within 0.516. All three return NaN for an
@@ -535,7 +535,7 @@ da da_tan(da x);
    da_tan_medrange return what da_sin, da_cos and da_tan do, bit for
    bit, and raise the inexact flag as they do; from it on, the
    infinities included, they return NaN without raising it, and a
-   NaN argument as it is. da_direct_rad.c compiled
+   NaN argument as it is. direct_rad.c compiled
    without DA_RAD_FULLRANGE, which the Makefile defines, has only
    these three, and leaves out all the rows of its reduction but the
    first two: 1512 bytes. */
@@ -543,7 +543,7 @@ da da_sin_medrange(da x);
 da da_cos_medrange(da x);
 da da_tan_medrange(da x);
 
-/* Ten to the power x and the logarithm in base ten, in da_log.c,
+/* Ten to the power x and the logarithm in base ten, in log.c,
    both within 0.501 unit in the last place of the exact value. Base
    ten makes the reduction of the argument exact, and so are the results
    that can be: da_exp10 of an integer n from -142 to 128 is 10^n,
@@ -556,7 +556,7 @@ da da_tan_medrange(da x);
 da da_exp10(da x);
 da da_log10(da x);
 
-/* e to the power x, IEEE 754's exp, in da_log.c, within 0.501 unit in
+/* e to the power x, IEEE 754's exp, in log.c, within 0.501 unit in
    the last place of the exact value: 10^y for y = x log10 e, which
    takes x to 118 bits. da_exp(0) is 1, and every other result is
    inexact, e^x being irrational for any rational x but 0. da_exp
@@ -565,7 +565,7 @@ da da_log10(da x);
    that raises it, is raised unless x is a zero, an infinity or NaN. */
 da da_exp(da x);
 
-/* 10^x - 1, IEEE 754's exp10m1, in da_log.c, the inverse of
+/* 10^x - 1, IEEE 754's exp10m1, in log.c, the inverse of
    da_log10p1, within 0.503 unit in the last place of the exact value.
    10^x is not rounded before 1 is taken off, so that the result is as
    precise next to 0 as elsewhere: da_exp10m1(1e-20) is
@@ -576,7 +576,7 @@ da da_exp(da x);
    unless x is one of these integers or values. */
 da da_exp10m1(da x);
 
-/* e^x - 1, IEEE 754's expm1, in da_log.c, within 0.502 unit in the
+/* e^x - 1, IEEE 754's expm1, in log.c, within 0.502 unit in the
    last place of the exact value. e^x is not rounded before 1 is taken
    off, so that the result is as precise next to 0 as elsewhere:
    da_expm1(1e-10) is 1.00000000005e-10. A zero is returned unchanged,
@@ -586,7 +586,7 @@ da da_exp10m1(da x);
    unless x is a zero, an infinity or NaN. */
 da da_expm1(da x);
 
-/* log10(1 + x), IEEE 754's log10p1, in da_log.c, within 0.501 unit in
+/* log10(1 + x), IEEE 754's log10p1, in log.c, within 0.501 unit in
    the last place of the exact value. 1 + x is not rounded, so that
    the result is as precise next to 0 as elsewhere: da_log10p1(1e-20)
    is 4.342944819032518e-21. It is exact where 1 + x is a power of ten,
@@ -596,7 +596,7 @@ da da_expm1(da x);
    is a power of ten or x one of these values. */
 da da_log10p1(da x);
 
-/* The natural logarithm, IEEE 754's log, in da_log.c, within 0.501
+/* The natural logarithm, IEEE 754's log, in log.c, within 0.501
    unit in the last place of the exact value: the logarithm in base
    ten of da_log10, multiplied by ln 10 before it is rounded.
    da_log(1) is +0, and every other result is inexact, ln x being
@@ -606,7 +606,7 @@ da da_log10p1(da x);
    an infinity or NaN. */
 da da_log(da x);
 
-/* ln(1 + x), IEEE 754's logp1 and C's log1p, in da_log.c, within
+/* ln(1 + x), IEEE 754's logp1 and C's log1p, in log.c, within
    0.501 unit in the last place of the exact value. 1 + x is not
    rounded, so that the result is as precise next to 0 as elsewhere:
    da_log1p(1e-10) is 9.9999999995e-11. A zero is returned unchanged,
@@ -615,7 +615,7 @@ da da_log(da x);
    unless x is a zero, -1, an infinity or NaN. */
 da da_log1p(da x);
 
-/* x times ln 10, in da_log.c, within 0.501 unit in the last place of
+/* x times ln 10, in log.c, within 0.501 unit in the last place of
    the exact value: for a logarithm x in base ten, the natural one.
    da_ln_of_log10(da_log10(x)) is ln x within 1.66 units in the last
    place, and da_ln_of_log10(da_log10p1(x)) ln(1 + x) as well: the
@@ -626,7 +626,7 @@ da da_log1p(da x);
    an infinity or NaN, when dec-alpha.c is built to raise it. */
 da da_ln_of_log10(da x);
 
-/* (1 + x)^n, IEEE 754's compound, in da_log.c, within 0.509 unit in
+/* (1 + x)^n, IEEE 754's compound, in log.c, within 0.509 unit in
    the last place of the exact value: what a unit grows to in n
    periods at the rate x, or was -n periods before when n is
    negative. The results that are DEC α values are exact, such as
@@ -638,7 +638,7 @@ da da_ln_of_log10(da x);
    negative, and for x = +inf the reverse. */
 da da_compound(da x, int32_t n);
 
-/* x^y for x >= 0, IEEE 754's powr, in da_log.c, the power of ten of
+/* x^y for x >= 0, IEEE 754's powr, in log.c, the power of ten of
    y log10 x, within 0.505 unit in the last place of the exact value.
    The results that are DEC α values are exact, such as
    da_powr(6.25, 1.5), 15.625, and da_powr(0.0016, -0.25), 5, and the
@@ -651,7 +651,7 @@ da da_compound(da x, int32_t n);
    infinite, as the sign of y log10 x tells. -0 is a zero like +0. */
 da da_powr(da x, da y);
 
-/* The n-th root of x, x^(1/n), IEEE 754's rootn, in da_log.c, the
+/* The n-th root of x, x^(1/n), IEEE 754's rootn, in log.c, the
    power of ten of log10(x) / n, within 0.501 unit in the last place
    of the exact value. The results that are DEC α values are exact,
    such as da_rootn(8, 3), 2, da_rootn(-0.001, 3), -0.1, and
@@ -664,10 +664,10 @@ da da_powr(da x, da y);
    + when n is even. */
 da da_rootn(da x, int32_t n);
 
-/* The cube root of x, C's cbrt, in da_log.c: da_rootn(x, 3). */
+/* The cube root of x, C's cbrt, in log.c: da_rootn(x, 3). */
 da da_cbrt(da x);
 
-/* (1 + x)^(1/n) - 1, in da_log.c, within 0.503 unit in the last place
+/* (1 + x)^(1/n) - 1, in log.c, within 0.503 unit in the last place
    of the exact value: the rate at which a unit grows to 1 + x in n
    periods, da_compound of it and n being 1 + x. Neither 1 + x nor the
    root is rounded, so that the result is as precise next to 0 as
@@ -688,7 +688,7 @@ da da_rootnm1(da x, int32_t n);
    that cares clears it before a computation and reads it after. Raising
    it is a compile-time option of each file: dec-alpha.c compiled with
    DA_INEXACT defined raises it in the operations and the conversions,
-   and da_printing.c compiled with DA_INEXACT_PRINTF defined raises it
+   and printing.c compiled with DA_INEXACT_PRINTF defined raises it
    when the precision of da_snprintf and da_asprintf drops nonzero
    digits. Otherwise the library never touches it. In C++, it is
    declared __thread rather than thread_local, which would make every

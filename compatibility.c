@@ -1,12 +1,12 @@
 /* Functions of C's <math.h> built from those of DEC α, declared in
-   da_compatibility.h. None raises the inexact flag itself: the
+   compatibility.h. None raises the inexact flag itself: the
    functions they call do, and one object serves both builds of the
    library. For those that go through long double, that is
    da_of_int64_and_exp alone, on an m that is rounded already: the
    flag tells nothing of them, as the header says. */
 #include <math.h>
-#include "da_internal.h"
-#include "da_compatibility.h"
+#include "internal.h"
+#include "compatibility.h"
 
 #define ONE DA_R(1, 0)
 

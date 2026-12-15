@@ -1,7 +1,7 @@
 # Conversion to and from `long double`
 
 Functions `da_of_long_double_approx` and `long_double_of_da_approx`
-are provided in `da_compatibility.c`. They are members of a set of
+are provided in `compatibility.c`. They are members of a set of
 functions that make heavy use of pre-processing so that, at the time
 of testing them, all the host `long double` functions whose results
 could vary are replace with MPFR-based test doubles. These functions

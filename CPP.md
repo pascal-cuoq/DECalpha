@@ -25,7 +25,7 @@ formats as a floating type does, `{:.2f}`, `{:>10}` or `{:+e}`, and
 writes it, or with `fixed` or `scientific` the exact value in that
 style, or with a precision what `printf` writes. These need
 `dec-alpha-cpp.cpp`, `ldexp`, `fmod`, `pow`, `nextafter`, `erf` and
-`tgamma`, below, `da_compatibility.c`, and `sinh`, `cosh`, `tanh`,
+`tgamma`, below, `compatibility.c`, and `sinh`, `cosh`, `tanh`,
 `asinh`, `acosh` and `atanh`, below too, `hyperbolic.c`.
 
 Generic code works with `da` as with `double`: `std::numeric_limits`
@@ -52,7 +52,7 @@ whatever their values, and `cbrt`, `fmod`, exact, `pow`, which unlike
 `powr` takes a negative x to an integer power, `isnormal` and
 `fpclassify` are there too, and `erf` and `tgamma`, which go through
 `long double`, so that their accuracy depends on the C library, as
-`da_compatibility.h` says. From C++20 on, `std::strong_order` orders
+`compatibility.h` says. From C++20 on, `std::strong_order` orders
 `da` values by IEEE 754's totalOrder, as it orders `double` values.
 `sin`, `cos`, `tan`, `asin`, `acos`, `atan` and `atan2` take or
 return radians, as in `<cmath>`; the trigonometric functions in

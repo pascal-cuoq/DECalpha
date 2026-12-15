@@ -1,4 +1,4 @@
-/* Random tests for dec-alpha.c and da_compatibility.c, with GMP
+/* Random tests for dec-alpha.c and compatibility.c, with GMP
    rationals as the oracle. Every result of the library is compared
    with the correct rounding of the exact rational result, which the
    function nearest() computes from the format's definition alone,
@@ -12,8 +12,8 @@
    test. The fixed tests, with expected results written by hand, are
    in test-fixed.c.
 
-   Build: cc -std=c11 -O2 test-random.c dec-alpha.o da_printing.o
-             da_log.o da_acc.o da_compatibility.o -lgmp
+   Build: cc -std=c11 -O2 test-random.c dec-alpha.o printing.o
+             log.o acc.o compatibility.o -lgmp
           with either build of the library
    Usage: ./test-random [seed] [count]
           (defaults: the time in seconds since 1970, and 2000) */
@@ -22,9 +22,9 @@
 #include <math.h>
 #include <string.h>
 #include "test-random.h"
-#include "da_compatibility.h"
+#include "compatibility.h"
 
-/* internal to the library, declared in da_internal.h, whose other names
+/* internal to the library, declared in internal.h, whose other names
    would clash with those of the oracle */
 da da_of_uint64_and_biased_exp(uint64_t i, int exp, uint64_t sign);
 
@@ -383,7 +383,7 @@ static int64_t o_int64_of_da(da dx, int e, int mode) {
 
 /* ---- reporting ---- */
 
-/* whether dec-alpha.c and da_printing.c were built with the inexact flag:
+/* whether dec-alpha.c and printing.c were built with the inexact flag:
    main probes the library. If so, the flag must be raised exactly when the
    oracle raises its own, and otherwise it must never be touched. */
 static int inexact_arith, inexact_printf;
@@ -1592,7 +1592,7 @@ static void test_acc_sum(long n) {
   mpq_clears(sum, q, t, big, tol, NULL);
 }
 
-/* The accumulator as da_acc.c lays it out, white-box: the sign, the
+/* The accumulator as acc.c lays it out, white-box: the sign, the
    exponent field f = E + 284, the sticky bit s and m. */
 typedef struct { int neg, f, s; mpz_t m; } acc_parts;
 static mpz_t q_num_tmp;
@@ -1605,7 +1605,7 @@ static void acc_decode(acc_parts *p, const da_acc *a) {
 }
 
 /* whether two fractions meet in the addition of a to r, by the rules
-   of da_acc.c: the coarser operand is scaled up by 10^k, k <= d being
+   of acc.c: the coarser operand is scaled up by 10^k, k <= d being
    the largest with 10^k <= 2^(127-w) for its bit width w, unless it is
    inexact, and the finer one is divided by the rest of the gap d. r
    is the coarser one when the units are equal, whose sign is put in
@@ -2132,7 +2132,7 @@ static void section(const char *name, void (*f)(long), long n) {
   printf("%-16s %8ld checks %6ld ties\n", name, checks - c, ties - t);
 }
 
-/* ---- da_compatibility.c ---- */
+/* ---- compatibility.c ---- */
 
 /* x * 2^n from the exact rational. Beyond ±1000, a nonzero result is
    infinite or zero whatever x is, as it already is at ±1000: 10^-142
@@ -2314,7 +2314,7 @@ int main(int argc, char **argv) {
               da_of_uint64_and_exp(5, -1));
   inexact_printf = da_inexact;
   printf("seed %" PRIu64 ", inexact flag %s in dec-alpha.c, %s in "
-         "da_printing.c\n", seed, inexact_arith ? "on" : "off",
+         "printing.c\n", seed, inexact_arith ? "on" : "off",
          inexact_printf ? "on" : "off");
   section("roundtrip", test_roundtrip, n);
   section("of_uint64", test_of_uint64, n);

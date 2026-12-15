@@ -162,7 +162,7 @@ static inline int unpack(uint64_t r, uint64_t *m) {
   return e;
 }
 
-/* The ex of a da_acc, the accumulator of da_acc.c, holding A 10^E:
+/* The ex of a da_acc, the accumulator of acc.c, holding A 10^E:
    the sign at bit 63, as in a da, the field f = E + ACC_BIAS in bits
    1 to 30, and the sticky bit s at bit 0, or the infinity or NaN
    itself, m being then ignored, which (ex & ~SIGN_MASK) >=

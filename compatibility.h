@@ -2,7 +2,7 @@
 #define DA_COMPATIBILITY_H
 
 /* Functions of C's <math.h> that dec-alpha.h has no counterpart of,
-   built in da_compatibility.c from those it has, for a program written
+   built in compatibility.c from those it has, for a program written
    for double that takes DEC α as its number type, and for the
    functions of the same names in dec-alpha.hpp. Their zeros,
    infinities and NaNs are those of C's Annex F, a NaN argument being

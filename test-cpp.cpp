@@ -5,17 +5,17 @@
    on, which needs the library objects that raise the inexact flag.
 
    Build: c++ -std=c++14 test-cpp.cpp dec-alpha-cpp.o
-             da_compatibility.o hyperbolic.o dec-alpha.o x86-64.o
-             da_printing.o
-             da_direct_deg.o da_direct_rad.o da_inv_trig.o da_trig.o
-             da_log.o da_acc.o
+             compatibility.o hyperbolic.o dec-alpha.o x86-64.o
+             printing.o
+             direct_deg.o direct_rad.o inv_trig.o trig.o
+             log.o acc.o
           and with -std=c++20 for <=>, with the objects that raise
           the inexact flag for da_exactly: c++ -std=c++20
-             test-cpp.cpp dec-alpha-cpp.o da_compatibility.o
-             hyperbolic.o dec-alpha-inexact.o da_printing-inexact.o
-             da_direct_deg-inexact.o da_direct_rad-inexact.o
-             da_inv_trig-inexact.o da_trig.o da_log-inexact.o
-             da_acc-inexact.o
+             test-cpp.cpp dec-alpha-cpp.o compatibility.o
+             hyperbolic.o dec-alpha-inexact.o printing-inexact.o
+             direct_deg-inexact.o direct_rad-inexact.o
+             inv_trig-inexact.o trig.o log-inexact.o
+             acc-inexact.o
           as make test-cpp14 and test-cpp20 do. With
           -DBAD_LITERAL=l, the literal l_da must fail to compile with
           a message from the static assertions of _da, and with

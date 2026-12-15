@@ -11,7 +11,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "da_internal.h"
+#include "internal.h"
 
 /* The inexact flag, raised by the rounding to the precision when this
    file is compiled with DA_INEXACT_PRINTF defined, untouched otherwise: */

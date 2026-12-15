@@ -39,8 +39,8 @@ The command `make check` builds and runs four test programs:
     the two values nudged slightly either way.
 
   - `test-math-random.c` measures the error of the functions of
-    `da_direct_deg.c`, `da_direct_rad.c`, `da_inv_trig.c` and
-    `da_log.c` against MPFR at 256 bits. It requires MPFR and GMP,
+    `direct_deg.c`, `direct_rad.c`, `inv_trig.c` and
+    `log.c` against MPFR at 256 bits. It requires MPFR and GMP,
     and takes the arguments of `test-random`. It prints for each
     function the largest error it met and the argument that produced
     it. Errors must stay within the bound that `dec-alpha.h` documents
@@ -48,18 +48,18 @@ The command `make check` builds and runs four test programs:
     those of the exact result.
 
     Its last sections are for the two conversions of
-    `da_compatibility.c`, `da_erf` and `da_tgamma`, which compute in
+    `compatibility.c`, `da_erf` and `da_tgamma`, which compute in
     `long double` with `powl`, `erfl`, `tgammal` and `sinl`. For
-    this test, `da_compatibility.c` is compiled with `DA_TEST_MATH`
+    this test, `compatibility.c` is compiled with `DA_TEST_MATH`
     and calls `pow_mpfr`, `erf_mpfr`, `tgamma_mpfr` and `sin_mpfr`
     instead, which the test defines, correctly rounded by MPFR, so
     that the results depend on the width of the significand of
     `long double` alone, and checks the bounds that
-    `da_compatibility.h` gives under that assumption. Both files
+    `compatibility.h` gives under that assumption. Both files
     compiled with `DA_BINARY_FP_DOUBLE` make
     `test-math-random-double`, which runs these sections alone with
     `double` for `long double`, the type `binary_fp` of
-    `da_compatibility.h`: 53 bits on a machine where `long double`
+    `compatibility.h`: 53 bits on a machine where `long double`
     has more. With the
     functions of an actual `<math.h>`, the results change from one
     C library to the next, and are not tested. The largest errors
@@ -162,8 +162,8 @@ The command `make check` builds and runs four test programs:
     every global name, defined or referenced, prefixed by `ref_`: both
     versions link into one program, and the C calls only the C. Every
     function of `x86-64.S`, the two rounding functions of
-    `da_internal.h` it defines included, and every function of
-    `da_direct_deg.c`, `da_inv_trig.c` and `da_log.c`, which call it,
+    `internal.h` it defines included, and every function of
+    `direct_deg.c`, `inv_trig.c` and `log.c`, which call it,
     must return the result of the C bit for bit, NaN payloads and
     signs of zero included, `strtoda` the same end pointer and
     `da_to_string` the same bytes.
@@ -270,7 +270,7 @@ for the scaling it needs.
     conversions down to about -30000, but the underflow test turns
     everything below -35 into zero before the exponent is used.
 
-  - `da_of_uint64_and_biased_exp`, declared in `da_internal.h`, is
+  - `da_of_uint64_and_biased_exp`, declared in `internal.h`, is
     effectively a fourth front-end for `da_round`. It is the fast path
     of `da_of_uint64`, so it has to accept arbitrary `uint64_t`
     integers, but only the exponents of the representation: the public

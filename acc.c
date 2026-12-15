@@ -2,7 +2,7 @@
    of two da and sums of them, rounded once at the exits.
 
    ex, the sign, the field f = E + ACC_BIAS and the sticky bit s, or
-   an infinity or a NaN, is described in da_internal.h.
+   an infinity or a NaN, is described in internal.h.
 
    The pair (m, s) stands for the exact value v in units of 10^E: v is
    m when s is 0, and m < v < m + 1 when s is 1. An addition aligns its
@@ -21,7 +21,7 @@
    an accumulator made inexact by an addition has 36.9 digits or more,
    and is rounded to 17; da_acc_half and da_acc_times5 take 0.3 digit
    from an inexact one at each call. */
-#include "da_internal.h"
+#include "internal.h"
 
 /* the field at which E overflows to an infinity */
 #define EXPONENT_EX_CAP (1 << 30)

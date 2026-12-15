@@ -1,5 +1,5 @@
-#ifndef HYPERBOLIC_H
-#define HYPERBOLIC_H
+#ifndef DA_HYPERBOLIC_H
+#define DA_HYPERBOLIC_H
 
 /* The hyperbolic functions and their inverses, composed in
    hyperbolic.c from the functions of DEC α, which has none of them:
