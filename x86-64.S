@@ -202,7 +202,34 @@ da_ilogb:
    consecutive values; m + 1, the smallest subnormal of the sign of m,
    when x' is a zero, which x + 1 is already for x' = +0; and x for x'
    NaN or +inf. Branch-free: a branch on the sign would mispredict on
-   a mix of signs. */
+   a mix of signs. da_pred sets m in r9 and jumps to da_succ's body.
+   With DA_SUCC_OVERLAP, m is bit 0 of r9 shifted to bit 63 instead,
+   and da_pred runs into da_succ without a jump: its movabsq to r9
+   takes as its immediate the 8 bytes of da_succ's entry, whose first
+   byte, the f3 of endbr64, makes r9 odd, while da_succ's own entry
+   makes r9 0. The ds prefix makes that entry 8 bytes. The same bytes
+   thus decode two ways, which the uop cache holds one at a time:
+   called in turn, da_succ and da_pred run from the legacy decoders,
+   a cycle or two slower each than with the jmp, for 3 bytes less.
+   The nopl before da_pred, after the retq above, keeps da_succ's
+   body and all that follows where the jmp version has them, so that
+   the two versions differ only in their entries: delete it to gain
+   the 3 bytes. */
+#ifdef DA_SUCC_OVERLAP
+        nopl    (%rax)                  // 3 bytes, the layout of the jmp
+        .globl  da_pred
+        .type   da_pred, @function
+da_pred:
+        endbr64
+        .byte   0x49, 0xb9              // movabsq $imm64, %r9
+
+        .globl  da_succ
+        .type   da_succ, @function
+da_succ:
+        endbr64
+        ds xorl %r9d, %r9d
+        shlq    $63, %r9                // m
+#else
         .globl  da_pred
         .type   da_pred, @function
 da_pred:
@@ -217,7 +244,7 @@ da_succ:
         endbr64
         xorl    %r9d, %r9d
 .Lsucc:
-        // r9 = m
+#endif
         movabsq $2 * INFINITY, %rcx
         movq    %rdi, %rdx
         xorq    %r9, %rdx               // x'
