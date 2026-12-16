@@ -46,6 +46,22 @@
 #include <math.h>
 #include <stdio.h> /* before mpfr.h, which then declares mpfr_printf */
 #include <mpfr.h>
+
+#if MPFR_VERSION < MPFR_VERSION_NUM(4,1,0)
+/* mpfr_cmpabs_ui appeared in MPFR 4.1.0. */
+static int mpfr_cmpabs_ui(mpfr_srcptr x, unsigned long u)
+{
+  mpfr_t t;
+  int r;
+  if (mpfr_nan_p(x))
+    return mpfr_cmp_ui(x, u); /* 0 and the erange flag, as in 4.1.0 */
+  mpfr_init2(t, mpfr_get_prec(x));
+  mpfr_abs(t, x, MPFR_RNDN); /* exact at the same precision */
+  r = mpfr_cmp_ui(t, u);
+  mpfr_clear(t);
+  return r;
+}
+#endif
 #include "test-random.h"
 #include "hyperbolic.h"
 #include "compatibility.h"
@@ -1519,15 +1535,16 @@ static void check(const struct fn *f, da x, da got, int flag,
 
 static void report(const char *name, long n, double bound,
                    struct worst w) {
-  printf("%-9s %7ld checks, bound %.3f, worst %.5f at 0x%016" PRIx64
-         " = ", name, n, bound, w.err, w.at.r);
+  printf("%-9s %7ld checks, bound %.3f\n", name, n, bound);
+  printf("          worst    %8.5f ULP at 0x%016" PRIx64 " = ", w.err,
+         w.at.r);
   da_print(w.at);
   puts("");
 }
 
 /* the line of the largest relative error, which the caller ends */
 static void report_rel(struct worst w) {
-  printf("          relative %.5f u at 0x%016" PRIx64 " = ", w.rel,
+  printf("          relative %8.5f u   at 0x%016" PRIx64 " = ", w.rel,
          w.rel_at.r);
   da_print(w.rel_at);
 }
@@ -1665,7 +1682,7 @@ static void section_n(const struct fn_n *f, long count) {
   report(f->fn.name, count, f->fn.bound, w);
   printf("          with n = %" PRId32 "\n", wn);
   report_rel(w);
-  printf(", with n = %" PRId32 "\n", rn);
+  printf("\n          with n = %" PRId32 "\n", rn);
 }
 
 /* the functions of a y and an x, da_atan2d and da_atan2 */
@@ -1705,7 +1722,7 @@ static void section_atan2(const struct fn_yx *f, long count) {
   da_print(wx);
   printf(" = 0x%016" PRIx64 "\n", wx.r);
   report_rel(w);
-  printf(", with x = ");
+  printf("\n          with x = ");
   da_print(rwx);
   printf(" = 0x%016" PRIx64 "\n", rwx.r);
 }
@@ -1739,7 +1756,7 @@ static void section_powr(long count) {
   da_print(wy);
   printf(" = 0x%016" PRIx64 "\n", wy.r);
   report_rel(w);
-  printf(", with y = ");
+  printf("\n          with y = ");
   da_print(rwy);
   printf(" = 0x%016" PRIx64 "\n", rwy.r);
 }
@@ -1860,11 +1877,13 @@ static const struct known *known(void) {
    it does not hold allows one long double further. Zeros and
    infinities keep their signs, a NaN gives a NaN, and
    da_of_long_double_approx must give x back from a significand of
-   64 bits or more, and DA_R_NAN for a NaN from any. */
+   64 bits or more, and DA_R_NAN for a NaN from any. The count of
+   long doubles is the check; the worst is reported as the others
+   are, in ULPs of a long double, which ties far less often. */
 static void section_to_ld(long n) {
   mpfr_t y, r, t;
   mpz_t z;
-  int worst = 0;
+  double worst = 0;
   da at = {0};
   mpfr_init2(y, PREC);
   mpfr_inits2(FP_MANT_DIG, r, t, (mpfr_ptr)0);
@@ -1896,7 +1915,16 @@ static void section_to_ld(long n) {
         mpfr_nexttoward(r, t);
         steps++;
       }
-      if (steps > worst) worst = steps, at = x;
+      if (l != 0 && !is_inf(x.r)) {
+        /* |l - x| in ULPs of a long double of the magnitude of x */
+        mpfr_t d;
+        mpfr_init2(d, PREC);
+        mpfr_sub(d, t, y, MPFR_RNDN);
+        mpfr_mul_2si(d, d, FP_MANT_DIG - mpfr_get_exp(y), MPFR_RNDN);
+        double err = fabs(mpfr_get_d(d, MPFR_RNDN));
+        mpfr_clear(d);
+        if (err > worst) worst = err, at = x;
+      }
       if (steps > may) why = "too far from the nearest binary_fp";
       else if (FP_MANT_DIG >= 64 && back.r != x.r)
         why = "the da does not come back";
@@ -1912,8 +1940,9 @@ static void section_to_ld(long n) {
   }
   mpfr_clears(y, r, t, (mpfr_ptr)0);
   mpz_clear(z);
-  printf("%-9s %7ld checks, at most %d from the nearest binary_fp, "
-         "at 0x%016" PRIx64 " = ", "to_ld", n, worst, at.r);
+  printf("%-9s %7ld checks\n", "to_ld", n);
+  printf("          worst    %8.5f ULP at 0x%016" PRIx64 " = ", worst,
+         at.r);
   da_print(at);
   puts("");
 }
@@ -1988,8 +2017,8 @@ static void section_of_ld(long n) {
     }
   }
   mpfr_clear(y);
-  printf("%-9s %7ld checks, bound %.3f, worst %.5f at %La\n", "of_ld",
-         n, bound, worst, (long double)at);
+  printf("%-9s %7ld checks, bound %.3f\n", "of_ld", n, bound);
+  printf("          worst    %8.5f ULP at %La\n", worst, (long double)at);
 }
 
 /* erf and Gamma of x. erf(±0) is ±0 and Gamma(±0) ±inf, of the
