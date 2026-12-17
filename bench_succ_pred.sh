@@ -1,18 +1,22 @@
 #!/bin/sh
-# Compare the two versions of da_succ and da_pred in x86-64.S 
+# Compare the two versions of da_succ and da_pred in x86-64.S
 # and write findings to bench_succ_pred.txt: run on
 # a quiet machine and send that file back.
 #
 #   sh bench_succ_pred.sh        (from anywhere; CPU=n picks the CPU)
 #
+# v2: m in rsi, and the overlap through CF. v1 had m in r9 and the
+# overlap through a movabsq to r9 whose immediate was da_succ's entry.
+#
 # The versions: by default da_pred sets m and jumps to da_succ's body;
-# with DA_SUCC_OVERLAP it runs into da_succ instead, through a movabsq
-# whose immediate is da_succ's entry (see comment in x86-64.S).
-# The same bytes then decode two ways.
+# with DA_SUCC_OVERLAP da_succ runs into da_pred instead, through a
+# xorq to r11, which clears CF, whose immediate is da_pred's endbr64
+# and stc (see comment in x86-64.S). The same bytes then decode two
+# ways.
 #
 # Each version is built at 8 alignments, a pad of 0 to 56 bytes before
-# da_pred, so that no result is the accident of one phase. The 3-byte
-# nopl of the DA_SUCC_OVERLAP version keeps da_succ's body where the
+# the entries, so that no result is the accident of one phase. The
+# 2-byte xchg of the DA_SUCC_OVERLAP version keeps the body where the
 # other version has it. perf counts core cycles, so the
 # CPU frequency does not matter; another load on the CPU or on its SMT
 # sibling does.
@@ -21,10 +25,15 @@
 # at 2 or less, taskset (util-linux). Builds in a temporary directory
 # and changes nothing in this one but bench_succ_pred.txt.
 #
-# On i7-1185G7 (Tiger Lake, Willow Cove):
+# Cycles per call, least, median and greatest of the 8 pads.
+# v1 on i7-1185G7 (Tiger Lake, Willow Cove):
 #            succ            pred            alternating     alt. signs
 #   jmp      4.67 7.07 7.31  6.01 7.13 8.56  4.95 5.53 6.10  4.96 5.53 6.12
 #   overlap  6.67 7.14 7.34  6.04 6.14 6.21  6.68 6.87 7.02  6.68 6.88 7.02
+# v2 on Xeon Gold 6312U (Ice Lake):
+#            succ            pred            alternating     alt. signs
+#   jmp      4.58 6.14 7.01  5.92 6.54 7.61  4.81 5.51 5.51  4.76 5.51 5.51
+#   overlap  6.66 6.89 6.98  5.43 6.50 6.50  6.63 6.78 7.18  6.64 6.78 7.24
 set -e
 cd "$(dirname "$0")"
 D=$PWD
@@ -35,7 +44,8 @@ die() { echo "bench_succ_pred: $*" >&2; exit 1; }
 [ "$(uname -m)" = x86_64 ] || die "needs x86-64 Linux"
 for t in gcc perf taskset awk sed; do
   command -v $t > /dev/null || die "needs $t: on Debian or Ubuntu,
-  sudo apt install gcc linux-tools-common linux-tools-\$(uname -r) util-linux"
+  sudo apt install gcc linux-tools-common linux-tools-\$(uname -r) \
+    util-linux"
 done
 p=$(cat /proc/sys/kernel/perf_event_paranoid)
 [ "$p" -le 2 ] || die "perf_event_paranoid is $p; perf needs 2 or less:
@@ -63,7 +73,9 @@ cat > "$W/bench.c" <<'EOF'
 #define N 4096
 static da xs[N];
 static uint64_t s = 88172645463325252u;
-static uint64_t rnd(void) { s ^= s << 13; s ^= s >> 7; s ^= s << 17; return s; }
+static uint64_t rnd(void) {
+  s ^= s << 13; s ^= s >> 7; s ^= s << 17; return s;
+}
 int main(int argc, char **argv) {
   int mode = atoi(argv[1]);
   long reps = argc > 2 ? atol(argv[2]) : 20000;
@@ -126,7 +138,8 @@ cycles() {  # the least cycles:u of 3 runs of "$@" on $CPU
 }
 calls=$((2 * 4096 * 20000))
 {
-  echo "bench_succ_pred: $model, CPU $CPU, $(date '+%Y-%m-%d %H:%M')"
+  echo "bench_succ_pred v2 (m in rsi, overlap through CF)"
+  echo "$model, CPU $CPU, $(date '+%Y-%m-%d %H:%M')"
   echo "kernel $(uname -r); $(gcc --version | head -1); $(perf --version)"
   echo "results agree: checksum $ref"
   echo
@@ -161,12 +174,15 @@ done
   if [ -n "$E" ]; then
     echo "front-end events, alternating, pad 24 (counts for one run)"
     for v in jmp overlap; do
-      taskset -c $CPU perf stat -x, -e "$E" "$W/${v}24" 2 2>&1 > /dev/null \
-        | awk -F, -v v=$v 'NF > 2 { printf "%-8s %-50s %15s\n", v, $3, $1 }'
+      taskset -c $CPU perf stat -x, -e "$E" "$W/${v}24" 2 2>&1 \
+          > /dev/null \
+        | awk -F, -v v=$v \
+            'NF > 2 { printf "%-8s %-50s %15s\n", v, $3, $1 }'
     done
   else
     n=$(perf list 2> /dev/null | grep -c -i -E 'op_cache|opcache')
-    echo "no front-end event known to this perf; it lists $n op-cache events"
+    echo "no front-end event known to this perf;" \
+         "it lists $n op-cache events"
   fi
 } | tee -a "$OUT"
 echo
