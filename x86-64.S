@@ -202,32 +202,35 @@ da_ilogb:
    consecutive values; m + 1, the smallest subnormal of the sign of m,
    when x' is a zero, which x + 1 is already for x' = +0; and x for x'
    NaN or +inf. Branch-free: a branch on the sign would mispredict on
-   a mix of signs. */
-        .globl  da_pred
-        .type   da_pred, @function
-da_pred:
-        endbr64
-        xorl    %r9d, %r9d
-        btsq    $63, %r9
-        jmp     .Lsucc
-
+   a mix of signs. m is CF shifted to bit 63, and da_succ runs into
+   da_pred without a jump: its xorq to r11, which clears CF, takes as
+   its immediate da_pred's endbr64 and stc. Of endbr64's bytes, only
+   the second can start an instruction (nop %edx), which keeps the two
+   decodings apart no longer, hence the swallow of all four. The same
+   bytes thus decode two ways: Ice Lake's uop cache holds one at a
+   time, Zen 2's and Zen 5's both. */
         .globl  da_succ
         .type   da_succ, @function
 da_succ:
         endbr64
-        xorl    %r9d, %r9d
-.Lsucc:
-        // r9 = m
+        .byte   0x49, 0x81              // xorq $imm32, %r11: CF = 0
+
+        .globl  da_pred
+        .type   da_pred, @function
+da_pred:
+        endbr64
+        stc
+        sbbl    %esi, %esi              // bit 0 = CF
+        shlq    $63, %rsi               // m
         movabsq $2 * INFINITY, %rcx
-        movq    %rdi, %rdx
-        xorq    %r9, %rdx               // x'
+        leaq    1(%rsi), %rdx           // m + 1
+        xorq    %rdi, %rsi              // x'
         leaq    1(%rdi), %rax
         leaq    -1(%rdi), %r8
         cmovsq  %r8, %rax               // x' negative: x - 1
-        leaq    1(%r9), %r8             // m + 1
-        addq    %rdx, %rdx              // 2 posx', CF = sign of x'
-        cmovzq  %r8, %rax               // x' a zero: m + 1
-        sbbq    %rcx, %rdx
+        addq    %rsi, %rsi              // 2 posx', CF = sign of x'
+        cmovzq  %rdx, %rax              // x' a zero: m + 1
+        sbbq    %rcx, %rsi
         // CF = 2 posx' < 2 INFINITY + sign: x' finite, or -inf
         cmovncq %rdi, %rax              // x' NaN or +inf: x
         retq
@@ -367,17 +370,17 @@ da_twice:
         jmp     .Lround
 
 .Lint64_multiple:
-        // int64_of_da with x a multiple of 10^e, rax = exp and r9d =
+        // int64_of_da with x a multiple of 10^e, rax = exp and ecx =
         // d <= 0; r8 = x, rdi = pos, r11 = &da_powers
-        negl    %r9d
-        cmpl    $19, %r9d
+        negl    %ecx
+        cmpl    $19, %ecx
         ja      .Lint64_saturate
-        // r9 = -d, from 0 to 19: a significand of 1 or more times
+        // rcx = -d, from 0 to 19: a significand of 1 or more times
         // 10^20 or more exceeds 2^63
         shlq    $55, %rax
         movq    %rdi, %rdx
         subq    %rax, %rdx              // sd
-        mulxq   (%r11,%r9,8), %rax, %rdx
+        mulxq   (%r11,%rcx,8), %rax, %rdx
         // rdx:rax = sd 10^-d
         btq     $63, %rax
         adcq    $0, %rdx
@@ -463,9 +466,9 @@ da_quantize:
         // rax = pos - DECADE_LO when x is normal, CF being then
         // clear, and 0 when it is subnormal
         shrq    $55, %rax               // exp, that of x
-        leal    142(%rsi), %r9d
-        subl    %eax, %r9d
-        // r9d = d = e + 142 - exp, the number of low digits of the
+        leal    142(%rsi), %ecx
+        subl    %eax, %ecx
+        // ecx = d = e + 142 - exp, the number of low digits of the
         // significand that 10^e does not resolve
         jle     .Lquantize_multiple     // a multiple of 10^e already
         shrq    $63, %r8
@@ -474,10 +477,10 @@ da_quantize:
         // r10 = the bit of the sign of x in mode, minus 1: 0 when a
         // directed mode rounds x away from zero, -1 otherwise
         rorq    %r8                     // s, for .Lquantize_zero
-        cmpl    $16, %r9d
+        cmpl    $16, %ecx
         ja      .Lquantize_far
         movl    %eax, %esi              // exp, da_wrap's second argument
-        movq    (%r11,%r9,8), %r9       // p = 10^d
+        movq    (%r11,%rcx,8), %r9      // p = 10^d
         shlq    $55, %rax
         subq    %rax, %rdi
         // rdi = sd = pos - (exp << 55), DECADE_LO cancelling
@@ -702,7 +705,7 @@ strtoda:
 .Lstrto_sign:
         shlq    $62, %rax
         // al was 0 for '+', 2 for '-': rax = the sign
-        xchgq   %rax, %rcx
+        xchgq   %rax, %r8
         movabsq $0x7974696e69666e69, %rdx    // the string "infinity"
         call    .Lstrto_match
         // from here on, bits 8 to 63 of rax are 0: .Lstrto_match
@@ -718,7 +721,7 @@ strtoda:
         // rsi = endptr, CF = NaN
         movq    %rsi, (%rdi)
 .Lstrto_special_value:
-        leaq    1(%rcx), %rax           // sign + 1, CF kept
+        leaq    1(%r8), %rax            // sign + 1, CF kept
         adcq    .Linf_m1(%rip), %rax    // INFINITY or NaN, signed
         retq
 .Lstrto_nan:
@@ -748,7 +751,7 @@ strtoda:
         jmp     .Lstrto_special_value
 .Lstrto_sticky:
         orl     %eax, %r10d             // sticky
-        incq    %r8
+        incq    %rcx
         jmp     .Lstrto_scale
 .Lstrto_point:
         cmpb    $'.' - '0', %al
@@ -771,7 +774,7 @@ strtoda:
         // digits or 19, enough for the rounding, as m has at least
         // 18 when it stops, the C's 19 not being needed
         xorl    %edx, %edx              // m
-        xorl    %r8d, %r8d              // scale
+        xorl    %ecx, %ecx              // scale
         xorl    %r9d, %r9d              // frac
         xorl    %r10d, %r10d
         // r10 = sticky in bits 0 to 3, the or of the digits dropped,
@@ -786,7 +789,7 @@ strtoda:
         jo      .Lstrto_sticky
         leaq    (%r11,%rax), %rdx
 .Lstrto_scale:
-        subq    %r9, %r8
+        subq    %r9, %rcx
         jmp     .Lstrto_digit
 .Lstrto_seen:
         leaq    -1(%rsi), %r9
@@ -851,24 +854,24 @@ da_scaledown:
         jne     .Lstrto_exp_add
         negq    %r11
 .Lstrto_exp_add:
-        addq    %r11, %r8
+        addq    %r11, %rcx
 .Lstrto_round:
         // beyond these bounds, the result is infinite or zero
         // whatever m is
         movl    $300, %edi
-        cmpq    %rdi, %r8
-        cmovgq  %rdi, %r8
+        cmpq    %rdi, %rcx
+        cmovgq  %rdi, %rcx
         negq    %rdi
-        cmpq    %rdi, %r8
-        cmovlq  %rdi, %r8
+        cmpq    %rdi, %rcx
+        cmovlq  %rdi, %rcx
         pushq   $10
         popq    %rdi
         mulxq   %rdi, %rdi, %rsi
-        leal    141(%r8), %edx
+        leal    141(%rcx), %edx
         addb    $0x7f, %r10b            // CF = sticky != 0
         adcq    $0, %rdi
         // rsi:rdi = 10 m + sticky, 10 m being even
-        jmp     .Lround_wide            // (10 m + sticky, exp, sign)
+        jmp     .Lround_wide_r8         // (10 m + sticky, exp, sign)
 
 /* da da_scaleup(da x, int k): x 10^k, x in rdi, k in esi, from 0 to
    254, result in rax. A normal x with a normal result keeps its
@@ -956,7 +959,8 @@ da_round_wide:
 .Lround_wide:
         movq    %rcx, %r8               // sign, da_round's fifth argument
 .Lround_wide_r8:
-        // also the entry of da_mul_q64 and da_fma, with the sign in r8
+        // also the entry of da_mul_int64, da_mul_q64, strtoda and
+        // da_fma, with the sign in r8
         movabsq $DECADE_HI, %r10
 .Lround_wide_hi:
         xorl    %eax, %eax
@@ -1213,30 +1217,30 @@ da_ln_of_log10:
         .type   da_mul_int64, @function
 da_mul_int64:
         endbr64
-        movq    %rdi, %rcx
+        movq    %rdi, %r8
         movq    %rdi, %rax
-        xorq    %rsi, %rcx
+        xorq    %rsi, %r8
         btrq    $63, %rax
         // rax = posx
-        shrq    $63, %rcx
-        movq    .Ldecade_lo(%rip), %r8
-        movq    %rax, %r11
-        rorq    %rcx
-        // rcx = s, the sign of the result: that of x ^ y, and the
-        // fourth argument of da_round_wide
-        subq    %r8, %r11
-        cmovbq  %rax, %r11
-        // r11 = posx_offset = posx - DECADE_LO, or posx below
+        shrq    $63, %r8
+        movq    .Ldecade_lo(%rip), %r11
+        movq    %rax, %rcx
+        rorq    %r8
+        // r8 = s, the sign of the result: that of x ^ y, and the
+        // sign of .Lround_wide_r8
+        subq    %r11, %rcx
+        cmovbq  %rax, %rcx
+        // rcx = posx_offset = posx - DECADE_LO, or posx below
         // DECADE_LO
-        shrq    $55, %r11
-        // r11 = exp, 255 for a NaN or an infinity
-        rorxq   $9, %r11, %r10          // exp << 55
+        shrq    $55, %rcx
+        // rcx = exp, 255 for a NaN or an infinity
+        rorxq   $9, %rcx, %r10          // exp << 55
         subq    %r10, %rax
         // rax = sd = posx - (exp << 55), exp being 0 below
         // DECADE_LO
-        cmpb    $255, %r11b
+        cmpb    $255, %cl
         je      .Lnot_finite
-        addl    %edx, %r11d             // exp + e
+        addl    %edx, %ecx              // exp + e
         movq    %rsi, %rdx
         negq    %rdx
         cmovsq  %rsi, %rdx
@@ -1244,18 +1248,18 @@ da_mul_int64:
         mulxq   %rax, %rdi, %rsi
         // rsi:rdi = m = sd * |y|, below DECADE_HI * 2^63, exact, and
         // zero for x or y zero, which da_round_wide rounds to s
-        movl    %r11d, %edx
-        jmp     .Lround_wide            // (m, exp + e, s)
+        movl    %ecx, %edx
+        jmp     .Lround_wide_r8         // (m, exp + e, s)
 
 .Lnot_finite:
         // rax = DECADE_LO + the payload, which is 0 for an infinity;
         // r10 = 255 << 55, exp << 55
-        leaq    (%r8,%r10), %r9         // INFINITY
+        leaq    (%r11,%r10), %r9        // INFINITY
         leaq    1(%r9), %r10            // NaN
-        orq     %rcx, %r9               // the infinity of sign s
+        orq     %r8, %r9                // the infinity of sign s
         testq   %rsi, %rsi
         cmovzq  %r10, %r9               // NaN for y = 0
-        cmpq    %r8, %rax
+        cmpq    %r11, %rax
         cmovbeq %r9, %rdi               // x stays if NaN
 
 .Lreturn_x:

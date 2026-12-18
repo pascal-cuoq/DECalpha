@@ -3,7 +3,7 @@
 
      ocaml to_macOS.ml x86-64.S > x86-64-macOS.S
 
-   which to_macOS.sh runs.
+   which make macOS-asm runs.
 
    The instructions stay as they are, the System V ABI being the same.
    What changes is the syntax:
@@ -218,5 +218,5 @@ let () =
   let rec trim = function "" :: l -> trim l | l -> l in
   print_endline
     "/* Generated from x86-64.S by to_macOS.ml: edit x86-64.S, then\n\
-    \   run to_macOS.sh. */";
+    \   run make macOS-asm. */";
   List.iter print_endline (List.rev (trim !out))

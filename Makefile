@@ -76,8 +76,9 @@ REF = ref-dec-alpha.o ref-printing.o ref-direct_deg.o \
 
 # On macOS, x86-64.o comes from x86-64-macOS.S, x86-64.S in the
 # syntax of Mach-O, whose C symbols start with an underscore. It is
-# committed and made again by to_macOS.sh after an edit of x86-64.S,
-# not by make, in order to save a dependency on OCaml for mac users.
+# committed and made again by make macOS-asm after an edit of
+# x86-64.S or to_macOS.ml, a phony target that no build depends on,
+# in order to save a dependency on OCaml for mac users.
 ifeq ($(shell uname -s),Darwin)
 X86_64_S = x86-64-macOS.S
 SYMBOL_PREFIX = _
@@ -207,7 +208,7 @@ gen_trig gen_log: gen_approx.h
 gen_root: gen_root.c
 	$(CC) $(CFLAGS) -o $@ $^ -lmpfr -lgmp -lm
 
-.PHONY: check clean install uninstall
+.PHONY: check clean install uninstall macOS-asm
 check: $(TESTS) demo-cpp $(CPP_TESTS)
 	./test-fixed
 	./test-fixed-inexact
@@ -240,6 +241,10 @@ uninstall:
 	rm -f $(ARCHIVES:%=$(DESTDIR)$(libdir)/%) \
 	  $(HEADERS:%=$(DESTDIR)$(pkgincludedir)/%)
 	-rmdir $(DESTDIR)$(pkgincludedir)
+
+macOS-asm:
+	ocaml to_macOS.ml x86-64.S > x86-64-macOS.S.tmp
+	mv x86-64-macOS.S.tmp x86-64-macOS.S
 
 clean:
 	rm -f demo demo-cpp $(TESTS) test-cpp14 test-cpp20 $(ARCHIVES) \

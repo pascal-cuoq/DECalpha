@@ -151,11 +151,11 @@ binary_fp pow_mpfr(binary_fp, binary_fp), erf_mpfr(binary_fp),
 #define SIN FP(sin)
 #endif
 
-/* pi, rounded once to a long double, and once more to a double,
+/* pi, rounded once to a long double, and possibly once more to a double,
    which gives the double nearest pi too */
 static const binary_fp pi = 3.14159265358979323846264338327950288L;
 
-/* x as a long double, from m and e of int64_and_exp_of_da: m times
+/* x as a binary_fp, from m and e of int64_and_exp_of_da: m times
    10^e, or m divided by 10^-e for a negative e, the power of ten
    having then no negative exponent. A significand of 64 bits holds m
    and the powers up to 10^27, 5^27 being below 2^64: where powl
