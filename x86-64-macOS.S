@@ -511,15 +511,16 @@ Lquantize:
         // rdi = m, rounded
         testq   %rdi, %rdi
         jz      Lquantize_zero         // the zero of the sign s
-        movabsq $DECADE_HI, %r10
+        movq    Ldecade_lo(%rip), %r9
+        imulq   $10, %r9, %r10
         cmpq    %r10, %rdi
-        ja      Lquantize_tenth
+        jae     Lquantize_tenth        // m, a multiple of 10, above
+                                        // DECADE_HI = 10 DECADE_LO - 8
         // m is from 1 to DECADE_HI, at an exp below 255: in the
         // decade, it goes to Lwrap with no overflow, and below,
         // at most ten times short of it as x is normal, or at exp 0,
         // to Lnarrow past its scaling by 10^k, k being 0
         movq    %r8, %rdx               // sign
-        movq    Ldecade_lo(%rip), %r9
         cmpq    %r9, %rdi
         jae     Lwrap
         xorl    %eax, %eax              // k
@@ -656,10 +657,9 @@ Lacc_cap:
         orq     %rsi, %rdx
         orq     %rcx, %rdx
         jz      Lacc_ret
-        cqto
-        shlq    $63, %rdx               // the sign
-        leaq    1(%rdx), %rax
-        orq     Linf_m1(%rip), %rax    // INFINITY | sign
+        orq     $1, %rax
+        orq     Linf_m1(%rip), %rax
+        // INFINITY | sign, 2^31 being a bit of INFINITY - 1
         movq    %rax, 16(%rdi)
 Lacc_ret:
         retq
@@ -1100,7 +1100,8 @@ Lwide_top:
         movl    %edx, %r11d             // exp
         leaq    L_da_powers(%rip), %r9    // kept to the end
         movq    -16(%r9,%rcx,8), %rax   // 10^(j-2)
-        movabsq $1000 * DECADE_LO, %rdx
+        leaq    8(%r10), %rdx           // 10 DECADE_LO
+        imulq   $100, %rdx, %rdx
         mulq    %rdx
         // rdx:rax = T = DECADE_LO 10^(j+1)
         subq    %rdi, %rax
@@ -1328,7 +1329,7 @@ Lmul_q64:
         addl    %edi, %esi
         // esi = exp = the exponent of x + e
 Lq64_product:
-        movabsq $100 * DECADE_LO, %rdi
+        imulq   $100, %r10, %rdi        // r10 = DECADE_LO
         shlxq   %rdx, %rdi, %rdi
         // rdi = T2 = 100 DECADE_LO 2^t, which hi reaches when hi / 2^t
         // has 2 digits more than a decade; shlx reads the low 6 bits
@@ -2566,7 +2567,7 @@ Lstring_sd:
 Lstring_digit:
         xorl    %edx, %edx
         divq    %r8
-        cmpq    %rsp, %rsi
+        cmpl    %esp, %esi              // rsi in the red zone: 32 bits
         jne     Lstring_store
         testl   %edx, %edx
         jnz     Lstring_store
@@ -2623,7 +2624,7 @@ Lstring_position:
         stosb
 Lstring_char:
         movb    $'0', %al
-        cmpq    %rsp, %rsi
+        cmpl    %esp, %esi
         je      Lstring_put
         lodsb
 Lstring_put:
@@ -2855,23 +2856,22 @@ L_da_fma:
         .set    _da_fma, L_da_fma
         endbr64
         movl    $55, %r10d              // bzhi's bit count
-        movq    %r10, %r9
-        shlq    $63, %r9                // 2^63, 55 being odd
         movabsq $2 * INFINITY, %r11
         leaq    (%rdi,%rdi), %rax       // 2 posx
         cmpq    %r11, %rax
         jae     Lfma_special
-        leaq    (%rsi,%rsi), %rax       // 2 posy
-        cmpq    %r11, %rax
+        leaq    (%rsi,%rsi), %rcx       // 2 posy
+        cmpq    %r11, %rcx
         jae     Lfma_special
-        leaq    (%rdx,%rdx), %rax       // 2 posz
-        cmpq    %r11, %rax
+        leaq    (%rdx,%rdx), %r8        // 2 posz
+        cmpq    %r11, %r8
         jae     Lfma_z
-        andnq   %rdi, %r9, %rax         // posx
-        andnq   %rsi, %r9, %rcx         // posy
-        andnq   %rdx, %r9, %r8          // posz
+        shrq    %rax                    // posx
+        shrq    %rcx                    // posy
+        shrq    %r8                     // posz
         xorq    %rsi, %rdi
-        andq    %r9, %rdi               // sa, of the product
+        shrq    $63, %rdi
+        rorq    %rdi                    // sa, of the product
         andnq   %rdx, %r8, %rsi         // sb, of z
         // each significand is DECADE_LO + (pos - DECADE_LO mod 2^55),
         // or pos below DECADE_LO, where pos - DECADE_LO is negative,
