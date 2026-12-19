@@ -78,9 +78,12 @@ static inline int bit_width(uint64_t x) {
    da_acc_half and da_acc_times5; the C leaves them out, with the
    helpers and tables that only they use, and da_powers, which the
    assembly defines preceded by its own constants. The assembly does
-   not raise the inexact flag, so the C stays with DA_INEXACT. */
+   not raise the inexact flag, so the C stays with DA_INEXACT. It
+   needs BMI1, BMI2 and LZCNT, as from -march=x86-64-v3: the C stays
+   without them. */
 #if defined(__x86_64__) && (defined(__ELF__) || defined(__APPLE__)) \
-    && !defined(DA_INEXACT)
+    && !defined(DA_INEXACT) && defined(__BMI__) && defined(__BMI2__) \
+    && defined(__LZCNT__)
 #define X86_64_ASM
 #endif
 

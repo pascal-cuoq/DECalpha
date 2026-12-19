@@ -23,7 +23,7 @@ integer represents some DEC α value (which can be a NaN value).
 The DEC α values of positive sign are represented in increasing order
 from 0 (representing +0) to 0x7f8e38e38e38e38e (representing the
 maximum finite value, 4.0031996687737742E128) and 0x7f8e38e38e38e38f
-(representing +inf).  Within this range, the next representable value
+(representing +inf). Within this range, the next representable value
 after a DEC α number D can always be obtained by adding one to the
 representation of D. This aspect is similar to binary IEEE 754
 formats, although the decimal formats specified in IEEE 754-2008 do
@@ -37,8 +37,8 @@ with many 32-bit processors given a modern compiler. This should
 include the eponymous architecture, DEC Alpha: GCC still targets it,
 and though it does not implement `_BitInt` there, it provides
 `__int128` as on every 64-bit target, as it has since GCC 4.6 (C11's
-`_Thread_local` needs GCC 4.9). `test-fixed`, cross-compiled with
-GCC 11, passes under QEMU.
+`_Thread_local`, for the inexact flag, needs GCC 4.9). `test-fixed`,
+cross-compiled for Alpha with GCC 11, passes under QEMU.
 
 DEC α does not rely on binary floating-point instructions. A given
 version computes the same results everywhere, regardless of rounding
@@ -47,7 +47,10 @@ bit-identical to the C), though results may change from one version to
 the next. It can run on a RV64IM processor without floating-point, and
 if you were going to embed binary floating-point emulation only for a
 few computations where decimal is at least as appropriate, you can
-embed DEC α in its place: it is small and featureful.
+embed DEC α in its place: it is small and featureful. Only the
+compatibility layer in `compatibility.c`, aiming at breadth rather
+than purity, uses binary floating-point and breaks the guarantees
+above.
 
 ## Representation
 
@@ -90,10 +93,9 @@ The boundary at 4.0032 × 10^k is a trade-off. The alternative could
 have been decades of 9 × 10^15 significands starting at 10^15,
 representing exactly the 16-digit decimals, with 1024 decades of
 exponent range instead of 255, at the cost of a division by a constant
-when splitting a representation. That cost was overestimated when
-DEC α was designed: on modern processors such a division compiles to a
-multiplication by a precomputed reciprocal, and the alternative
-remains worth exploring.
+when splitting a representation. On modern processors such a division
+compiles to a multiplication by a precomputed reciprocal, and the
+alternative remains worth exploring.
 
 The choice of 2^55 significands keeps the separation of exponent and
 significand a subtraction, a shift and a mask, in software as in
@@ -133,6 +135,14 @@ times the smallest normal value is about the square of the radix: the
 reciprocal of every normal value is finite, 1/x is subnormal when x
 exceeds about 2.5e126, and 1/x overflows to infinity only when x is
 itself subnormal, below about 2.5e-129.
+
+A small exponent range, as long as it remains reasonable for the
+intended uses of a decimal format, also keeps the library small: the
+table used in the argument reduction of the trigonometric functions in
+radians has a size linear in the number of possible exponents. Fast
+correctly rounded conversion between DEC α and binary floating-point
+formats would likewise need tables whose size grows with the exponent
+range.
 
 ## Rounding
 
@@ -190,16 +200,17 @@ integers the representations transformed by
 
 ## The library
 
-The library is the files `dec-alpha.c`, `printing.c`,
-`direct_deg.c`, `direct_rad.c`, `inv_trig.c`, `trig.c`,
-`log.c` and `acc.c`, with their interface in `dec-alpha.h` and
-what they share among themselves in `internal.h`, and `demo.c` is a
-program that shows it off. On x86-64 ELF targets and x86-64 macOS, the
+The library is the files `dec-alpha.c`, `printing.c`, `direct_deg.c`,
+`direct_rad.c`, `inv_trig.c`, `trig.c`, `log.c` and `acc.c`, with
+their interface in `dec-alpha.h` and what they share among themselves
+in `internal.h`, and `demo.c` is a program that shows it off. On
+x86-64 ELF targets and x86-64 macOS, when compiling for processors
+with BMI1, BMI2 and LZCNT (x86-64-v3, from Haswell and Zen on), the
 core functions are provided as assembly code that's smaller than GCC
 or Clang produce at -Oz and faster than what they produce at -O2. The
-source for editing is in `x86-64.S` (for technical reasons, on macOS
-from `x86-64-macOS.S`, generated from it by simple pre-processing, is
-compiled).
+source for editing is in `x86-64.S` (for technical reasons, macOS
+builds compile `x86-64-macOS.S` instead, generated from it by simple
+pre-processing).
 
 The file `dec-alpha.c`, or the assembly file if applicable, holds the
 arithmetic, the comparisons and the conversions from and to strings.
@@ -234,237 +245,32 @@ exceeds 64 bits, and the call costs a few cycles over the instruction
 alone.
 
 The command `make` builds the demonstration with the project's warning
-flags. No math library is needed at link time.
+flags and `-march=native`, where the compiler accepts it, so that the
+assembly is used if the processor building it has these extensions.
+No math library is needed at link time.
+
+A build for other machines, such as a distribution's package, gives
+`CFLAGS` and `CXXFLAGS` on make's command line, not in the environment,
+which the Makefile's values override, with the `-march` of its
+baseline instead of `-march=native`, as in
+`make CFLAGS='-O2 -march=x86-64' CXXFLAGS='-O2 -march=x86-64' install`.
+The assembly is then used only if that baseline has the three
+extensions, and the C everywhere else. The flags that the build
+itself needs are added to those given.
 
 The header defines the type `da`, whose representation `r` is public,
-the constants `DA_DECADE_LO` and `DA_DECADE_HI`, the representations
-`DA_R_MINUS_ZERO`, `DA_R_TRUE_MIN`, `DA_R_MIN`, `DA_R_MAX`,
-`DA_R_INFINITY`, `DA_R_MINUS_INFINITY` and `DA_R_NAN`, the extremes
-being named after those of `float.h`, and the macro `DA_R(m, e)`, the
-representation of `m` × 10^`e` as a constant expression, all of type
-`uint64_t` so that they initialize static objects in C11, as in
-`static const da pi = {DA_R(31415927, -7)};`. Compilation fails unless
-`m` and `e` have integer types, |`m`| is at most `DA_DECADE_HI` and
-`m` × 10^`e` is zero or normal. The header defines no compound literal
-of type `da`: one written in a function lives only until the end of
-the enclosing block, so that its address taken in a branch of an `if`
-is invalid after it.
+and the macro `DA_R(m, e)`, the representation of `m` × 10^`e` as a
+constant expression so that it can initialize static objects in C11,
+as in `static const da pi = {DA_R(31415927, -7)};`. Compilation fails
+unless `m` and `e` have integer types, |`m`| is at most `DA_DECADE_HI`
+and `m` × 10^`e` is zero or normal. The header defines no compound
+literal of type `da`: one written in a function lives only until the
+end of the enclosing block, so that its address taken in a branch of
+an `if` is invalid after it.
 
 The header can also be included from C++, from C++11 on: the functions
 have C linkage and the macro `DA_R` gives the same constants. See
 CPP.md for a description of the library's C++ interfaces.
-
-The header declares the functions:
-
-* `da_of_uint64(uint64_t)` and `da_of_int64(int64_t)`, which round an
-  integer to nearest, 0 giving +0;
-* `da_of_uint64_and_exp(uint64_t m, int e)` and
-  `da_of_int64_and_exp(int64_t m, int e)`, which round `m` × 10^`e` for
-  any `e` from −30000 to 30000;
-* `int64_and_exp_of_da(da x)`, the inverse function of
-  `da_of_int64_and_exp`, which returns the significand `m` of the
-  representation with the sign of `x`, and its exponent `e`, in a
-  struct `da_int64_and_exp`: `x` is exactly `m` × 10^`e`, every finite
-  `x` but −0 comes back from `da_of_int64_and_exp(m, e)`, and `m`
-  keeps its trailing zeros, 1 being 10^16 × 10^−16. Infinities and
-  NaNs have `e` = 113, beyond the 112 of the largest finite value,
-  which the macro `DA_INT64_AND_EXP_EXCEPTIONAL(p)` tests;
-* `da_ilogb(da x)`, ⌊log10 |`x`|⌋, the exponent of `x` in scientific
-  notation, as IEEE 754's `logB` with an integer result. It is not
-  a straight offset of the `e` above because of subnormals, and
-  because decades start and end around the leading digit 4. For a
-  normal `x` it is `e` + 16 when the leading digit is 1 to 3 and
-  `e` + 15 when it is 5 to 9.
-  Zeros give `INT_MIN`, infinities `INT_MAX` and NaN `-INT_MAX`, the
-  inexact flag being raised for them;
-* `strtoda(const char *, char **)`, which converts the initial portion of
-  a string as `strtod` does in the C locale, whatever the current one,
-  correctly rounded whatever the number of digits, minus the hexadecimal
-  form and the setting of `errno`;
-* `da_neg`, `da_abs` and `da_copysign(da x, da y)`, IEEE 754's
-  `negate`, `abs` and `copySign`, which change only the sign bit, of
-  NaNs too, defined `inline` in the header so that they cost one
-  instruction where the compiler expands them;
-* `da_add`, `da_sub`, `da_mul`, `da_div`, `da_sqrt` and `da_fma`,
-  correctly rounded for all inputs, including special values;
-* `da_muldiv(da x, da y, da z)`, `x` × `y` / `z` with a single
-  rounding, where `da_div` after `da_mul` rounds twice, and gives an
-  infinity, a zero or NaN when the product alone is out of range;
-* `da_remainder(da x, da y)`, IEEE 754's `remainder`: `x` − n × `y`
-  for the integer n nearest `x` / `y`, ties to even, so that the result
-  is at most |`y`| / 2 in magnitude. It is always exact.
-  A zero result has the sign of `x`;
-* `da_mul_int64(da x, int64_t y, int e)`, `x` × `y` × 10^`e` with a
-  single rounding: the product by an integer, or by a constant of 18 or
-  19 digits, more than a `da` holds, and
-  `da_mul_uint64(da x, uint64_t y, int e)`, the same for an unsigned
-  `y`, of up to 20 digits;
-* `da_mul_q64(da x, int e, int t, uint64_t c)`, `x` × K with a
-  single rounding, for a constant K = `c` × 2^−(56+`t`) × 10^`e`
-  prepared beforehand. The contract of this function is quite
-  convoluted, it is intended for statically prepared constants. The
-  library uses it for conversions between radians and degrees;
-* `da_acc_set_da`, `da_acc_mul`, `da_acc_mul_int64` (by an integer and
-  10^`e`), `da_acc_add`, `da_acc_add_da`,
-  `da_acc_half`, `da_acc_times5`, `da_of_acc` and `da_acc_sqrt`, in
-  `acc.c`, an accumulator `da_acc` for sums of products rounded
-  once at the end: a 128-bit significand with a sticky bit, or an
-  infinity or NaN, `{0}` being +0. Products are exact, and so are
-  sums while the significand has room; `x` × `y` + `z` gives
-  `da_fma`'s result, and √(`x`² + `y`²) is correctly rounded. A half
-  and a product by 5 are exact too whenever the significand can hold
-  them, and are taken before the rounding, where `da_half` would
-  round again: (`x` × `y` + `z` × `w`) / 2 is correctly rounded;
-* `da_hypot(da x, da y)`, also in `acc.c`, IEEE 754's `hypot`,
-  correctly rounded: +inf when `x` or `y` is infinite, even beside a
-  NaN, and `da_hypot3(da x, da y, da z)`, √(`x`² + `y`² + `z`²),
-  likewise;
-* `da_twice(da x)`, 2 times `x`, as `da_add(x, x)` gives it but faster;
-* `da_half(da x)`, half of `x`, as `da_mul` by 0.5 gives it but faster;
-* `da_scaleup(da x, int k)` and `da_scaledown(da x, int k)`, `x` ×
-  10^`k` for `k` from 0 to 254 and from -255 to 0, as
-  `da_mul_int64(x, 1, k)` gives it but faster;
-* `da_quantize(da x, int e, int mode)`, `x` rounded to a multiple of
-  10^`e`, which is IEEE 754's `quantize` without the restriction on the
-  number of digits of the result: a value too large to have digits below
-  10^`e` is returned unchanged. The rounding direction is an argument,
-  one of `DA_TIES_TO_EVEN`, `DA_TIES_TO_AWAY`, `DA_TOWARD_ZERO`,
-  `DA_TOWARD_POSITIVE` and `DA_TOWARD_NEGATIVE`, the five of IEEE 754,
-  or `DA_AWAY_FROM_ZERO`. Ties away from zero is the rule of the euro
-  conversions and of commercial rounding, as ties to even is that of
-  banker's rounding;
-* `int64_of_da(da x, int e, int mode)`, `x` / 10^`e` rounded to an
-  integer in one of the modes of `da_quantize`, with a single rounding:
-  `int64_of_da(x, -2, DA_TIES_TO_AWAY)` gives the cents of an amount.
-  The result saturates to `INT64_MIN` or `INT64_MAX` beyond the range
-  of `int64_t`, infinities included, as in Java and Rust, and is
-  `-INT64_MAX` for NaN, the inexact flag being raised in these cases.
-  No other argument gives these three values, which are consecutive as
-  unsigned integers, so that `DA_INT64_EXCEPTIONAL(n)` tests for all
-  of them in one comparison;
-* `da_succ` and `da_pred`, the next value toward +inf and toward −inf,
-  as IEEE 754's `nextUp` and `nextDown`;
-* `da_sind` and `da_cosd`, in `direct_deg.c`, the sine and cosine of an
-  angle in degrees, within 0.504 unit in the last place (ULP) of the
-  exact value. The reduction of the argument is exact, so the angles
-  that are exact in degrees give the expected results, `da_cosd(90)`
-  being 0 and `da_sind(30)` 0.5, and a zero result has the sign that
-  IEEE 754's `sinPi` and `cosPi` give it;
-* `da_tand`, the tangent of an angle in degrees, within 0.519 ULP.
-  `da_tand(45)` is 1, and the zeros and infinities have the signs of
-  IEEE 754's `tanPi`, `da_tand(90)` being +inf and `da_tand(180)` −0;
-* `da_sincosd`, the sine and the cosine of one angle, as a `da_pair`
-  of the values `da_sind` and `da_cosd` return, which costs about a
-  third more than one of them;
-* `da_atan2d`, `da_asind` and `da_acosd`, in `inv_trig.c`, the
-  inverse functions in degrees, IEEE 754's `atan2Pi`, `asinPi` and
-  `acosPi` times 180, within 0.505, 0.507 and 0.507 ULP. Their exact
-  results are the multiples of 45 and of 30, with the signed zeros
-  and the limits at the infinities of `atan2Pi`;
-* `da_degrees_of_radians` and `da_radians_of_degrees`, also in
-  `direct_deg.c`, a small angle in radians converted for the functions
-  above, and one in degrees for the radians their results may be
-  wanted in: one `da_mul_q64` by 180/π or π/180 as Q64 fractions, both
-  within 0.501 ULP;
-* `da_sin`, `da_cos` and `da_tan`, in `direct_rad.c`,
-  the sine, cosine and tangent of an angle in radians, for every
-  finite argument, within 0.508, 0.508 and 0.516 ULP. The argument is
-  reduced by a multiple of π/2 with 2/π to as many bits as the largest
-  arguments need, and the kernel is that of `da_sind`;
-* `da_sin_medrange`, `da_cos_medrange` and `da_tan_medrange`, also
-  in `direct_rad.c`, the same below 400.32, bit for
-  bit, and NaN from there on: compiled without `DA_RAD_FULLRANGE`,
-  which the Makefile defines, the file has only these three, and
-  1512 bytes less of the table of the reduction;
-* `da_atan2`, `da_atan`, `da_asin` and `da_acos`, in
-  `inv_trig.c`, the inverse functions in radians, within 0.505,
-  0.505, 0.507 and 0.507 ULP, on the kernel of `da_atan2d`, whose
-  result is multiplied by π/180 before its one rounding. Their only
-  exact results are zeros, and `da_atan(x)` is `da_atan2(x, 1)`;
-* `da_exp10` and `da_log10`, in `log.c`, ten to the power x and the
-  logarithm in base ten, both within 0.501 ULP. The base makes the
-  reduction of the argument exact, as degrees do for the angles:
-  `da_exp10` of an integer is the power of ten, `da_log10` of a power
-  of ten is the integer, and they are otherwise inexact;
-* `da_exp`, also in `log.c`, e to the power x, IEEE 754's `exp`,
-  within 0.501 ULP. It is exact for 0 only, e^x being irrational
-  elsewhere;
-* `da_exp10m1`, also in `log.c`, 10^x − 1, IEEE 754's `exp10m1`
-  and the inverse of `da_log10p1`, within 0.503 ULP: no intermediate
-  rounding, so that `da_exp10m1(1e-20)` is 2.3025850929940457E-20,
-  and the integers from −16 to 16 give exact results, `da_exp10m1(2)`
-  being 99;
-* `da_expm1`, also in `log.c`, e^x − 1, IEEE 754's `expm1`, within
-  0.502 ULP: no intermediate rounding, so that `da_expm1(1e-10)` is
-  1.00000000005E-10;
-* `da_log10p1`, also in `log.c`, log10(1 + x), IEEE 754's
-  `log10p1`, within 0.501 ULP: no intermediate rounding, so that
-  `da_log10p1(1e-20)` is 4.342944819032518E-21;
-* `da_log` and `da_log1p`, also in `log.c`, ln x and ln(1 + x),
-  IEEE 754's `log` and `logp1`, within 0.501 ULP: the logarithm in
-  base ten, multiplied by ln 10 before it is rounded, and no
-  intermediate rounding of 1 + x, so that `da_log1p(1e-10)` is
-  9.9999999995E-11;
-* `da_ln_of_log10`, also in `log.c`, a logarithm in base ten
-  converted to the natural one: one `da_mul_int64` by the constant
-  ln 10 represented with 19 digits, giving a result within 0.501 ULP.
-  Applied to `da_log10` and `da_log10p1`, it gives ln x and ln(1 + x)
-  within 1.66 ULPs, the two roundings that `da_log` and `da_log1p`
-  avoid;
-* `da_compound(x, n)`, also in `log.c`, (1 + `x`)^`n` for an
-  `int32_t` `n`, IEEE 754's `compound`: what a unit grows to in `n`
-  periods at the rate `x`, from which annuities and loan payments
-  follow, within 0.509 ULP. The results that are DEC α values are
-  exact, `da_compound(0.05, 3)` being 1.157625 and
-  `da_compound(0.25, -1)` 0.8, and `da_compound(NaN, 0)` is 1, as in
-  IEEE 754;
-* `da_powr(x, y)`, also in `log.c`, `x`^`y` for `x` ≥ 0,
-  IEEE 754's `powr`, within 0.505 ULP. The results that are
-  representable in DEC α are exact, `da_powr(6.25, 1.5)` being 15.625;
-* `da_rootn(x, n)`, also in `log.c`, the `n`-th root of `x` for an
-  `int32_t` `n`, IEEE 754's `rootn`, within 0.501 ULP, negative `x`
-  included when `n` is odd. The results that are representable in
-  DEC α are exact, `da_rootn(-0.001, 3)` being −0.1;
-* `da_cbrt(x)`, also in `log.c`, the cube root, C's `cbrt`:
-  `da_rootn(x, 3)`;
-* `da_rootnm1(x, n)`, also in `log.c`, (1 + `x`)^(1/`n`) − 1, the
-  rate at which a unit grows to 1 + `x` in `n` periods, within 0.503
-  ULP: no intermediate rounding, so that `da_rootnm1(0.05, 12)` is
-  0.004074123783648302. The results that are representable in DEC α
-  are exact, `da_rootnm1(0.1025, 2)` being 0.05;
-* `da_compare`, returning −1, 0, 1 or `DA_UNORDERED` (which is 2, so
-  that comparing the result to 0 with `<`, `<=`, `==` or `!=` gives the
-  IEEE 754 quiet predicate of that name, and `>` and `>=` are obtained by
-  swapping the arguments), and `da_total_order`, the −1, 0 or 1 of the
-  total order above, for sorting;
-* `da_min` and `da_max`, IEEE 754's `minimum` and `maximum`, for which
-  −0 is less than +0 and which return their first NaN operand, as the
-  arithmetic operations do;
-* `da_to_string(char buf[DA_STRING_SIZE], da x)`, which writes the exact
-  value to `buf` in the style of C's `%g` with 17 significant digits:
-  positional notation such as `0.1` or `1000` when the leading digit has
-  a decimal exponent between −4 and 16, and `d.dddE+dd` otherwise. The
-  output is at most 24 characters, a sign, 17 digits, a point and a
-  three-digit exponent with its sign, so a buffer of `DA_STRING_SIZE`
-  bytes always suffices, and the length is returned. This string is
-  canonical: it is read back exactly by `strtoda`;
-* `da_print`, in `printing.c`, which writes `da_to_string` to the
-  standard output and returns what `fputs` returns, nonnegative on
-  success and `EOF` on a write error;
-* `da_snprintf(char *buf, size_t size, const char *fmt, da x)` and
-  `da_asprintf(char **strp, const char *fmt, da x)`, also in
-  `printing.c`, which format `x` as `snprintf` and `asprintf` would
-  with a single conversion. `fmt` is what stands between the `%` and the
-  conversion letter of a `printf` conversion specification, with the
-  letter included: `".2f"`, `"+12.5e"`, `"#G"`. The flags `-`, `+`,
-  space, `#` and `0`, the width and the precision have their usual
-  meanings, and the letter is one of `f`, `e`, `g` and their uppercase
-  forms; `*` is not accepted. Because the value is an exact decimal, the
-  output is what `printf` prints for a `double` of the same value when
-  such a `double` exists, and the only rounding is to the requested
-  precision, with ties to even: `".0f"` prints `2.5` as `2`. The return
-  value is the length of the complete output, or −1 when `fmt` is not
-  such a specification.
 
 For programs written for C's `<math.h>`, functions with its names and
 interfaces, such as `nextafter(x, y)` where the library has `da_succ`
@@ -593,8 +399,8 @@ answer by Mark Dickinson to a more general question of mine on Stack
 Overflow, about runs of 0 or 9 anywhere in the decimal expansion of a
 double: https://stackoverflow.com/a/20302431/139746
 
-The library also provides functions for converting to and from `long
-double`, particularly but not necessarily in the hope that `long
+The library also provides fast functions for converting to and from
+`long double`, particularly but not necessarily in the hope that `long
 double` is mapped to `binary80`. These functions are part of the
 compatibility layer that sacrifices niceness in favor of exhaustivity.
 The properties other functions have, of being correctly rounded or

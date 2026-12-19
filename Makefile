@@ -10,8 +10,15 @@ INSTALL = install
 INSTALL_DATA = $(INSTALL) -m 644
 
 CC = gcc
-CFLAGS = -std=c11 -O2 -Wall -Wextra -Wno-parentheses
-CXXFLAGS = -std=c++11 -O2 -Wall -Wextra -Wno-parentheses
+
+# -march=native, where $(CC) accepts it: on x86-64 with BMI1, BMI2 and
+# LZCNT, it selects x86-64.S (see internal.h). A build for other
+# machines, such as a distribution's, sets CFLAGS and CXXFLAGS on
+# make's command line with the -march of its baseline instead.
+NATIVE := $(if $(shell $(CC) -march=native -c -x c /dev/null \
+                 -o /dev/null 2>&1 || echo no),,-march=native)
+CFLAGS = -std=c11 -O2 -Wall -Wextra -Wno-parentheses $(NATIVE)
+CXXFLAGS = -std=c++11 -O2 -Wall -Wextra -Wno-parentheses $(NATIVE)
 
 # Clang precedes a 64-bit division whose divisor is not constant with
 # a test of whether both operands fit in 32 bits, to use the shorter
@@ -19,10 +26,12 @@ CXXFLAGS = -std=c++11 -O2 -Wall -Wextra -Wno-parentheses
 # the test is at best useless and at worst (some subnormals in the
 # computations) predicts badly.
 # The following detects if it is present and turns it off if it is.
+# override keeps it, and DA_RAD_FULLRANGE below, when CFLAGS is given
+# on make's command line.
 IDIVQ := -Xclang -target-feature -Xclang -idivq-to-divl
 IDIVQ := $(if $(shell $(CC) $(IDIVQ) -c -x c /dev/null -o /dev/null \
                 2>&1 || echo no),,$(IDIVQ))
-CFLAGS += $(IDIVQ)
+override CFLAGS += $(IDIVQ)
 
 # The library is built without and with the inexact flag (see
 # README.md). Most test programs are built twice, once with each.
@@ -192,7 +201,7 @@ direct_rad.o direct_rad-inexact.o: trig.h
 # da_sin, da_cos and da_tan, for every finite x, beside the functions
 # of the medium range
 direct_rad.o direct_rad-inexact.o: \
-  CFLAGS += -DDA_RAD_FULLRANGE
+  override CFLAGS += -DDA_RAD_FULLRANGE
 test-random.o test-math-random.o test-math-random-double.o test-asm.o: \
   test-random.h
 test-asm.o: internal.h

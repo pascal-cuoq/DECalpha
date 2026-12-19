@@ -1,10 +1,13 @@
-/* The arithmetic for x86-64 with BMI2, LZCNT and the System V ABI.
+/* The arithmetic for x86-64 with BMI1, BMI2, LZCNT and the System V
+   ABI.
 
    The functions here do not raise the inexact flag: the C version
    is compiled for the inexact-flag-setting version.
 
-   On other targets this file assembles to nothing. */
-#if defined(__x86_64__) && defined(__ELF__) && !defined(DA_INEXACT)
+   On other targets, including x86-64 without these extensions, as
+   with plain -march=x86-64, this file assembles to nothing. */
+#if defined(__x86_64__) && defined(__ELF__) && !defined(DA_INEXACT) \
+    && defined(__BMI__) && defined(__BMI2__) && defined(__LZCNT__)
 
 /* endbr64, the target that indirect branches need under the IBT of
    CET, is a NOP on processors without it: it starts every entry in
