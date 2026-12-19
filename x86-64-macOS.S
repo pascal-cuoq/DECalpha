@@ -1,36 +1,10 @@
 /* Generated from x86-64.S by to_macOS.ml: edit x86-64.S, then
    run make macOS-asm. */
-/* The arithmetic for x86-64 with BMI2, LZCNT and the System V ABI that
-   ends in a rounding or is a product by a constant, and the functions
-   on representations, replacing the C of dec-alpha.c, log.c,
-   direct_deg.c and acc.c, which leave it out under the same
-   condition:
-   - da_mul_int64 and da_ln_of_log10, which multiplies by a constant
-     through it, and da_mul_q64 and its two callers, the conversions
-     between degrees and radians;
-   - da_twice and da_half, which end in da_wrap or at da_neg's
-     retq, and da_scaleup and da_scaledown, which share a tail
-     into da_round_wide;
-   - da_round and da_wrap with the functions that end in them:
-     da_round_wide, da_of_uint64_and_biased_exp and the
-     conversions from integers that end in them, da_add and da_sub,
-     with da_min and da_max, which share da_add's NaN tail,
-     da_mul, da_div and da_muldiv, which share the decoding of x,
-     the product and da_round_any_exp, da_quantize, with
-     int64_of_da, which shares its body, da_remainder, which ends
-     in da_wrap's Lnarrow, and da_fma, which ends in
-     da_round_wide, its infinite and NaN operands calling da_mul
-     and jumping to da_add;
-   - da_succ and da_pred, which share a body, da_compare and
-     da_total_order, which it falls into, da_neg, and da_abs,
-     which falls into da_copysign;
-   - da_sqrt, which calls da_root, the integer root that da_asind
-     and da_acosd call too;
-   - int64_and_exp_of_da and da_ilogb;
-   - strtoda, which ends in da_round_wide, and da_to_string, the
-     two written for size rather than speed;
-   - da_acc_half and da_acc_times5, which share a body.
-   They do not raise the inexact flag: with DA_INEXACT, the C stays.
+/* The arithmetic for x86-64 with BMI2, LZCNT and the System V ABI.
+
+   The functions here do not raise the inexact flag: the C version
+   is compiled for the inexact-flag-setting version.
+
    On other targets this file assembles to nothing. */
 #if defined(__x86_64__) && defined(__APPLE__) && !defined(DA_INEXACT)
 
@@ -51,20 +25,13 @@
 
 /* const uint64_t da_powers[20]: 10^n for n up to 19, the largest
    that fits in 64 bits, which dec-alpha.c defines when the C stays,
-   preceded by INFINITY - 1, loaded RIP-relative where a 10-byte
-   movabs would cost more, and by this file's constant, both of
-   which code holding the address of da_powers in a register
-   reaches at a fixed offset, of one byte within 128 bytes below
-   it, as da_quantize does the first, and followed by
-   DECADE_LO, loaded as INFINITY - 1 is, and by da_sqrt's
-   constants and the seed of da_root, which da_sqrt reaches,
-   DECADE_LO included, the same way from &da_powers[16]. Aligned
-   to 8, no load crosses a line; one object to phasic, which then
-   keeps it as written. The
-   offsets from da_powers are numbers, checked against the labels at
-   the end: LLVM's assembler, that of macOS, gives a label difference
-   a 32-bit displacement, and the layout would differ between the
-   two systems. */
+   preceded by INFINITY - 1 and another handy constant, and followed
+   by DECADE_LO and tables for the square root. 
+
+   The offsets from da_powers are numbers, checked against the labels 
+   at the end: this works around the issue that LLVM's assembler, 
+   on macOS, gives a label difference a 32-bit displacement, and the
+   layout would differ between the two systems. */
 #define OFF_INF_M1 -16
 #define OFF_DECADE17_HI -8
 #define OFF_DECADE_LO 160
@@ -76,8 +43,6 @@
         .p2align 3
 Lrodata:
 Linf_m1:
-        // INFINITY - 1, even as DECADE_LO is odd: INFINITY | sign is
-        // (sign + 1) | (INFINITY - 1)
         .quad   INFINITY - 1
 Ldecade17_hi:
         // the high word of DECADE_LO 10^17, the least of decade 17:
@@ -102,8 +67,8 @@ Lsqrt_square_lo:
         .quad   -2202649417751969980
         // the drops and the values of the seed of da_root, the
         // tables da_rsqrt_drop and da_rsqrt of dec-alpha.c, made by
-        // gen_root.c: entry i - 16 of each at r10 + 32 + i and r10 +
-        // 64 + 2i, r10 being &da_powers[16]
+        // gen_root.c: entry i - 16 of each at reg + 32 + i and reg +
+        // 64 + 2i, reg being &da_powers[16]
 Lrsqrt_drop:
         .byte   244, 224, 206, 190, 177, 164, 154, 144, 135, 127, 120, 114
         .byte   108, 102, 97, 93, 88, 84, 81, 77, 74, 71, 69, 66
@@ -132,9 +97,6 @@ Lrsqrt:
         .text
         .p2align 6
 
-/* da_ilogb's blocks out of line, placed before it so that its jump to
-   them is 8-bit, in int64_and_exp_of_da's symbol, needing none of
-   their own. */
 Lilogb_cold:
         // x is zero, subnormal, infinite or NaN: rdi = pos, eax = 511
         // for the first two, 255 for the others, rdx = (pos -
@@ -191,14 +153,8 @@ L_da_ilogb:
         retq
 
 /* da da_succ(da x) and da da_pred(da x): the next representation
-   toward +inf and toward -inf, x in rdi, result in rax. da_pred(x)
-   is -da_succ(-x): both run da_succ's body on x' = x ^ m, m being 0
-   for da_succ and the sign bit for da_pred, but only its tests read
-   x', its results coming from x: x + 1 when x' is positive and x - 1
-   when it is negative, consecutive representations holding
-   consecutive values; m + 1, the smallest subnormal of the sign of m,
-   when x' is a zero, which x + 1 is already for x' = +0; and x for x'
-   NaN or +inf. Branch-free: a branch on the sign would mispredict on
+   toward +inf and toward -inf. da_pred(x) is -da_succ(-x).
+   Branch-free: a branch on the sign would mispredict on
    a mix of signs. m is CF shifted to bit 63, and da_succ runs into
    da_pred without a jump: its xorq to r11, which clears CF, takes as
    its immediate da_pred's endbr64 and stc. Of endbr64's bytes, only
@@ -238,14 +194,7 @@ L_da_pred:
    and da_wrap's Lwrap, as exp cannot grow. The second candidate is
    floor((2 sd + (sd & 2)) / 4), sd / 2 plus a half when bit 1 of sd
    is set, when the integer below sd / 2 is odd: that half takes a
-   tie up to the even integer above, and changes nothing else. Bit 1
-   of sd is that of x. The first candidate takes sd below
-   2 DECADE_LO - 1 only: 5 sd needs no clamp, and for
-   sd = 2 DECADE_LO - 1 the second one is DECADE_LO - 1, DECADE_LO
-   being odd, which Lwrap's addition turns into the DECADE_HI of
-   exp - 1 when exp is not 0. At exp 0 the bound is 0 instead, for
-   the second candidate. x stays in rax, for the sign and for the
-   exit of an infinity or a NaN, da_neg's retq, an 8-bit jump away. */
+   tie up to the even integer above. */
         .globl  _da_half
 L_da_half:
         .set    _da_half, L_da_half
@@ -300,8 +249,7 @@ Lneg_ret:
    sd, then both candidates, 2 sd clamped to DECADE_HI at exp and
    floor((2 sd + 4) / 10) at exp + 1, one chosen by a compare of 2 sd
    + 4, without a branch, and da_wrap. x stays in rax, for the sign
-   and for the exit of an infinity or a NaN, da_neg's retq, an 8-bit
-   jump away. */
+   and for the exit of an infinity or a NaN, da_neg's retq */
         .globl  _da_twice
 L_da_twice:
         .set    _da_twice, L_da_twice
@@ -1259,11 +1207,31 @@ Lnot_finite:
         cmovzq  %r10, %r9               // NaN for y = 0
         cmpq    %r11, %rax
         cmovbeq %r9, %rdi               // x stays if NaN
-
-Lreturn_x:
-        // also da_mul_q64's exit for x zero, infinite or NaN, an 8-bit
-        // jump back from there
         movq    %rdi, %rax
+        retq
+
+/* da da_abs(da x) and da da_copysign(da x, da y): x with the sign bit
+   of y, x in rdi, y in rsi, result in rax; da_abs is da_copysign
+   with y = +0. The carry carries the sign of y into the place of
+   the one shifted out of x. */
+        .globl  _da_abs
+L_da_abs:
+        .set    _da_abs, L_da_abs
+        endbr64
+        xorl    %esi, %esi
+        // falls through into da_copysign
+
+        .globl  _da_copysign
+L_da_copysign:
+        .set    _da_copysign, L_da_copysign
+        endbr64
+        leaq    (%rdi,%rdi), %rax       // 2 posx
+        addq    %rsi, %rsi              // CF = sign of y
+        rcrq    $1, %rax
+Lcopysign_ret:
+        // also da_mul_q64's exit for x zero, infinite or NaN, an 8-bit
+        // jump: da_abs and da_copysign, which optimized callers
+        // inline, are cold, and tie no second hot path to it
         retq
 
 /* da da_radians_of_degrees(da x): x times π/180, see direct_deg.c */
@@ -1300,23 +1268,22 @@ L_da_mul_q64:
         .set    _da_mul_q64, L_da_mul_q64
         endbr64
 Lmul_q64:
-        movq    %rdi, %rax
-        btrq    $63, %rax
-        // rax = posx
-        leaq    -1(%rax), %r9
+        movq    %rdi, %rax              // x, for the exit
+        btrq    $63, %rdi               // posx
+        leaq    -1(%rdi), %r9
         cmpq    Linf_m1(%rip), %r9
-        jae     Lreturn_x              // x, in da_mul_int64
+        jae     Lcopysign_ret          // x, in rax
         // posx - 1 is at most INFINITY - 2: x is neither zero, nor an
         // infinity, nor NaN, which K, positive, would leave as they are
         movq    Ldecade_lo(%rip), %r10
         movl    $55, %r9d
         // r9 = 55 on both paths into Lq64_product, the subnormal loop
         // leaving it
-        movq    %rdi, %r8
-        movq    %rax, %rdi
-        xorq    %rax, %r8
+        movq    %rax, %r8
+        xorq    %rdi, %r8
         // r8 = the sign of x, that of the result, da_round's fifth
         // argument
+        movq    %rdi, %rax              // posx, for Lq64_subnormal
         subq    %r10, %rdi
         jb      Lq64_subnormal
         // rdi = posx - DECADE_LO, the offset of a normal x
@@ -1526,26 +1493,6 @@ Lsqrt_sd:
         cmovaq  %r9, %rax
         // n above DECADE_HI: DECADE_HI or the next DECADE_LO, the root
         // being at most 10 DECADE_LO
-        retq
-
-/* da da_abs(da x) and da da_copysign(da x, da y): x with the sign bit
-   of y, x in rdi, y in rsi, result in rax; da_abs is da_copysign
-   with y = +0. The carry carries the sign of y into the place of
-   the one shifted out of x. */
-        .globl  _da_abs
-L_da_abs:
-        .set    _da_abs, L_da_abs
-        endbr64
-        xorl    %esi, %esi
-        // falls through into da_copysign
-
-        .globl  _da_copysign
-L_da_copysign:
-        .set    _da_copysign, L_da_copysign
-        endbr64
-        leaq    (%rdi,%rdi), %rax       // 2 posx
-        addq    %rsi, %rsi              // CF = sign of y
-        rcrq    $1, %rax
         retq
 
 /* da da_sub(da x, da y): x + -y, a NaN y being passed unchanged,

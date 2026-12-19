@@ -1210,11 +1210,31 @@ da_mul_int64:
         cmovzq  %r10, %r9               // NaN for y = 0
         cmpq    %r11, %rax
         cmovbeq %r9, %rdi               // x stays if NaN
-
-.Lreturn_x:
-        // also da_mul_q64's exit for x zero, infinite or NaN, an 8-bit
-        // jump back from there
         movq    %rdi, %rax
+        retq
+
+/* da da_abs(da x) and da da_copysign(da x, da y): x with the sign bit
+   of y, x in rdi, y in rsi, result in rax; da_abs is da_copysign
+   with y = +0. The carry carries the sign of y into the place of
+   the one shifted out of x. */
+        .globl  da_abs
+        .type   da_abs, @function
+da_abs:
+        endbr64
+        xorl    %esi, %esi
+        // falls through into da_copysign
+
+        .globl  da_copysign
+        .type   da_copysign, @function
+da_copysign:
+        endbr64
+        leaq    (%rdi,%rdi), %rax       // 2 posx
+        addq    %rsi, %rsi              // CF = sign of y
+        rcrq    $1, %rax
+.Lcopysign_ret:
+        // also da_mul_q64's exit for x zero, infinite or NaN, an 8-bit
+        // jump: da_abs and da_copysign, which optimized callers
+        // inline, are cold, and tie no second hot path to it
         retq
 
 /* da da_radians_of_degrees(da x): x times π/180, see direct_deg.c */
@@ -1251,23 +1271,22 @@ da_degrees_of_radians:
 da_mul_q64:
         endbr64
 .Lmul_q64:
-        movq    %rdi, %rax
-        btrq    $63, %rax
-        // rax = posx
-        leaq    -1(%rax), %r9
+        movq    %rdi, %rax              // x, for the exit
+        btrq    $63, %rdi               // posx
+        leaq    -1(%rdi), %r9
         cmpq    .Linf_m1(%rip), %r9
-        jae     .Lreturn_x              // x, in da_mul_int64
+        jae     .Lcopysign_ret          // x, in rax
         // posx - 1 is at most INFINITY - 2: x is neither zero, nor an
         // infinity, nor NaN, which K, positive, would leave as they are
         movq    .Ldecade_lo(%rip), %r10
         movl    $55, %r9d
         // r9 = 55 on both paths into .Lq64_product, the subnormal loop
         // leaving it
-        movq    %rdi, %r8
-        movq    %rax, %rdi
-        xorq    %rax, %r8
+        movq    %rax, %r8
+        xorq    %rdi, %r8
         // r8 = the sign of x, that of the result, da_round's fifth
         // argument
+        movq    %rdi, %rax              // posx, for .Lq64_subnormal
         subq    %r10, %rdi
         jb      .Lq64_subnormal
         // rdi = posx - DECADE_LO, the offset of a normal x
@@ -1477,26 +1496,6 @@ da_sqrt:
         cmovaq  %r9, %rax
         // n above DECADE_HI: DECADE_HI or the next DECADE_LO, the root
         // being at most 10 DECADE_LO
-        retq
-
-/* da da_abs(da x) and da da_copysign(da x, da y): x with the sign bit
-   of y, x in rdi, y in rsi, result in rax; da_abs is da_copysign
-   with y = +0. The carry carries the sign of y into the place of
-   the one shifted out of x. */
-        .globl  da_abs
-        .type   da_abs, @function
-da_abs:
-        endbr64
-        xorl    %esi, %esi
-        // falls through into da_copysign
-
-        .globl  da_copysign
-        .type   da_copysign, @function
-da_copysign:
-        endbr64
-        leaq    (%rdi,%rdi), %rax       // 2 posx
-        addq    %rsi, %rsi              // CF = sign of y
-        rcrq    $1, %rax
         retq
 
 /* da da_sub(da x, da y): x + -y, a NaN y being passed unchanged,
