@@ -20,6 +20,8 @@ precision. Unlike in many other decimal floating-point formats, each
 representable value has only one representation, and each 64-bit unsigned
 integer represents some DEC α value (which can be a NaN value).
 
+For an expository, executable example, see the file TUTORIAL.md.
+
 The DEC α values of positive sign are represented in increasing order
 from 0 (representing +0) to 0x7f8e38e38e38e38e (representing the
 maximum finite value, 4.0031996687737742E128) and 0x7f8e38e38e38e38f

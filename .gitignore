@@ -61,6 +61,7 @@ dkms.conf
 # Build output
 demo
 demo-cpp
+calc
 test-fixed
 test-fixed-inexact
 test-random

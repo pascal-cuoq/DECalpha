@@ -1148,6 +1148,15 @@ static const struct { const char *op, *x, *y, *z, *want; } cases[] = {
   {"tan", "88.56894477291725", NULL, NULL, "40.029108327406578"},
   {"exp10", "1.5987025164455447", NULL, NULL, "39.69195738858039"},
   {"log10", "1.0000092103453737", NULL, NULL, "3.9999837516334096e-6"},
+  /* the furthest found of the sine and the cosine since, 0.50396 and
+     0.50394 unit in the last place off, and of the arcsine, the
+     arccosine and the arctangent, 0.50474, 0.50498 and 0.50351 off */
+  {"sin", "8.506801566365325", NULL, NULL, "0.14792681589137195"},
+  {"cos", "81.49319846235657", NULL, NULL, "0.14792681539559537"},
+  {"asin", "-0.06920440490005753", NULL, NULL, "-3.9682921569271604"},
+  {"acos", "0.9975625374023649", NULL, NULL, "4.0012424210264019"},
+  {"atan2", "3.177170939598876e-6", "4.646365843129711", NULL,
+   "3.9178681097565805e-5"},
   /* the furthest found of log10(1 + x), 0.500005 unit in the last
      place off: the exact value is 0.0000049 above the midpoint; and
      that of (1 + x)^n, 0.533 off before ten to the x shared its
@@ -2187,6 +2196,13 @@ static const struct {
   {"acos", "0.9", NULL, "0.4510268117962624", 1},
   {"acos", "0.9999999999999999", NULL, "1.4142135623730951e-8", 1},
   {"acos", "1e-20", NULL, "1.5707963267948966", 1},
+  /* the furthest found of the arcsine, the arccosine and the
+     arctangent in radians, 0.50468, 0.50572 and 0.50402 unit in the
+     last place off */
+  {"asin", "0.0039833178361544862", NULL, "0.0039833283699948701", 1},
+  {"acos", "0.9999923351944822", NULL, "0.0039153072189447963", 1},
+  {"atan2", "-1.5428488654156496e-28", "3.875058821547361e-20",
+   "-3.9814850211733563e-9", 1},
 };
 
 static void test_inverse_radians(int arith) {

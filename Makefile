@@ -99,6 +99,9 @@ endif
 demo: demo.o $(LIB)
 	$(CC) $(CFLAGS) -o $@ $^
 
+calc: calc.o libdec-alpha.a
+	$(CC) $(CFLAGS) -o $@ $^
+
 # ar r would keep the members of an older archive that are no longer
 # listed.
 libdec-alpha.a: $(LIB) compatibility.o hyperbolic.o
@@ -182,7 +185,7 @@ printing-inexact.o ref-printing.o: INEXACT = -DDA_INEXACT_PRINTF
 ref-%.o: %.c ref.h
 	$(CC) $(CFLAGS) $(INEXACT) -include ref.h -c -o $@ $<
 
-demo.o $(LIB) $(LIB_INEXACT) test-fixed.o test-random.o \
+demo.o calc.o $(LIB) $(LIB_INEXACT) test-fixed.o test-random.o \
 test-math-random.o test-math-random-double.o test-asm.o hyperbolic.o: \
   dec-alpha.h
 demo-cpp test-cpp14 test-cpp20 dec-alpha-cpp.o: dec-alpha.h dec-alpha.hpp \
@@ -256,6 +259,6 @@ macOS-asm:
 	mv x86-64-macOS.S.tmp x86-64-macOS.S
 
 clean:
-	rm -f demo demo-cpp $(TESTS) test-cpp14 test-cpp20 $(ARCHIVES) \
+	rm -f demo demo-cpp calc $(TESTS) test-cpp14 test-cpp20 $(ARCHIVES) \
 	  gen_trig gen_log gen_root *.o \
 	  print.out ref.h
