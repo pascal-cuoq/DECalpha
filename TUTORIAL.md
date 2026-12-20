@@ -57,7 +57,7 @@ of the operations does, while relieving the user of having to
 ponder the question of which order would be least inaccurate.
 
 In the following example, dividing first rounds the quotient,
-as in `2 3 / 3 x`, leading to the same “off by a bit” kind of
+as in `2 3 / 3 x`, leading to the same "off by a bit" kind of
 result. On the other hand, the product does not fit the DEC α
 range, so multiplying first does not provide the desired result
 either:

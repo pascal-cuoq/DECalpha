@@ -1,3 +1,5 @@
+This is DEC α version 1.0, the "Dec 2026" release.
+
 DEC α is a new 64-bit decimal floating-point format, and a C11 library to
 manipulate this format.
 
@@ -21,6 +23,33 @@ representable value has only one representation, and each 64-bit unsigned
 integer represents some DEC α value (which can be a NaN value).
 
 For an expository, executable example, see the file TUTORIAL.md.
+
+## Who this library is for
+
+The state of decimal floating-point, rare in hardware and found mostly
+in libraries few programs use and that their authors have not bothered
+optimizing much, may suggest that people who ask for decimal actually
+want something else: arbitrary precision, rationals, or symbolic
+computation. The computation `0.1 + 0.2` may be the first one novice
+programmers stumble on, and that is solved by using base 10, but anyone
+who thinks the problem was base 2 is going to be disappointed when next
+they compute `(31 / 3 - 10) * 3`.
+
+What decimal provides is that the numbers people write (prices, rates,
+coordinates in decimal degrees) are the numbers the program computes
+with, and that a result fitting in 16 digits is exact, which the
+inexact flag confirms. DEC α was designed for any computations where
+this is useful and where a fixed 64-bit format is enough:
+finance-adjacent ones, with `da_compound`, `da_rootnm1`, `da_powr` and
+the rounding modes of `da_quantize`, navigation-adjacent ones, with
+trigonometric functions in degrees (`da_sind` to `da_atan2d`),
+correctly rounded `da_hypot` and `da_hypot3`, and statistics-adjacent
+ones (the type `da_acc` behind `da_hypot` and `da_hypot3` is exposed
+and can be used to compute accurate means and standard deviations, by
+accumulating the differences from any one of the data, without
+bothering with the complexity and cost of Welford's online algorithm).
+
+## What sets DEC α apart
 
 The DEC α values of positive sign are represented in increasing order
 from 0 (representing +0) to 0x7f8e38e38e38e38e (representing the
