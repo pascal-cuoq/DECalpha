@@ -1,9 +1,12 @@
-The calculator of `TUTORIAL.md`, `calc.c`, compiles either with DEC
-α or, with `-DDECIMAL64`, with GCC's `_Decimal64`: `calc-decimal64.h`
-gives it the same functions, from GCC's operators for the arithmetic
-and from Intel's Decimal Floating-Point Math Library 2.0 Update 2 for
-`fma`, `sqrt`, `sin`, `cos`, `exp`, `ln` and the conversions. Figures
-below are from GCC 11.4 on a Xeon Gold 6312U (Ice Lake).
+The calculator of `TUTORIAL.md`, `calc.c`, compiles either with DEC α
+or, with `-DDECIMAL64`, with GCC's `_Decimal64`. The header
+`calc-decimal64.h` gives it the same functions, from GCC's operators
+for the arithmetic and from Intel's Decimal Floating-Point Math
+Library 2.0 Update 2 for `fma`, `sqrt`, `sin`, `cos`, `exp`, `ln` and
+the conversions. The `muldiv` operation is provided by neither GCC nor
+the library and is composed of two of the latter's mixed-format
+operations. Figures below are from GCC 11.4 on a Xeon Gold 6312U (Ice
+Lake).
 
 ## Results
 
@@ -34,20 +37,39 @@ ticks of the 1.8 GHz TSC, the interpreter included:
 | `ln exp`     | 187   | 1,334        |
 
 Intel's square root uses the processor's binary one. This is what
-makes it fast compared to the library's other functions, neck and
-neck with DEC α, but its result depends on the binary rounding mode:
-rounding upward, 2.7% of results are off by one in the last digit.
-It also raises the binary inexact flag.
+makes it fast compared to the library's other functions, neck and neck
+with DEC α, but its result depends on the binary rounding mode: if
+that mode happens not to be to nearest, a few percent of results are
+wrong, whatever the decimal rounding mode. It also raises the binary
+inexact flag. On a processor that emulates binary floating-point, it
+also loses its speed, whereas DEC α's square root uses only integers.
+
+## `muldiv` against `x` and `/`
+
+DEC α offers an operation, `muldiv`, which rounds x × y / z once (see
+`TUTORIAL.md`), and is also faster than `x` followed by `/`. A step
+that multiplies by 7/6, then by 6/7, which leaves 1 unchanged either
+way, repeated 5,000 times, in ticks per step, the interpreter
+included:
+
+| Step                    | DEC α |
+|-------------------------|-------|
+| `7 6 muldiv 6 7 muldiv` | 53    |
+| `7 x 6 / 6 x 7 /`       | 99    |
+
+With operands that use all their digits, 1.2345678901234567 and
+9.876543210987654, the figures are the same.
 
 ## Fairness
 
-- Intel's is the best library for `_Decimal64`: libdfp is larger
-  (2.65 MB) and its `sin` about 1,000 times slower. Its variant 011
+- Intel's is the best library to compare against: libdfp is larger
+  (2.65 MB) and its `sin` about 1,000 times slower. Intel's variant 011
   shares libgcc's conventions, so `+` and the others stay operators.
 - At its best, Intel's library is rebuilt from source, with `-Os`
   for size and `-O2 -march=native`, as DEC α, for speed, each
   function and table in its own section, and linked with
-  `--gc-sections`, in place of libgcc's arithmetic, which has none.
+  `--gc-sections`, in place of libgcc's arithmetic, which is not
+  built with function sections.
 - DEC α gets the same function sections in the second row.
 - What remains is 1.06 MB of tables for converting to and from
   binary128, in which Intel computes `sin`, `cos`, `exp` and `ln`.
@@ -56,6 +78,8 @@ It also raises the binary inexact flag.
 
     make calc
     ./calc ticks 0.5 $(yes cos | head -5000) ticks rot - .
+    ./calc ticks 1 $(yes 7 6 muldiv 6 7 muldiv | head -5000) \
+      ticks rot - .
 
 Intel's library, from
 https://www.netlib.org/misc/intel/IntelRDFPMathLib20U2.tar.gz, built

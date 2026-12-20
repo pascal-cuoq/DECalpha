@@ -9,10 +9,10 @@ the end, if any, is printed in the same way. `make calc` builds it.
 
 With `double`, 0.1 + 0.2 is not 0.3, and `=` would give 0. The
 operations are `+`, `-`, `x` (the shell would expand `*`), `/`, `=`,
-`fma`, `sqrt`, `fix`, `sin` and `cos` in radians, `exp`, `ln`,
-`dup`, `drop`, `swap`, `rot`, `.` and `ticks`, each described next to
-its name at the top of `calc.c`. More than one number left at the end
-is an error, which `calc` reports before computing anything.
+`fma`, `muldiv`, `sqrt`, `fix`, `sin` and `cos` in radians, `exp`,
+`ln`, `dup`, `drop`, `swap`, `rot`, `.` and `ticks`, each described
+next to its name at the top of `calc.c`. More than one number left at
+the end is an error, which `calc` reports before computing anything.
 
 ## The library in calc.c
 
@@ -48,11 +48,63 @@ fractions whose divisor has a prime factor other than 2 and 5. An
 example that DEC α gets wrong is `2 3 / 3 x`, which gives
 2.0000000000000001.
 
+## Multiplying by a ratio
+
+`muldiv` computes x × y / z with no intermediate rounding, as `fma`
+computes x × y + z. It is cheaper than separate multiplication
+and division, and gives an accurate result where no ordering
+of the operations does, while relieving the user of having to
+ponder the question of which order would be least inaccurate.
+
+In the following example, dividing first rounds the quotient,
+as in `2 3 / 3 x`, leading to the same “off by a bit” kind of
+result. On the other hand, the product does not fit the DEC α
+range, so multiplying first does not provide the desired result
+either:
+
+    $ ./calc 2e100 3e100 / 6e100 x
+    4.0000000000000002E+100
+    $ ./calc 2e100 6e100 x 3e100 /
+    inf
+    $ ./calc 2e100 6e100 3e100 muldiv
+    4E+100
+
+The absence of intermediate rounding is visible at the bottom of the
+range too:
+
+    $ ./calc 2e-100 3e-100 / 6e-100 x
+    4.0000000000000002E-100
+    $ ./calc 2e-100 6e-100 x 3e-100 /
+    0
+    $ ./calc 2e-100 6e-100 3e-100 muldiv
+    4E-100
+
+Finally, for a more realistic example, the number of ways to choose 3
+objects among n = 500003 is the integer n(n − 1)(n − 2)/6 =
+20833583334250001, of 17 digits beginning with 2, which DEC α can
+hold. It is computed by C(n, k) = C(n, k − 1) × (n − k + 1) / k, each
+step of which gives an integer. With `muldiv` at each step, every
+result is an integer that fits, which a single rounding leaves exact:
+
+    $ ./calc 500003 500002 2 muldiv 500001 3 muldiv
+    20833583334250001
+
+With `x` and `/`, the product of the last step, 62500750002750003,
+has 17 digits beginning with 6 and loses its last digit:
+
+    $ ./calc 500003 500002 x 2 / 500001 x 3 /
+    20833583334250000
+
+An order of `x` and `/` that keeps every intermediate exact exists:
+500001 is a multiple of 3, so `500002 500001 x 6 / 500003 x` gives
+20833583334250001. Finding it means examining the factors for each
+n, which `muldiv` spares.
+
 ## Fixed points by repetition
 
-There are no loops: an iteration is written out by repeating its
-operations, which is how a fixed point of a function is found. Cosine
-has one, which iterating from 0.5 approaches slowly, each step
+There are no loops in `calc`: an iteration is written out by repeating
+its operations, which is how a fixed point of a function is found.
+Cosine has one, which iterating from 0.5 approaches slowly, each step
 dividing the distance by about 1.5:
 
     $ ./calc 0.5 cos cos cos cos cos cos cos cos cos cos

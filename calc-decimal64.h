@@ -54,6 +54,13 @@ static inline da da_fma(da x, da y, da z)
   return dec(bid64_fma(bits(x), bits(y), bits(z)));
 }
 
+/* The product of two numbers of 16 digits is exact in decimal128,
+   and bid64qd_div rounds its quotient once to decimal64. */
+static inline da da_muldiv(da x, da y, da z)
+{
+  return dec(bid64qd_div(bid128dd_mul(bits(x), bits(y)), bits(z)));
+}
+
 static inline da da_sqrt(da x) { return dec(bid64_sqrt(bits(x))); }
 static inline da da_sin(da x) { return dec(bid64_sin(bits(x))); }
 static inline da da_cos(da x) { return dec(bid64_cos(bits(x))); }

@@ -29,12 +29,12 @@
 #include "dec-alpha.h"
 #endif
 
-enum { LIT, ADD, SUB, MUL, DIV, EQ, FMA, SQRT, FIX, SIN, COS, EXP, LN,
-       DUP, DROP, SWAP, ROT, DOT, TICKS, NOPS };
+enum { LIT, ADD, SUB, MUL, DIV, EQ, FMA, MULDIV, SQRT, FIX, SIN, COS,
+       EXP, LN, DUP, DROP, SWAP, ROT, DOT, TICKS, NOPS };
 
 /* Each operation, with how many numbers it takes from the top of the
    stack and how many it leaves there. */
-static const struct { char name[6]; signed char in, out; } ops[] = {
+static const struct { char name[7]; signed char in, out; } ops[] = {
   [LIT] = {"", 0, 1},      /* a number */
   [ADD] = {"+", 2, 1},     /* x y -> x + y */
   [SUB] = {"-", 2, 1},     /* x y -> x - y */
@@ -42,6 +42,7 @@ static const struct { char name[6]; signed char in, out; } ops[] = {
   [DIV] = {"/", 2, 1},     /* x y -> x / y */
   [EQ] = {"=", 2, 1},      /* x y -> 1 if x = y, else 0 */
   [FMA] = {"fma", 3, 1},   /* x y z -> x * y + z, rounded once */
+  [MULDIV] = {"muldiv", 3, 1}, /* x y z -> x * y / z, rounded once */
   [SQRT] = {"sqrt", 1, 1},
   [FIX] = {"fix", 2, 1},   /* x n -> x rounded to n decimal places */
   [SIN] = {"sin", 1, 1},   /* in radians */
@@ -183,6 +184,10 @@ int main(int argc, char **argv)
       top[0] = da_of_int64(da_compare(top[0], top[1]) == 0);
       break;
     case FMA: top -= 2; top[0] = da_fma(top[0], top[1], top[2]); break;
+    case MULDIV:
+      top -= 2;
+      top[0] = da_muldiv(top[0], top[1], top[2]);
+      break;
     case SQRT: top[0] = da_sqrt(top[0]); break;
     case FIX: top--; top[0] = fix(top[0], top[1]); break;
     case SIN: top[0] = da_sin(top[0]); break;
