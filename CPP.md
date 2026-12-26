@@ -39,7 +39,7 @@ of another type fails to compile. IEEE 754's minimum and maximum take
 C23's names `fminimum` and `fmaximum`, and its minimumNumber and
 maximumNumber, which return the other operand when one is NaN,
 `fminimum_num` and `fmaximum_num`, which are also `fmin` and `fmax`,
-DEC α having no signaling NaN. `floor`, `ceil`, `trunc`, `round`,
+DEC α having no signalling NaN. `floor`, `ceil`, `trunc`, `round`,
 C23's `roundeven`, `nearbyint`, `rint`, `llround` and `llrint` round
 to an integer, the current rounding direction being always ties to
 even, and the last two saturate as `int64_of_da` does. `scalbn`

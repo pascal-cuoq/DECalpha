@@ -15,7 +15,7 @@
 #include "dec-alpha.h"
 
 #define SIGN UINT64_C(0x8000000000000000)
-/* as integer constants, usable in static initializers; setup checks
+/* as integer constants, usable in static initialisers; setup checks
    them */
 #define INF (UINT64_C(0x7f80000000000000) + LO)
 #define NAN_R (INF + 1)
@@ -150,6 +150,12 @@ static inline int between(int a, int b) {
   return a + (int)below(b - a + 1);
 }
 static inline int coin(void) { return rnd() >> 63; }
+/* The bound of the exponent arguments, and one of any size within it */
+#define E_MAX (1 << 29)
+static inline int e_any(void) {
+  int e = between(-E_MAX, E_MAX);
+  return e / (1 << below(30));
+}
 static inline int exp_rand(void) { return (int)below(255); }
 static inline uint64_t sd_rand(void) { return LO + below(HI - LO + 1); }
 
@@ -207,6 +213,17 @@ static inline void exps(int *e1, int *e2, int sign, int lo, int hi) {
   if (b > 254) b = 254;
   if (b < a) b = a;
   *e2 = between(a, b);
+}
+
+/* the number of decimal digits of y, 0 for 0 */
+static inline int udigits(uint64_t y) {
+  int d = 0;
+  for (; y; y /= 10) d++;
+  return d;
+}
+
+static inline int digits(int64_t y) {
+  return udigits(y < 0 ? -(uint64_t)y : (uint64_t)y);
 }
 
 /* an integer of any number of bits up to 63, of either sign */

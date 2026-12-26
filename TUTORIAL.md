@@ -28,8 +28,8 @@ The function `strtoda` reads a number in the same way `strtod` reads a
 `double`. The function `da_to_string` writes a number as `%g` would
 with 17 digits, without the trailing zeroes, into a buffer of
 `DA_STRING_SIZE` characters. `da_of_int64` and `da_of_uint64` convert
-integers exactly, and `da_compare` returns 0 when two numbers are
-equal.
+integers, exactly up to 16 digits, and `da_compare` returns 0 when two
+numbers are equal.
 
 ## Sixteen or seventeen digits
 

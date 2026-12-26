@@ -200,7 +200,7 @@ void da_acc_mul(da_acc *r, da dx, da dy) {
    y = 0 behaves like +0, as in da_mul_int64: a zero product has the
    sign of x, flipped by a negative y, and an infinite x times 0 is
    NaN, through da_mul_int64. m is the product of the significands,
-   not normalized, at E = e_x + e. */
+   not normalised, at E = e_x + e. */
 void da_acc_mul_int64(da_acc *r, da x, int64_t y, int e) {
   uint64_t posx = x.r & ~SIGN_MASK, mx;
   if (posx >= DA_R_INFINITY) {

@@ -4,22 +4,22 @@ Functions `da_of_long_double_approx` and `long_double_of_da_approx`
 are provided in `compatibility.c`. They are members of a set of
 functions that make heavy use of pre-processing so that, at the time
 of testing them, all the host `long double` functions whose results
-could vary are replace with MPFR-based test doubles. These functions
+could vary are replaced with MPFR-based test doubles. These functions
 even support, on a host where `long double` maps to binary80, testing
 what happens on a host where `long double` maps to binary64, by
-substituting `double` for `long double` and `ilogb` for `ilobl`. But
+substituting `double` for `long double` and `ilogb` for `ilogbl`. But
 all these preprocessing shenanigans are only for making the functions
 testable. By default, they are straightforward, fast, no-fuss
 conversion functions, that do not aim for correctly-rounded results
 because they are part of larger computations that introduce their own
 errors anyway.
 
-The accuracy of these two conversion functions depend on the behavior
+The accuracy of these two conversion functions depends on the behaviour
 of the `long double` function they use, `powl`.
 
 # Conversion from double
 
-DEC α provides no correcty rounded conversion from binary
+DEC α provides no correctly rounded conversion from binary
 floating-point. Printing a binary64 number (`double` with most
 compilers) with `%.34e` and parsing the result with `strtoda` gives
 the nearest `da`, but the 35 digits are costly to print, and the C
@@ -63,7 +63,7 @@ print as that midpoint, at most one per decade since doubles there are
 more than one unit of the 17th digit apart, and none is exactly on it.
 16 of them lie above the midpoint and should round to …750, which the
 digit 9 obtains, and 16 lie below and should round to …742, which the
-digit 2 obtains. Printing them with 18 or 19 digits would also tell their
+digit 2 obtains. Printing them with 19 digits would also tell their
 side, but those digits may be beyond what a particular `printf` gets
 right.
 
@@ -143,10 +143,10 @@ conversion between binary64 and da, it is possible to take advantage
 of the fact that despite using different bases, they both use a
 logarithmic scale of the same nature. The following function converts
 a double that is zero or has a magnitude between 5.6E-127 and 5.5857E128
-to a da within a factor between 0.7 and 1.4. Below 5.6E-127, the
+to a da within a factor between 0.7 and 1.41. Below 5.6E-127, the
 result is too low, and below 4.25E-127 it is zero. Above 5.5857E128,
-infinities included, the result is garbage: a NaN, with the sign bit
-set from 4.3E129 on.
+infinities included, the result is garbage: a NaN, then from 4.34E129
+on a finite negative number.
 
 ```c
 #include <stdint.h>

@@ -7,7 +7,7 @@
    360 is an integer: for decimal exponents of 3 and more, 10^e is 280
    modulo 360, so that every value of magnitude 4e18 or more is a
    multiple of 40 degrees and its remainder is 40 (7 sd mod 9). The
-   folds 360 - x, 180 - x and 90 - x are then subtractions of integers
+   folds x - 180, 180 - x and 90 - x are then subtractions of integers
    in femtodegrees, units of 1e-15 degrees, exact because the result is
    below x. The kernels take 0 to 45 degrees.
 

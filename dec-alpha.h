@@ -6,8 +6,9 @@
    4.0032E128, with the signed zeros, the infinities and the NaNs of
    IEEE 754. The operations and the conversions return the value
    nearest to the exact result, ties to even, unless they take a
-   rounding mode; the functions of direct_deg.c, direct_rad.c,
-   inv_trig.c and log.c are within the bounds given with them.
+   rounding mode, and but for da_mul_q64, whose ties go away from
+   zero; the functions of direct_deg.c, direct_rad.c, inv_trig.c and
+   log.c are within the bounds given with them.
    An operation with NaN operands returns the first unchanged. Values
    are passed and returned by value, the only state is the inexact
    flag at the end, and only da_asprintf allocates. */
@@ -27,7 +28,7 @@ typedef struct { uint64_t r; } da;
 #define DA_DECADE_LO UINT64_C(4003199668773775)
 #define DA_DECADE_HI UINT64_C(40031996687737742)
 
-/* The representation of m * 10^e, for initializers in constant
+/* The representation of m * 10^e, for initialisers in constant
    expressions: static const da my_pi = {DA_R(31415927, -7)};
    m and e have integer types, |m| is at most DA_DECADE_HI and m * 10^e
    is zero or normal, or compilation fails. m is evaluated many times.
@@ -103,21 +104,21 @@ template <bool I, bool M, bool N> struct da_r_check_ {
   ? ((uint64_t)(e) - (k) + 142 << 55) + (m) * (p) :
 
 /* The DA_R macros below are integers rather than compound literals of
-   type da, which in C11 cannot initialize an object of static storage
+   type da, which in C11 cannot initialise an object of static storage
    duration, and whose address is valid only in the block that
    contains them. */
 
-/* The representations of -0, which DA_R cannot give */ 
+/* The representation of -0, which DA_R cannot give */
 #define DA_R_MINUS_ZERO (UINT64_C(1) << 63)
 
 #define DA_R_TRUE_MIN UINT64_C(1) /* 1E-142 */
-   
+
 /* 4.003199668773775E-127, smallest positive normal: */
 #define DA_R_MIN DA_DECADE_LO
 
 /* 4.0031996687737742E128, largest positive normal: */
 #define DA_R_MAX (UINT64_C(0x7f00000000000000) + DA_DECADE_HI)
-   
+
 #define DA_R_INFINITY (UINT64_C(0x7f80000000000000) + DA_DECADE_LO)
 #define DA_R_MINUS_INFINITY \
   (UINT64_C(0xff80000000000000) + DA_DECADE_LO)
@@ -133,10 +134,10 @@ da da_of_int64(int64_t i);
 
 /* The closest DEC α value to m × 10^e, +0 when m is 0, and otherwise
    zero or infinite with the sign of m when out of range. e must be
-   between -30000 and 30000. */
-/*@ requires -30000 <= e <= 30000; */
+   between -2^29 and 2^29. */
+/*@ requires -(1 << 29) <= e <= 1 << 29; */
 da da_of_uint64_and_exp(uint64_t m, int e);
-/*@ requires -30000 <= e <= 30000; */
+/*@ requires -(1 << 29) <= e <= 1 << 29; */
 da da_of_int64_and_exp(int64_t m, int e);
 
 typedef struct { int64_t m; int e; } da_int64_and_exp;
@@ -273,7 +274,8 @@ void da_acc_half(da_acc *r);
    or 5 m at its unit. */
 void da_acc_times5(da_acc *r);
 
-/* *a rounded to the nearest da: x × y + z gives da_fma's result. */
+/* *a rounded to the nearest da: x × y + z gives da_fma's result, or
+   the NaN of 0 × inf where da_fma returns a NaN z. */
 da da_of_acc(const da_acc *a);
 
 /* The square root of *a, rounded to the nearest da: √(x² + y²) is
@@ -298,40 +300,44 @@ da da_remainder(da x, da y);
 
 /* x × y × 10^e with a single rounding. Zeros, infinities and NaN are
    those of da_mul, y behaving like +0 when it is 0.
-   e must be between -30000 and 30000.
+   e must be between -2^29 and 2^29.
    With y = 1, it is IEEE 754's scaleB, whose second operand IEEE 754
    asks to range over ±2 × (emax + p) at least, ±290 for DEC α's 128
    and 17: past the 271 decades from the smallest subnormal to the
    largest finite value. da_scaleup and da_scaledown give the same
    results sooner for e from -255 to 254. */
-/*@ requires -30000 <= e <= 30000; */
+/*@ requires -(1 << 29) <= e <= 1 << 29; */
 da da_mul_int64(da x, int64_t y, int e);
 
 /* The same for an unsigned y, whose one more bit carries constants of
    20 digits up to 18446744073709551615. */
-/*@ requires -30000 <= e <= 30000; */
+/*@ requires -(1 << 29) <= e <= 1 << 29; */
 da da_mul_uint64(da x, uint64_t y, int e);
 
 /* x times K = c × 2^-(56+t) × 10^e, rounded once, K being a constant the
    caller prepares: c from 2^63 to 2^64 - 1, t from 0 to 3, and e
-   from -30000 to 30000. To prepare K: pick e so that K 10^-e is from
+   from -2^29 to 2^29. To prepare K: pick e so that K 10^-e is from
    16 to 256, t so that K 10^-e 2^t is from 128 to 256, and c as
    K 10^-e 2^(56+t) rounded to an integer below 2^64. Zeros,
    infinities and NaN are returned as they are.
 
    When c is not a multiple of 128, 160 or 200, the result is the da
    nearest the product by that exact value of K, which is never a tie
-   and never exact. When it is one, the same holds except for a few x
-   in each decade, whose product is a tie, which goes away from zero,
-   or exact, which raises the inexact flag all the same: rightly, if
-   by accident, when K stands for an irrational constant.
+   and never exact. When it is one, the same holds except for the x
+   whose product is a tie, which goes away from zero, or exact, which
+   raises the inexact flag all the same: rightly, if by accident, when
+   K stands for an irrational constant. There are at most 2^(k-1) such
+   x in each decade, k being the number of trailing zero bits of c:
+   few for most c, but two x in three for K = 1.5.
 
    Such a c need not be avoided when K stands for an irrational
    constant, d away from c in units of c, d being at most ½: the
    result is then within ½ + d/230 ulp of the product by the
-   constant, ties included. */
+   constant, ties included. When K is itself a da, such as 1.5, prefer
+   da_mul, whose ties go to even and which sets the inexact flag iff
+   the mathematical product is not representable as a da. */
 /*@
-  requires -30000 <= e <= 30000;
+  requires -(1 << 29) <= e <= 1 << 29;
   requires 0 <= t <= 3;
   requires 0x8000000000000000 <= c;
   behavior nearest:
@@ -361,6 +367,9 @@ da da_scaleup(da x, int k);
 /*@ requires -255 <= k <= 0; */
 da da_scaledown(da x, int k);
 
+/* 10^n for n from 0 to 19, the powers of ten that fit in 64 bits. */
+extern const uint64_t da_powers[20];
+
 /* x rounded to a multiple of 10^e in the rounding mode given, one of the
    constants below, or infinite when that exceeds the largest finite value.
    This is IEEE 754's quantize, without the restriction on the number of
@@ -370,14 +379,14 @@ da da_scaledown(da x, int k);
    roundTiesToAway, roundTowardZero, roundTowardPositive and
    roundTowardNegative, and rounding away from zero, which IEEE 754 lacks
    and which the encoding of the others gives for free. e is between
-   -30000 and 30000. */
+   -2^29 and 2^29. */
 #define DA_TIES_TO_EVEN 0
 #define DA_TIES_TO_AWAY 1
 #define DA_TOWARD_ZERO 4
 #define DA_TOWARD_POSITIVE 5
 #define DA_TOWARD_NEGATIVE 6
 #define DA_AWAY_FROM_ZERO 7
-/*@ requires -30000 <= e <= 30000; */
+/*@ requires -(1 << 29) <= e <= 1 << 29; */
 da da_quantize(da x, int e, int mode);
 
 /* x / 10^e rounded to an integer in the rounding mode given, one of
@@ -389,9 +398,9 @@ da da_quantize(da x, int e, int mode);
    integer of that size that x can reach being a multiple of 1000, and
    DA_INT64_EXCEPTIONAL(n) tells in one comparison whether n is one of
    them. IEEE 754 leaves these results unspecified and signals them as
-   invalid, for which the inexact flag stands here. e is between -30000
-   and 30000. */
-/*@ requires -30000 <= e <= 30000; */
+   invalid, for which the inexact flag stands here. e is between -2^29
+   and 2^29. */
+/*@ requires -(1 << 29) <= e <= 1 << 29; */
 int64_t int64_of_da(da x, int e, int mode);
 #define DA_INT64_EXCEPTIONAL(n) \
   ((uint64_t)(n) - (uint64_t)INT64_MAX <= 2)
@@ -415,7 +424,7 @@ int da_total_order(da x, da y);
 da da_min(da x, da y);
 da da_max(da x, da y);
 
-/* The next value toward +inf and toward -inf, as IEEE 754's nextUp and
+/* The next value towards +inf and towards -inf, as IEEE 754's nextUp and
    nextDown. The successor of both zeros is the smallest positive
    subnormal, and that of the smallest negative subnormal is -0. NaN is
    returned unchanged, and so are +inf by da_succ and -inf by da_pred. */
@@ -602,8 +611,8 @@ da da_log10p1(da x);
    da_log(1) is +0, and every other result is inexact, ln x being
    irrational for any rational x but 1. da_log is -inf for a zero of
    either sign, NaN for a negative x, and +inf for +inf. The inexact
-   flag, in the build that raises it, is raised unless x is 1, a zero,
-   an infinity or NaN. */
+   flag, in the build that raises it, is raised unless the result is
+   0, an infinity or NaN. */
 da da_log(da x);
 
 /* ln(1 + x), IEEE 754's logp1 and C's log1p, in log.c, within
@@ -612,7 +621,7 @@ da da_log(da x);
    da_log1p(1e-10) is 9.9999999995e-11. A zero is returned unchanged,
    -1 gives -inf, an x below -1 NaN, and +inf +inf. No other result
    is exact: the inexact flag, in the build that raises it, is raised
-   unless x is a zero, -1, an infinity or NaN. */
+   unless the result is 0, an infinity or NaN. */
 da da_log1p(da x);
 
 /* x times ln 10, in log.c, within 0.501 unit in the last place of
@@ -632,10 +641,10 @@ da da_ln_of_log10(da x);
    negative. The results that are DEC α values are exact, such as
    da_compound(0.05, 3), 1.157625, and da_compound(0.25, -1), 0.8, and
    the inexact flag, in the build that raises it, is raised for the
-   others, overflows and underflows included. The result is 1 when n
-   is 0 or x a zero, x being NaN included, and NaN for an x below -1.
-   For x = -1 it is +0 when n is positive and +inf when n is
-   negative, and for x = +inf the reverse. */
+   others, overflows and underflows included. The result is 1 when x
+   is a zero, or when n is 0 and x is -1 or more or NaN, and NaN for
+   an x below -1, whatever n. For x = -1 it is +0 when n is positive
+   and +inf when n is negative, and for x = +inf the reverse. */
 da da_compound(da x, int32_t n);
 
 /* x^y for x >= 0, IEEE 754's powr, in log.c, the power of ten of
@@ -686,13 +695,13 @@ da da_rootnm1(da x, int32_t n);
    when a result differs from the exact one, the infinities of overflow
    and the zeros of underflow included, and never clears it; a program
    that cares clears it before a computation and reads it after. Raising
-   it is a compile-time option of each file: dec-alpha.c compiled with
-   DA_INEXACT defined raises it in the operations and the conversions,
-   and printing.c compiled with DA_INEXACT_PRINTF defined raises it
-   when the precision of da_snprintf and da_asprintf drops nonzero
-   digits. Otherwise the library never touches it. In C++, it is
+   it is a compile-time option of the library: compiled with DA_INEXACT
+   defined, all functions raise it but da_snprintf and da_asprintf,
+   and with DA_INEXACT_PRINTF defined, these two do, when the precision
+   drops nonzero digits. Either macro can be defined without the other,
+   and without both the library never touches the flag. In C++, it is
    declared __thread rather than thread_local, which would make every
-   access test first for a dynamic initialization in another file. */
+   access test first for a dynamic initialisation in another file. */
 #ifdef __cplusplus
 extern __thread int da_inexact;
 #else

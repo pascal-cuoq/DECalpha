@@ -13,7 +13,7 @@
 
 typedef void fn(mpfr_ptr y, mpfr_srcptr x);
 
-/* Sets the precision of MPFR to PRECISION and initializes the
+/* Sets the precision of MPFR to PRECISION and initialises the
    variables of remez. */
 void approx_init(void);
 

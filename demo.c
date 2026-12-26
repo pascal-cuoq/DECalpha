@@ -40,7 +40,7 @@ int main(void)
   da_print(five);puts(" (2+3)");
   puts("...");
   da eight = da_add(five, three);
-  da_print(eight);puts(" (5+3))");
+  da_print(eight);puts(" (5+3)");
   puts("...");
   da eleven = da_add(eight, three);
   da_print(eleven);puts(" (8+3)");
@@ -92,9 +92,9 @@ int main(void)
   da_print(da_mul(da_of_uint64_and_exp(99999, -70),
                   da_of_uint64_and_exp(10000001, -70)));
   puts(" (99999E-70*10000001E-70)");
-  da_print(da_mul(da_of_uint64_and_exp(1234567899999, -70),
-                  da_of_uint64_and_exp(1001, -70)));
-  puts(" (1234567899999E-70*1001E-70)");
+  da_print(da_mul(da_of_uint64_and_exp(1234567899999, -71),
+                  da_of_uint64_and_exp(1001, -71)));
+  puts(" (1234567899999E-71*1001E-71)");
   da_print(da_mul(da_of_uint64_and_exp(123456, -71),
                   da_of_uint64_and_exp(10000001, -80)));
   puts(" (123456E-71*10000001E-80)");
@@ -172,11 +172,11 @@ int main(void)
   da_print(da_quantize(strtoda("-0.4", NULL), 0, DA_TIES_TO_EVEN));
   puts(" (-0.4 to units)");
   da_print(da_quantize(strtoda("-0.4", NULL), 0, DA_TOWARD_NEGATIVE));
-  puts(" (-0.4 to units, toward -inf)");
+  puts(" (-0.4 to units, towards -inf)");
   da_print(da_quantize(strtoda("1.001", NULL), -2, DA_TOWARD_POSITIVE));
-  puts(" (1.001 to hundredths, toward +inf)");
+  puts(" (1.001 to hundredths, towards +inf)");
   da_print(da_quantize(strtoda("-1.999", NULL), 0, DA_TOWARD_ZERO));
-  puts(" (-1.999 to units, toward zero)");
+  puts(" (-1.999 to units, towards zero)");
   da_print(da_quantize(strtoda("0.001", NULL), 6, DA_AWAY_FROM_ZERO));
   puts(" (0.001 to millions, away from zero)");
   da_print(da_quantize(max, -2, DA_TIES_TO_EVEN));
@@ -268,7 +268,7 @@ int main(void)
   puts(" (2.665 in cents, tie away from zero)");
   printf("%lld", (long long)int64_of_da(da_of_uint64(123456), 3,
                                         DA_TOWARD_ZERO));
-  puts(" (123456 in thousands, toward zero)");
+  puts(" (123456 in thousands, towards zero)");
   int64_t n = int64_of_da(da_of_uint64_and_exp(1, 30), 0,
                           DA_TIES_TO_EVEN);
   printf("%lld %d", (long long)n, DA_INT64_EXCEPTIONAL(n));
@@ -312,14 +312,14 @@ int main(void)
   puts("\nComputed this way, the last digits are gone and cannot "
        "be recovered:\nda_sub(cent_factor, one):");
   da_print(da_sub(cent_factor, one));
-  puts("\nThe function da_rootnm1 allows to get 17 digits of accuracy.\n"
+  puts("\nThe function da_rootnm1 allows to get 16 digits of accuracy.\n"
        "da_rootnm1(one, 1200):");
   da cent = da_rootnm1(one, 1200);
   da_print(cent);
   puts("\nThis lets us say more accurately that a pitch one cent higher\n"
-       "correspond to adding:");
+       "corresponds to adding:");
   da_print(da_mul((da){DA_R(100, 0)}, cent));
-  puts("% to the frequency of the pitch.\n");	   
+  puts("% to the frequency of the pitch.\n");
 
   da_print(da_exp(one));
   puts(" (exp(1))");

@@ -18,17 +18,19 @@
      where name was, and _name is its alias by .set, which starts no
      atom: the object is the same as in ELF, byte for byte, but for
      the fields that ELF leaves to the linker and Mach-O doesn't.
-     Comments keep name, the C name;
+     A function without .globl, local to the file, is named by its
+     .type and gets the same pair. Comments keep name, the C name;
    - .type and .size, which Mach-O lacks, are removed, and .hidden
      becomes .private_extern;
    - .rodata becomes __TEXT,__const;
    - the blocks under #ifdef __ELF__ (the .note.GNU-stack section)
      and #ifdef __CET__ (cet.h, whose property note is ELF's) are
      removed, and defined(__ELF__) in a condition, the guard of the
-     whole file, becomes defined(__APPLE__).
+     whole file, becomes defined(__APPLE__), on any of its lines.
    Whatever else is ELF's and not known here, another section, @ in
    code or __ELF__ elsewhere, stops it with an error, rather than
-   produce a file that fails later. *)
+   produce a file that fails later, and so does a C symbol whose
+   label is not alone on its line, which would get no _name. *)
 
 let file = if Array.length Sys.argv = 2 then Sys.argv.(1)
   else (prerr_endline "usage: ocaml to_macOS.ml x86-64.S"; exit 2)
@@ -97,19 +99,22 @@ let contains s sub =
   let rec at i = i + m <= n && (String.sub s i m = sub || at (i + 1)) in
   at 0
 
+(* The C symbols, each with the line that declares it: the globals,
+   and the functions that .type names without .globl, as static ones
+   in C, whose _name is then local. *)
 let globals = Hashtbl.create 64
 
 let () =
   Array.iteri
     (fun i ps ->
+       let add g =
+         if Array.exists (fun l -> contains l (".L_" ^ g)) lines
+         then fail (i + 1) "a label .L_%s would clash" g;
+         Hashtbl.replace globals g (i + 1)
+       in
        match words (code_of ps) with
-       | (".globl" | ".global") :: names ->
-         List.iter
-           (fun g ->
-              if Array.exists (fun l -> contains l (".L_" ^ g)) lines
-              then fail (i + 1) "a label .L_%s would clash" g;
-              Hashtbl.replace globals g ())
-           names
+       | (".globl" | ".global") :: names -> List.iter add names
+       | [ ".type"; g; _ ] -> add g
        | _ -> ())
     pieces
 
@@ -152,17 +157,25 @@ let rec replace s sub by =
 let map_code f = List.map (function Code s -> Code (f s) | c -> c)
 
 (* The output, line by line, skip being the depth of the conditionals
-   in a removed block, 0 outside one. *)
+   in a removed block, 0 outside one, and cond telling a line that
+   continues the condition of an #if. *)
 let () =
-  let out = ref [] and skip = ref 0 in
+  let out = ref [] and skip = ref 0 and cond = ref false in
+  let labelled = Hashtbl.create 64 in
   let emit ?(global = ( ^ ) "L_") n ps =
     let ps = List.map (function
         | Code s -> Code (rename global s)
         | Comment s -> Comment (rename Fun.id s)) ps in
     let code = code_of ps in
     if String.contains code '@' then fail n "@ left in: %s" code;
+    if contains code "__ELF__" then fail n "__ELF__ left in: %s" code;
     out := String.concat ""
         (List.map (function Code s | Comment s -> s) ps) :: !out
+  in
+  let condition n ps code =
+    emit n (map_code (fun s -> replace s "defined(__ELF__)"
+                         "defined(__APPLE__)") ps);
+    cond := code <> "" && code.[String.length code - 1] = '\\'
   in
   Array.iteri
     (fun i ps ->
@@ -183,16 +196,8 @@ let () =
        else
          match cpp, words code with
          | Some [ "ifdef"; ("__ELF__" | "__CET__") ], _ -> skip := 1
-         | Some (("if" | "elif") :: _), _ ->
-           let ps =
-             map_code
-               (fun s -> replace s "defined(__ELF__)"
-                   "defined(__APPLE__)") ps in
-           if contains (code_of ps) "__ELF__" then
-             fail n "__ELF__ not as defined(__ELF__)";
-           emit n ps
-         | Some _, _ when contains code "__ELF__" ->
-           fail n "__ELF__ outside #if"
+         | Some (("if" | "elif") :: _), _ -> condition n ps code
+         | None, _ when !cond -> condition n ps code
          | None, (".type" | ".size") :: _ -> ()
          | None, [ ".section"; ".rodata" ] ->
            emit n (map_code (fun s -> replace s ".rodata"
@@ -210,11 +215,17 @@ let () =
              && Hashtbl.mem globals
                (String.sub l 0 (String.length l - 1)) ->
            let g = String.sub l 0 (String.length l - 1) in
+           Hashtbl.replace labelled g ();
            emit n ps;
            out := Printf.sprintf "        .set    _%s, L_%s" g g :: !out
          | _ -> emit n ps)
     pieces;
   if !skip > 0 then fail (Array.length lines) "unterminated #ifdef";
+  Hashtbl.iter
+    (fun g n ->
+       if not (Hashtbl.mem labelled g) then
+         fail n "no label %s alone on its line" g)
+    globals;
   let rec trim = function "" :: l -> trim l | l -> l in
   print_endline
     "/* Generated from x86-64.S by to_macOS.ml: edit x86-64.S, then\n\

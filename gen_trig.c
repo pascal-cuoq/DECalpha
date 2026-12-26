@@ -233,7 +233,7 @@ int main(void)
   // least angle of the table, is the start of the slice I0.
   uint64_t offset = STEP - LO;
   double least = residual(i, offset);
-  for (uint64_t o = offset + 1; o <= STEP - LO + SPAN; o++) {
+  for (uint64_t o = offset + 1; o < STEP - LO + SPAN; o++) {
     double r = residual(i, o);
     if (r < least) {
       least = r;

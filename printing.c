@@ -13,8 +13,9 @@
 #include <string.h>
 #include "internal.h"
 
-/* The inexact flag, raised by the rounding to the precision when this
-   file is compiled with DA_INEXACT_PRINTF defined, untouched otherwise: */
+/* The inexact flag, raised by the rounding to the precision when the
+   library is compiled with DA_INEXACT_PRINTF defined, and untouched
+   otherwise: */
 #ifdef DA_INEXACT_PRINTF
 #define INEXACT_PRINTF(cond) (da_inexact |= (cond))
 #else

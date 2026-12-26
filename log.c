@@ -71,14 +71,15 @@
    V 10^(n+1) - 1. For a positive x, 10^x is V 10^k 10^(exp-142) as
    above, of which 1 is 10^j units, j = k - n - 1: the difference is
    exact, and when x is 16 or more and j negative, 1 is a Q64
-   fraction, 10^j from the high word of 10^-17 and below a unit,
-   taken as one, from j = -18 on. For a negative x, from -17, where
-   the result rounds to -1, to -1/32, 1 - 10^x is 10^16 - V 10^(n+17)
-   units of 10^-16. The difference is multiplied by ten when it is
-   below the decade, as for x = 1/32, where 10^x - 1 is 0.0746. The
-   result has the absolute error of 10^x, the relative error of V
-   times 10^x, at most 0.0020 unit in the last place: next to the
-   top of a decade, the result just below 0.40032 when 10^x is 1.4.
+   fraction, 10^j from the high word of 10^-17, or 2^-64 from j = -18
+   on, where it only marks a nonzero fraction. For a negative x, from
+   -17, where the result rounds to -1, to -1/32, 1 - 10^x is
+   10^16 - V 10^(n+17) units of 10^-16. The difference is multiplied
+   by ten when it is below the decade, as for x = 1/32, where 10^x - 1
+   is 0.0746. The result has the absolute error of 10^x, the relative
+   error of V times 10^x, at most 0.0020 unit in the last place: next
+   to the top of a decade, the result just below 0.40032 when 10^x is
+   1.4.
 
    e^x - 1. Below 4.0032e-18 in magnitude, the result is x: e^x - 1
    is x + x^2 / 2 + ..., within 0.08 unit in the last place of x.
@@ -142,7 +143,7 @@
    is (sd + phi - c) / (sd + phi + c). From x = 4e16 on, sd is that
    of x and phi is 10^-e, 2^-64 from e = 18 on, where it only marks
    1 + x as not being sd 10^e. Below, 1 + x is the integer
-   sd ± 10^-e, up to 1.4e17, times 10^e, which a division by ten
+   10^-e ± sd, up to 1.4e17, times 10^e, which a division by ten
    brings back to a decade, the remainder making phi, or, when x is
    next to -1 and the integer is smaller, an exact scaling.
    z is a / d, both in Q122, d from 2^122 to 2^123.1. A 128-bit
@@ -178,7 +179,7 @@
    for 10^x, from y in Q119. For an exact y, the result is within
    0.00056 unit in the last place of its value before its rounding;
    an error of y adds at most 0.005 unit in the last place per unit
-   of Q64, 0.0081 at most, toward a smaller result when y is positive
+   of Q64, 0.0081 at most, towards a smaller result when y is positive
    and |y| too small. Before its rounding, the result is within
    0.0087 unit in the last place of the exact value, and so exact
    when that is a DEC α value. The inexact flag, raised in the other
@@ -385,7 +386,7 @@ static const uint64_t ATANH_WIDE[6] = {
    | UINT64_C(3871552064352481925))
 
 #define ZONE_E16 5 // the zone of 10^16
-// log10 of the centers of the zones, Q63
+// log10 of the centres of the zones, Q63
 static const int64_t T[14] = {
   INT64_C(-3453866433552345262),
   INT64_C(-2723548342913364688),
@@ -706,7 +707,7 @@ da da_expm1(da dx) {
 
 /* The zone of sd + phi 2^-64, sd in a decade and phi a Q64 fraction:
    *a and *d are the terms of |z| = a / d in Q122, for
-   z = (sd + phi - c) / (sd + phi + c), c being the center of the zone,
+   z = (sd + phi - c) / (sd + phi + c), c being the centre of the zone,
    *below tells whether z is negative, and the result is the logarithm
    of c 10^e in Q119, with its least bit set when z is not 0: it is 0
    or 1 in the zone of 10^16 when e is -16, and nowhere else. */
@@ -764,7 +765,7 @@ NOINLINE static ulll log10_sum(uint64_t sd, uint64_t phi, int e) {
 
 /* log10(1 + x) for a finite nonzero x above -1, in Q119, a two's
    complement whose least bit is set when 1 + x is not exactly the
-   center of its zone, so that it is an integer only for a power of
+   centre of its zone, so that it is an integer only for a power of
    ten. Next to 1, *V is 2 W(z^2) / (2 + x) in Q128; elsewhere it is
    0. */
 static ulll log10_1p(uint64_t x, uint64_t pos, ulll *V) {
@@ -857,7 +858,7 @@ da da_log10p1(da dx) {
    decade, M being sd G for the significand sd of x, with x's exponent
    exp, and G = V ln 10 / 20 = V / 8 - V (1/8 - ln 10 / 20), from
    0.094 to 0.106, in Q128. Elsewhere it is L ln 10. The inexact flag
-   is raised unless x is a zero, an infinity or NaN, or -1. */
+   is raised unless the result is 0, an infinity or NaN. */
 da da_log1p(da dx) {
   uint64_t x = dx.r, pos = x & ~SIGN_MASK;
   if (pos - TINY >= DA_R_INFINITY - TINY | x >= MINUS_ONE) {
@@ -1014,14 +1015,16 @@ static int inexact_rate(uint64_t x, int32_t n, da r) {
 }
 #endif
 
-/* (1 + x)^n: 1 when n is 0 or x is a zero, NaN included; x when it is
-   NaN; NaN below -1; for -1, +0 when n is positive and +inf
-   otherwise, and the reverse for +inf. Otherwise y = n log10(1 + x)
-   in Q64 gives 10^y, or its overflow or underflow. */
+/* (1 + x)^n: 1 when x is a zero, or when n is 0 and x is -1 or
+   more or NaN; x when it is NaN; NaN below -1, whatever n; for -1,
+   +0 when n is positive and +inf otherwise, and the reverse for
+   +inf. Otherwise y = n log10(1 + x) in Q64 gives 10^y, or its
+   overflow or underflow. */
 da da_compound(da dx, int32_t n) {
   uint64_t x = dx.r, pos = x & ~SIGN_MASK;
   if (!n | pos - 1 >= DA_R_INFINITY - 1 | x >= MINUS_ONE)
-    return !n | !pos ? (da){DA_R(1, 0)}
+    return !pos | !n & (pos > DA_R_INFINITY | x <= MINUS_ONE)
+           ? (da){DA_R(1, 0)}
          : pos > DA_R_INFINITY ? dx
          : x != MINUS_ONE & x != DA_R_INFINITY ? (da){DA_R_NAN}
          : (n > 0) == (x == DA_R_INFINITY) ? (da){DA_R_INFINITY} : (da){0};

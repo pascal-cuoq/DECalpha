@@ -250,6 +250,7 @@ int main()
   SAME(1._da / 4._da, 0.25_da);
   SAME(1._da / 3._da, 0.33333333333333333_da);
   SAME(-(1._da), -1._da);
+  SAME(-(-1._da), 1._da);
   SAME(+(2._da), 2._da);
   SAME(-nan, da{DA_R_NAN | DA_R_MINUS_ZERO});
   SAME(0._da * -1._da, -0._da);
@@ -339,6 +340,10 @@ int main()
       << -1.5_da << '|' << std::setw(6) << 1.5_da << '|'
       << std::right << std::setfill(' ') << std::setw(5) << 1_da
       << 2_da);
+  OUT("+001.5", << std::internal << std::showpos << std::setfill('0')
+                << std::setw(6) << 1.5_da);
+  /* a negative precision is 6, as for a double */
+  OUT("1.500000", << std::fixed << std::setprecision(-1) << 1.5_da);
   {
     std::ostringstream o;
     o << std::fixed << std::setprecision(100) << 4e128_da;
@@ -346,6 +351,10 @@ int main()
     TRUE(t.size() == 230 && t.compare(0, 2, "40") == 0
          && t.find_first_not_of('0', 1) == 129 && t[129] == '.'
          && t.find_first_not_of('0', 130) == std::string::npos);
+    /* the least length that DA_FORMAT_SIZE_ does not hold */
+    o.str("");
+    o << std::setprecision(158) << 1_da;
+    TRUE(o.str() == "1." + std::string(158, '0'));
   }
 
   /* >> as strtoda reads */
@@ -395,21 +404,37 @@ int main()
   text(__LINE__, std::format("{:+.1E}", 1500_da), "+1.5E+03");
   text(__LINE__, std::format("{: } {:#g}", 1.1_da, 1.1_da),
        " 1.1 1.10000");
+  /* without a type, # adds the point but no trailing zero */
+  text(__LINE__, std::format("{:#} {:#} {:#} {:#} {:#}", 1_da, 1200_da,
+                             0.5_da, 1e17_da, -0._da),
+       "1. 1200. 0.5 1.e+17 -0.");
+  text(__LINE__, std::format("{:#.3} {:#.3} {:#.3} {:#.0} {:#.3}", 1_da,
+                             99.96_da, 1234_da, 1.5_da, 0.0001_da),
+       "1. 100. 1.23e+03 2. 0.0001");
+  text(__LINE__, std::format("{:+#06} {:#} {:#.3g}", 1_da, inf, 1_da),
+       "+0001. inf 1.00");
   text(__LINE__, std::format("{} {:F} {} {}", inf, inf, nan, -0._da),
        "inf INF nan -0");
   text(__LINE__, std::format("{:8}|{:<8}|{:*^9}|{:08}|{:<08}|{:08}",
                              1.1_da, 1.1_da, 1.1_da, -1.5_da, 1.5_da,
                              -inf),
        "     1.1|1.1     |***1.1***|-00001.5|1.5     |    -inf");
+  text(__LINE__, std::format("{:*^6}|{:-}|{:-}", 1.1_da, 1.5_da,
+                             -1.5_da), "*1.1**|1.5|-1.5");
   text(__LINE__, std::format("{:\u00b7>6}", 1.5_da), "\u00b7\u00b7"
        "\u00b7" "1.5");
   text(__LINE__, std::format("{:{}.{}f}|{:{}}|{:.{}f}", 1.5_da, 6, 2,
                              2_da, 3u, 2.25_da, 1LL), "  1.50|  2|2.2");
   text(__LINE__, std::format("{1:.{0}f}", 3, 1.5_da), "1.500");
+  /* text that reads as an alignment, after an empty specification */
+  text(__LINE__, std::format("<{}>{:}^{}<", 1.5_da, 2_da, 3_da),
+       "<1.5>2^3<");
   {
     std::string t = std::format("{:.100f}", 4e128_da);
     TRUE(t.size() == 230 && t.compare(0, 2, "40") == 0
          && t[129] == '.');
+    t = std::format("{:.158f}", 1_da);
+    TRUE(t == "1." + std::string(158, '0'));
   }
   TRUE(std::formatted_size("{:1000}", 1_da) == 1000);
   /* make_format_args takes lvalues */
@@ -468,10 +493,15 @@ int main()
        - 1.0000000000000002_da, 0._da);
   SAME(hypot(3._da, 4._da), 5._da);
   SAME(hypot(2._da, 3._da, 6._da), 7._da);
+  SAME(hypot(1._da, 4._da, 5._da), 6.48074069840786_da);
   SAME(exp(0._da), 1._da);
+  SAME(exp(1._da), 2.7182818284590452_da);
   SAME(expm1(-0._da), -0._da);
+  SAME(expm1(1._da), 1.7182818284590452_da);
   SAME(log(1._da), 0._da);
+  SAME(log(2._da), 0.6931471805599453_da);
   SAME(log1p(0._da), 0._da);
+  SAME(log1p(-0.5_da), -0.6931471805599453_da);
   SAME(log10(1000._da), 3._da);
   SAME(exp10(2._da), 100._da);
   SAME(exp10m1(-1._da), -0.9_da);
@@ -493,6 +523,7 @@ int main()
   SAME(compoundn(0.25_da, -1), 0.8_da);
   SAME(compoundn(nan, 0), 1._da);
   TRUE(isnan(compoundn(-2._da, 1)));
+  TRUE(isnan(compoundn(-2._da, 0)));
   SAME(remainder(5._da, 3._da), -1._da);
   SAME(fmod(5._da, 3._da), 2._da);
   SAME(fmod(-5._da, 3._da), -2._da);
@@ -507,13 +538,15 @@ int main()
   SAME(logb(1e-142_da), -142._da);
   SAME(logb(-0._da), -inf);
   SAME(logb(-inf), inf);
-  TRUE(isnan(logb(nan)));
+  SAME(logb(nan), nan);
+  SAME(logb(-nan), -nan);
   SAME(scalbn(1.5_da, 2), 150._da);
   SAME(scalbn(150._da, -2), 1.5_da);
   SAME(scalbn(1e-142_da, 270), 1e128_da);
   SAME(scalbn(1e128_da, -270), 1e-142_da);
   SAME(scalbn(1._da, 1000), inf);
   SAME(scalbn(-1._da, INT_MIN), -0._da);
+  SAME(scalbn(-1._da, INT_MAX), -inf);
   SAME(ldexp(3._da, 4), 48._da);
   SAME(ldexp(-3._da, -4), -0.1875_da);
   SAME(ldexp(1._da, 64), 1.8446744073709552e19_da);
@@ -525,9 +558,14 @@ int main()
   SAME(cbrt(0.001_da), 0.1_da);
   SAME(cbrt(-0._da), -0._da);
   SAME(trunc(-2.5_da), -2._da);
+  SAME(trunc(2.5_da), 2._da);
   SAME(floor(-2.5_da), -3._da);
+  SAME(floor(2.5_da), 2._da);
   SAME(ceil(-2.5_da), -2._da);
+  SAME(ceil(2.5_da), 3._da);
   SAME(round(-2.5_da), -3._da);
+  SAME(round(2.5_da), 3._da);
+  SAME(round(2.25_da), 2._da);
   SAME(roundeven(-2.5_da), -2._da);
   SAME(roundeven(3.5_da), 4._da);
   SAME(nearbyint(2.5_da), 2._da);
@@ -537,7 +575,9 @@ int main()
   SAME(floor(-inf), -inf);
   SAME(round(1e20_da), 1e20_da);
   TRUE(isnan(floor(nan)));
-  TRUE(llround(-2.5_da) == -3 && llrint(2.5_da) == 2);
+  TRUE(llround(-2.5_da) == -3 && llround(2.5_da) == 3);
+  TRUE(llround(2.25_da) == 2);
+  TRUE(llrint(2.5_da) == 2 && llrint(3.5_da) == 4);
   TRUE(llround(1e30_da) == INT64_MAX && llrint(-inf) == INT64_MIN);
   TRUE(llrint(nan) == -INT64_MAX);
   SAME(fminimum(-0._da, 0._da), -0._da);
@@ -580,9 +620,11 @@ int main()
   SAME(sin(1._da), 0.8414709848078965_da);
   SAME(cos(3._da), -0.9899924966004455_da);
   SAME(tan(-0._da), -0._da);
+  SAME(tan(1._da), 1.5574077246549022_da);
   SAME(asin(1._da), 1.5707963267948966_da);
   SAME(acos(0.5_da), 1.0471975511965977_da);
   SAME(atan(-0._da), -0._da);
+  SAME(atan(1._da), 0.7853981633974483_da);
   SAME(atan2(-0._da, -1._da), -3.1415926535897932_da);
   SAME(sind(30._da), 0.5_da);
   SAME(cosd(90._da), 0._da);
@@ -590,7 +632,9 @@ int main()
   SAME(asind(0.5_da), 30._da);
   SAME(acosd(0.5_da), 60._da);
   SAME(atan2d(-1._da, -1._da), -135._da);
-  /* the hyperbolic functions, composed: only their exact results */
+  SAME(atan2d(1._da, -1._da), 135._da);
+  /* the hyperbolic functions, composed: only their exact results,
+     and an inequality that tells asinh from sinh */
   SAME(sinh(-0._da), -0._da);
   SAME(sinh(-inf), -inf);
   SAME(sinh(300._da), inf);
@@ -600,6 +644,7 @@ int main()
   SAME(tanh(-inf), -1._da);
   SAME(asinh(-0._da), -0._da);
   SAME(asinh(inf), inf);
+  TRUE(asinh(1._da) < 1);
   SAME(acosh(1._da), 0._da);
   SAME(acosh(inf), inf);
   SAME(atanh(-0._da), -0._da);
@@ -660,6 +705,8 @@ int main()
     t = chars(to_chars(b, b + 300, 1_da, chars_format::fixed, 200));
     TRUE(t.size() == 202 && t.compare(0, 2, "1.") == 0
          && t.find_first_not_of('0', 2) == std::string::npos);
+    t = chars(to_chars(b, b + 300, 1_da, chars_format::fixed, 158));
+    TRUE(t == "1." + std::string(158, '0'));
     auto r = to_chars(b, b + 300, 1_da, chars_format::hex);
     TRUE(r.ec == std::errc::invalid_argument && r.ptr == b + 300);
     /* the text fits exactly, or not at all, and nothing is written
@@ -721,12 +768,22 @@ int main()
     auto &rx = x;
     auto f = da_exactly([&]() -> da & { return rx; });
     TRUE(f && f->r == x.r);
-    try {
-      (void)da_exactly([]() -> da { 1._da / 3._da; throw 1; });
-    }
-    catch (int) {
-      TRUE(da_inexact);
-    }
+    /* when f throws, the flag is up if it was before or f raised it */
+    for (bool before : {false, true})
+      for (bool raised : {false, true}) {
+        bool caught = false;
+        da_inexact = before;
+        try {
+          (void)da_exactly([=]() -> da {
+            if (raised) (void)(1._da / 3._da);
+            throw 1;
+          });
+        }
+        catch (int) {
+          caught = true;
+        }
+        TRUE(caught && !da_inexact == !(before || raised));
+      }
   }
 #endif
 

@@ -79,3 +79,6 @@ gen_root
 
 # Claude Code project instructions, kept local
 CLAUDE.md
+
+# The long version of MATH.md, kept local
+MATH_design_details.md

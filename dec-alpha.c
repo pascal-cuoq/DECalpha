@@ -293,14 +293,14 @@ static da da_round_any_exp(ulll m, uint64_t p, int exp,
   return da_round(m, p, exp, sign);
 }
 
-/* Round m × 10^(exp-142) to the nearest da for any m and any exp, the
-   result being infinite or zero when out of range. fma passes exp down
-   to -34, and strtoda, clamping its decimal exponent, down to -159: m
-   has at most 20 digits, so any exp below -35 underflows to zero.
-   da_mul_int64 and da_mul_uint64 pass the exponent they are given,
-   from -30000 to 30254: the decade of their m is 20 at most and -16 at
-   least, so any exp below -35 underflows as well, and any above 270
-   overflows.
+/* Round m × 10^(exp-142) to the nearest da for any m and any exp from
+   -2^30 to 2^30, which keeps its sums within int, the result
+   being infinite or zero when out of range. fma passes exp down
+   to -142, that of a product alone, strtoda, clamping its decimal
+   exponent, down to -159, and da_mul_int64 and da_mul_uint64 the
+   exponent they are given, from -2^29 to 2^29 + 254: the decade of
+   their m is 20 at most and -16 at least, so any exp below -36
+   underflows to zero, and any above 270 overflows.
    da_of_uint64_and_exp and da_of_int64_and_exp pass e + 142, within the
    same range, with m below 2^64. da_of_acc passes m of up to 128 bits,
    in decade 22 at most, and exps from -142 to 2^30. A zero m, which they
@@ -386,8 +386,8 @@ da da_of_uint64_and_biased_exp(uint64_t i, int exp, uint64_t sign) {
     exp -= k + more;
     i = m * (1 + 9 * more);
   }
-  // This expression is the correct one for the normalized case.
-  // It works by miracle for the denormalized case (despite
+  // This expression is the correct one for the normalised case.
+  // It works by miracle for the denormalised case (despite
   // i - DECADE_LO underflowing to 0xffff… in this case) because exp is
   // also 0 in this case.
   if (i <= DECADE_HI) return (da){sign | WRAP(i, exp).r};
@@ -411,19 +411,19 @@ da da_of_int64(int64_t i) {
    da_of_uint64_and_biased_exp, a 64-bit m having at most 3 digits to
    drop; the others, which round to a subnormal or zero, or scale m
    up, to da_round_wide. */
-/*@ requires -30000 <= e <= 30000; */
+/*@ requires -(1 << 29) <= e <= 1 << 29; */
 static da da_of_magnitude_and_exp(uint64_t m, int e, uint64_t sign) {
   int exp = e + 142;
   if ((unsigned)exp >= EXP_INFNAN) return da_round_wide(m, exp, sign);
   return da_of_uint64_and_biased_exp(m, exp, sign);
 }
 
-/*@ requires -30000 <= e <= 30000; */
+/*@ requires -(1 << 29) <= e <= 1 << 29; */
 da da_of_uint64_and_exp(uint64_t m, int e) {
   return da_of_magnitude_and_exp(m, e, 0);
 }
 
-/*@ requires -30000 <= e <= 30000; */
+/*@ requires -(1 << 29) <= e <= 1 << 29; */
 da da_of_int64_and_exp(int64_t m, int e) {
   uint64_t sign = (uint64_t)m & SIGN_MASK;
   uint64_t magnitude = m < 0 ? -(uint64_t)m : (uint64_t)m;
@@ -584,7 +584,7 @@ static da da_sub_pos_pos(da dx, da dy, uint64_t sign) {
     INEXACT(dy.r != 0);
     return (da){sign | dx.r};
   }
-  // the exact difference fits in 64 bits, and may need normalizing after
+  // the exact difference fits in 64 bits, and may need normalising after
   // cancellation
   if (d <= 1)
     return da_of_uint64_and_biased_exp(xp.sd * da_powers[d] - yp.sd,
@@ -658,15 +658,13 @@ da da_mul(da dx, da dy) {
     return da_mul_pos_pos((da){posx}, (da){posy}, s);
   if (posx > DA_R_INFINITY) return dx;
   if (posy > DA_R_INFINITY) return dy;
-  /* There remains only the cases where one argument is inf and the
-     other is not Nan. */
+  /* There remain only the cases where one argument is inf and the
+     other is not NaN. */
   if (posx == 0 || posy == 0)
      return (da){DA_R_NAN};
   // There remains only inf × finite
   return (da){s | DA_R_INFINITY};
 }
-
-#endif
 
 /* x × y × 10^e with a single rounding, y being of magnitude my and of
    the sign of sy. The product of the significand by my is exact in
@@ -675,7 +673,7 @@ da da_mul(da dx, da dy) {
    one multiplication or one division by a power of ten, as in fma,
    but for decade 20, which only a my above 10^19 reaches and which
    takes two divisions. y is a positive zero when my is 0. */
-/*@ requires -30000 <= e <= 30000; */
+/*@ requires -(1 << 29) <= e <= 1 << 29; */
 static inline da da_mul_magnitude(da dx, uint64_t my, uint64_t sy,
                                   int e) {
   uint64_t x = dx.r, posx = x & ~SIGN_MASK;
@@ -691,13 +689,12 @@ static inline da da_mul_magnitude(da dx, uint64_t my, uint64_t sy,
   return da_round_wide((ulll)sd * my, exp + e, s);
 }
 
-/*@ requires -30000 <= e <= 30000; */
+/*@ requires -(1 << 29) <= e <= 1 << 29; */
 da da_mul_uint64(da dx, uint64_t y, int e) {
   return da_mul_magnitude(dx, y, 0, e);
 }
 
-#ifndef X86_64_ASM
-/*@ requires -30000 <= e <= 30000; */
+/*@ requires -(1 << 29) <= e <= 1 << 29; */
 da da_mul_int64(da dx, int64_t y, int e) {
   uint64_t my = y < 0 ? -(uint64_t)y : (uint64_t)y;
   return da_mul_magnitude(dx, my, (uint64_t)y, e);
@@ -706,7 +703,7 @@ da da_mul_int64(da dx, int64_t y, int e) {
 /* x times the constant K = c × 2^-(56+t) × 10^e, c being a Q64 fraction
    from ½ to 1 with its top bit set, and t from 0 to 3.
 
-   The significand sd of x is in a decade, after the normalization of
+   The significand sd of x is in a decade, after the normalisation of
    a subnormal x, and below 2^56, so that sd × 2^8 fits in 64 bits.
    The high half hi of its product by c is sd × K × 10^-e × 2^t, from
    128 × DECADE_LO to 2560 × DECADE_LO, below 2^64, and hi / 2^t has 1
@@ -748,7 +745,7 @@ da da_mul_int64(da dx, int64_t y, int e) {
    hi / 2^t × 10^t, odd, in a decade 2 or more: its divisor 10^j has
    even midpoints as well. */
 /*@
-  requires -30000 <= e <= 30000;
+  requires -(1 << 29) <= e <= 1 << 29;
   requires 0 <= t <= 3;
   requires 0x8000000000000000 <= c;
   behavior nearest:
@@ -818,7 +815,7 @@ da da_half(da dx) {
    INFINITY - k × 2^55, keeps its significand: the result is
    x + k × 2^55, the exponent field holding exp + k. Zeros,
    infinities and NaN are x, and the other x, subnormal or with an
-   exp + k above 254, are rounded by da_round_wide, which normalizes
+   exp + k above 254, are rounded by da_round_wide, which normalises
    sd or gives infinity.
    Dynamic values of k are welcome within the 0 ≤ k ≤ 254
    constraint, but the usecase for this function is multiplication
@@ -840,9 +837,9 @@ da da_scaleup(da dx, int k) {
    x - |k| × 2^55. That bound is INFINITY for k = -255, where no x
    keeps it. Zeros, infinities and NaN are x, and the other x,
    subnormal or with a negative exp + k, are rounded by
-   da_round_wide, which normalizes sd or gives a subnormal or
+   da_round_wide, which normalises sd or gives a subnormal or
    zero.
-   Dynamic values of k are welcome within the 0 ≤ k ≤ 254
+   Dynamic values of k are welcome within the -255 ≤ k ≤ 0
    constraint, but the usecase for this function is division
    by small static constants such as 10 or 100, hence the absence
    of input validation for k. */
@@ -863,7 +860,7 @@ da da_scaledown(da dx, int k) {
 */
 static da da_div_pos_pos(da dx, da dy, uint64_t sign) {
   da_parts xp = da_split(dx.r), yp = da_split(dy.r);
-  // a subnormal divisor is normalized (its biased exponent going negative)
+  // a subnormal divisor is normalised (its biased exponent going negative)
   // so that the quotient of the significands is less than 10
   while (yp.sd < DECADE_LO) {
     yp.sd *= UINT64_C(10);
@@ -897,7 +894,7 @@ da da_div(da dx, da dy) {
 
 /* x × y / z with a single rounding: m is the product of the
    significands of x and y, exact in 128 bits as in da_mul, and p ten
-   times the significand of z, normalized as in da_div. m / p is from
+   times the significand of z, normalised as in da_div. m / p is from
    DECADE_LO / 100 to DECADE_HI for normal operands, which
    da_round_any_exp scales up at most twice, and x × y itself is not
    rounded, nor confined to the range of a da.
@@ -1135,10 +1132,15 @@ da da_fma(da dx, da dy, da dz) {
   uint64_t x = dx.r, y = dy.r, z = dz.r;
   uint64_t posx = x & ~SIGN_MASK, posy = y & ~SIGN_MASK,
     posz = z & ~SIGN_MASK;
-  // with an infinite or NaN x or y, neither operation rounds, and with
-  // an infinite or NaN z alone, the result is z whatever the product
-  if (posx >= DA_R_INFINITY || posy >= DA_R_INFINITY)
-    return da_add(da_mul(dx, dy), dz);
+  // with an infinite or NaN x or y, neither operation rounds: a NaN x
+  // or y is the product, and z is otherwise added first, a NaN z going
+  // before the NaN of inf × 0. With an infinite or NaN z alone, the
+  // result is z whatever the product
+  if (posx >= DA_R_INFINITY || posy >= DA_R_INFINITY) {
+    da p = da_mul(dx, dy);
+    return posx > DA_R_INFINITY || posy > DA_R_INFINITY ? p
+      : da_add(dz, p);
+  }
   if (posz >= DA_R_INFINITY) return dz;
   da_parts xp = da_split(posx), yp = da_split(posy), zp = da_split(posz);
   /* The product a × 10^ea, exact in 128 bits, and the addend b × 10^eb.
@@ -1213,7 +1215,7 @@ da da_succ(da dx) {
   if (x < DA_R_INFINITY) return (da){x + 1};
   // -0, followed like +0 by the smallest subnormal
   if (x == SIGN_MASK) return (da){1};
-  // -inf and negative finite values, going toward zero one representation
+  // -inf and negative finite values, going towards zero one representation
   // down. The smallest negative subnormal is followed by -0.
   if (SIGN_MASK < x && x <= DA_R_MINUS_INFINITY) return (da){x - 1};
   // +inf and NaN are returned unchanged

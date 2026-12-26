@@ -6,7 +6,7 @@
    on. They are declared on the C type itself, in the global namespace,
    where argument-dependent lookup finds them from any namespace: a da
    stays an aggregate of 64 bits, passed in a register, which
-   {DA_R(m, e)} initializes and da{} makes +0. Each operator calls the
+   {DA_R(m, e)} initialises and da{} makes +0. Each operator calls the
    function of dec-alpha.h, and rounds once. For generic code, da has
    std::numeric_limits, std::hash and the functions of <cmath> that
    DEC α has, from C++11 on, and to_string, and to_chars from C++17
@@ -226,9 +226,9 @@ template <char... cs> constexpr da operator""_da()
 
 /* The limits of da: 16 digits, of which a decade holds 16 or 17,
    max_digits10 writing any da exactly, and IEEE 754's exponents of
-   radix 10: 1e-126 is the least normal power of ten, below
+   radix 10: 1e-126 is the least normal power of ten, the first above
    DA_R_MIN, and 1e128 the greatest finite one. NaNs are neither
-   quiet nor signaling: signaling_NaN() is quiet_NaN(). Without an
+   quiet nor signalling: signaling_NaN() is quiet_NaN(). Without an
    underflow flag, tinyness_before has no meaning, and is false. The
    members are those of a class template, whose static data members,
    which C++11 and C++14 need defined where one is bound to a
@@ -412,14 +412,16 @@ inline int ilogb(da x)
 inline da logb(da x)
 {
   return x.r << 1 == 0 ? da{DA_R_INFINITY | DA_R_MINUS_ZERO}
-    : !isfinite(x) ? abs(x) : da_of_int64(da_ilogb(x));
+    : isnan(x) ? x : isinf(x) ? abs(x) : da_of_int64(da_ilogb(x));
 }
-/* x × 10^n: past ±30000, the result is already infinite or zero */
+/* x × 10^n: past ±2^29, the bounds of da_mul_int64, the result is
+   already infinite or zero */
 inline da scalbn(da x, int n)
 {
   return n >= 0 && n <= 254 ? da_scaleup(x, n)
     : n < 0 && n >= -255 ? da_scaledown(x, n)
-    : da_mul_int64(x, 1, n < -30000 ? -30000 : n > 30000 ? 30000 : n);
+    : da_mul_int64(x, 1, n < -(1 << 29) ? -(1 << 29)
+                         : n > 1 << 29 ? 1 << 29 : n);
 }
 /* x × 2^n, rounded once, 2 being no power of ten */
 inline da ldexp(da x, int n) { return da_ldexp(x, n); }
@@ -445,7 +447,7 @@ inline long long llrint(da x)
 inline da fminimum(da x, da y) { return da_min(x, y); }
 inline da fmaximum(da x, da y) { return da_max(x, y); }
 /* IEEE 754's minimumNumber and maximumNumber, which return the other
-   operand when one is NaN: with no signaling NaN in DEC α, they are
+   operand when one is NaN: with no signalling NaN in DEC α, they are
    also fmin and fmax, whose result for two zeros C leaves open. */
 inline da fminimum_num(da x, da y)
 {
@@ -553,8 +555,9 @@ template <class F> auto da_exactly(F &&f)
 /* What da_format_ formats: the conversion of da_snprintf, f, F, e, E,
    g or G, or 0 for g with 17 significant digits, every da's exact
    value, when there is no precision; the precision, -1 for none; the
-   sign, '+', ' ' or 0 for none on positive values; the flag #; and
-   the flag 0, which pads with zeros after the sign to the width. */
+   sign, '+', ' ' or 0 for none on positive values; the flag #, which
+   with the type 0 writes the point but no trailing zero; and the flag
+   0, which pads with zeros after the sign to the width. */
 struct da_format_spec_ {
   char type;
   int precision;
@@ -667,8 +670,9 @@ std::istream &operator>>(std::istream &is, da &x);
    with the meaning of printf, or none: g with the precision when there
    is one, and otherwise g with 17 digits, which writes the exact
    value, as {} writes the shortest text that reads back as the value
-   for double. a, A and L are rejected: there is no hexadecimal form,
-   and the point is a point, whatever the locale. */
+   for double. # always writes the point, and keeps the trailing zeros
+   of g and G, not those of none. a, A and L are rejected: there is no
+   hexadecimal form, and the point is a point, whatever the locale. */
 template <> struct std::formatter<da, char> {
   da_format_spec_ spec_ = {0, -1, 0, false, false, 0};
   char fill_[4] = {' '};
@@ -682,12 +686,13 @@ template <> struct std::formatter<da, char> {
     auto p = ctx.begin(), end = ctx.end();
     char c = p != end ? *p : '}';
     /* The fill, one character of 1 to 4 bytes in UTF-8, before an
-       alignment */
+       alignment. A } ends the specification: what follows it, up
+       to end, is the rest of the format string. */
     int k = (c & 0xe0) == 0xc0 ? 2 : (c & 0xf0) == 0xe0 ? 3
       : (c & 0xf8) == 0xf0 ? 4 : 1;
-    char a = end - p > k ? p[k] : '}';
+    char a = c != '}' && end - p > k ? p[k] : '}';
     if (is_align_(a)) {
-      if (c == '{' || c == '}')
+      if (c == '{')
         throw format_error("the fill of a da cannot be { or }");
       for (int i = 0; i < k; i++)
         fill_[i] = p[i];

@@ -126,8 +126,10 @@ static da leave(ulll n, int exp, uint64_t sign, int rad) {
 }
 
 /* The folded angle of t = tm 2^-(63+z) 10^-G, as described above.
-   z is from 1 to 10, and at least 4 below 9/128: tm 2^-(63+z) is
-   below 9/128 when G is 0, and below 0.1 otherwise. */
+   z is from 1 to 10, but up to 27 for the arcsine and the arccosine
+   of x next to 1, s / x being 1.4e-8 at least. It is at least 4
+   below 9/128: tm 2^-(63+z) is below 9/128 when G is 0, and below
+   0.1 otherwise. */
 static da arctan(uint64_t tm, int z, int G, int fold, uint64_t sign,
                  int rad) {
   uint64_t t = tm >> (z - 1); // Q64 when G is 0

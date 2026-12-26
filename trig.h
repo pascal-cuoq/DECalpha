@@ -62,7 +62,8 @@ static inline uint64_t turn(uint64_t a, uint64_t b, uint64_t s,
 }
 
 /* n 2^-64 10^(exp-142) scaled to a decade, rounded, with its sign.
-   The loop runs at most twice: the sine is 0.0698 at least in the
+   The loop runs at most twice, but up to 7 times for the arccosine
+   of x above 1 - 2.5e-7: the sine is 0.0698 at least in the
    table, m K is 7e13 at least for a normal m, and a tangent is
    0.0699 at least; an arctangent is 4.02 degrees at least in the
    table, and below it, R q 10^15 is 5.7e13 at least, q being 0.001

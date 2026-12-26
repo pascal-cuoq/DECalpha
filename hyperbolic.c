@@ -48,7 +48,7 @@ static const da one = {DA_R(1, 0)}, two = {DA_R(2, 0)};
    the error of da_exp would count up to ten times more. Halving
    e^a takes it to the decade below whenever m is under twice
    DA_DECADE_LO, and was measured up to 2.50 units in the last place
-   off where half_exp is within 1.00. */
+   off where half_exp is within 1.01. */
 static da half_exp(da a)
 {
   static const da k = {DA_R(7, -1)};
@@ -106,7 +106,7 @@ static da half_exp(da a)
    3.25005 was found at 10.597433572076314. Above 18.8, sinh |x| is
    e^|x| / 2 within a relative error of e^-2|x|, under three eighths
    of the unit roundoff 1.249e-16, the largest relative error of one
-   rounding to nearest: da_sinh switches to half_exp, within 1.32
+   rounding to nearest: da_sinh switches to half_exp, within 1.35
    there. t would overflow too early anyway, from 296.118 on. */
 static const da big = {DA_R(188, -1)};
 
@@ -230,7 +230,7 @@ da da_asinh(da x)
    On paper, many functions of two operands could be used in place of
    da_max. da_max is chosen because, in its x86-64 asm version at
    least, it selects with conditional moves and no branch: a call
-   with a NaN leaves no trace in the branch predictor to penalize its
+   with a NaN leaves no trace in the branch predictor to penalise its
    other callers, which da_add's branch for special operands, never
    taken by its usual callers, would. */
 static da the_right_nan(da x)

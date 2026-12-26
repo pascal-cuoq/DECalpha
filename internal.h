@@ -4,7 +4,14 @@
 #ifndef DA_INTERNAL_H
 #define DA_INTERNAL_H
 
+#include <limits.h>
 #include "dec-alpha.h"
+
+/* The exponents of an accumulator, below 2^30, and those that
+   da_round_wide takes, with the sums that it makes of them, need 32
+   bits of int. */
+_Static_assert(INT_MAX >= 0x7fffffff,
+               "DEC alpha needs an int of 32 bits or more");
 
 /* A 128-bit unsigned type is needed for access to the 64x64->128
    multiplication and 128/64->64 division that the host processor
@@ -65,23 +72,15 @@ static inline int bit_width(uint64_t x) {
 #endif
 
 /* On x86-64 ELF targets, x86-64.S, and on x86-64 macOS,
-   x86-64-macOS.S, which to_macOS.ml makes from it, replace da_add
-   and da_sub, with the rounding functions, da_mul, da_div,
-   da_muldiv, da_fma, da_quantize and int64_of_da, da_remainder,
-   da_min and da_max, da_mul_int64 and da_mul_q64 with
-   da_ln_of_log10, da_degrees_of_radians and
-   da_radians_of_degrees, which call them with a constant,
-   da_twice, da_half, da_scaleup and da_scaledown,
-   da_succ, da_pred, da_compare and da_total_order,
-   da_neg, da_abs and da_copysign, da_sqrt and da_root,
-   int64_and_exp_of_da and da_ilogb, strtoda and da_to_string, and
-   da_acc_half and da_acc_times5; the C leaves them out, with the
-   helpers and tables that only they use, and da_powers, which the
-   assembly defines preceded by its own constants. The assembly does
-   not raise the inexact flag, so the C stays with DA_INEXACT. It
-   needs BMI1, BMI2 and LZCNT, as from -march=x86-64-v3: the C stays
-   without them. */
-#if defined(__x86_64__) && (defined(__ELF__) || defined(__APPLE__)) \
+   x86-64-macOS.S, which to_macOS.ml makes from it, replace
+   a number of core functions.
+
+   The assembly does not raise the inexact flag, so the C stays with
+   DA_INEXACT. It needs BMI1, BMI2 and LZCNT, as from
+   -march=x86-64-v3, and the 64-bit pointers that the x32 ABI lacks:
+   the C stays without them. */
+#if defined(__x86_64__) && defined(__LP64__) \
+    && (defined(__ELF__) || defined(__APPLE__)) \
     && !defined(DA_INEXACT) && defined(__BMI__) && defined(__BMI2__) \
     && defined(__LZCNT__)
 #define X86_64_ASM
@@ -116,27 +115,24 @@ static inline int bit_width(uint64_t x) {
    its integer part in a decade from there on, and v 10^17 below. */
 #define VLO ((uint64_t)((((ulll)DECADE_LO << 64) + E16 - 1) / E16))
 
-/* 10^n for n up to 19, the largest that fits in 64 bits, defined in
-   dec-alpha.c: */
-extern const uint64_t da_powers[20];
-
 /* The closest DEC α value to i * 10^(exp-142), exp being the
    exponent of the representation, with the sign given, 0 or the sign
    bit, zero included: the fast path of da_of_uint64, and the
-   normalization of a small integer after a cancellation, both of
+   normalisation of a small integer after a cancellation, both of
    which can then jump to it. Defined in dec-alpha.c, or in
    x86-64.S on x86-64. */
 /*@ requires 0 <= exp < EXP_INFNAN; */
 da da_of_uint64_and_biased_exp(uint64_t i, int exp, uint64_t sign);
 
-/* The closest DEC α value to m * 10^(exp-142) for any m and any exp,
-   infinite or zero when out of range, with the sign given, also for
-   m = 0: the rounding of da_mul_int64, of da_mul_q64 for a negative
-   exponent, and of da_of_acc. Defined in dec-alpha.c, or in x86-64.S
-   on x86-64. */
+/* The closest DEC α value to m * 10^(exp-142) for any m and any exp
+   from -2^30 to 2^30, infinite or zero when out of range, with the
+   sign given, also for m = 0: the rounding of da_mul_int64, of
+   da_mul_q64 for a negative exponent, and of da_of_acc. Defined in
+   dec-alpha.c, or in x86-64.S on x86-64. */
+/*@ requires -(1 << 30) <= exp <= 1 << 30; */
 da da_round_wide(ulll m, int exp, uint64_t sign);
 
-/* The inexact flag, raised where results are rounded when the file
+/* The inexact flag, raised where results are rounded when the library
    is compiled with DA_INEXACT defined, and untouched otherwise: */
 #ifdef DA_INEXACT
 #define INEXACT(cond) (da_inexact |= (cond))
@@ -199,8 +195,9 @@ static inline da nearest(ulll n, int exp) {
 /* The integer nearest to √x, or either of the two nearest when √x is
    within 2^-19 of their midpoint, for x from 2^126 to (2^64 - 1)²,
    with neither floating point nor division: the results of da_sqrt,
-   da_asind and da_acosd depend on no rounding mode, and they raise no
-   flag of <fenv.h>. Defined in dec-alpha.c, or in x86-64.S on
+   of da_acc_sqrt, and so of da_hypot and da_hypot3, and of the
+   arcsines and arccosines depend on no rounding mode, and they raise
+   no flag of <fenv.h>. Defined in dec-alpha.c, or in x86-64.S on
    x86-64. */
 /*@ requires (ulll)1 << 126 <= x <= (ulll)UINT64_MAX * UINT64_MAX; */
 uint64_t da_root(ulll x);

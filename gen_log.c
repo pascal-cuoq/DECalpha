@@ -226,9 +226,9 @@ static void fpminimax(uint64_t n, uint64_t d, double *lo, double *hi,
   assert(r == 0);
 }
 
-/* The center of zone i: the middle of a quarter of an octave, but
+/* The centre of zone i: the middle of a quarter of an octave, but
    for the zone of 10^16. */
-static uint64_t center(int i)
+static uint64_t centre(int i)
 {
   int w = 52 + (i + 3) / 4, top = 4 + (i + 3) % 4;
   return i == ZONE_E16 ? UINT64_C(10000000000000000)
@@ -324,7 +324,7 @@ int main(void)
   for (int k = 0; k < ZONES; k++)
     for (int e = 4; e <= 5; e++) {
       uint64_t s = (uint64_t)((3 + k) % 4 + e) << 49 + (3 + k) / 4;
-      uint64_t c = center(k);
+      uint64_t c = centre(k);
       mpfr_set_si(v, (int64_t)s - (int64_t)c, MPFR_RNDN);
       mpfr_div_ui(v, v, s + c, MPFR_RNDN);
       if (mpfr_cmpabs(v, z) > 0) {
@@ -347,9 +347,9 @@ int main(void)
           "%.2e, %.2e as evaluated\n", lo, hi, b);
 
   printf("#define ZONE_E16 %d // the zone of 10^16\n", ZONE_E16);
-  puts("// log10 of the centers of the zones, Q63");
+  puts("// log10 of the centres of the zones, Q63");
   for (int k = 0; k < ZONES; k++) {
-    mpfr_set_ui(C[k], center(k), MPFR_RNDN);
+    mpfr_set_ui(C[k], centre(k), MPFR_RNDN);
     mpfr_div_ui(C[k], C[k], 10000000000000000, MPFR_RNDN);
     mpfr_log10(C[k], C[k], MPFR_RNDN);
   }

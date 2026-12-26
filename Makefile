@@ -33,16 +33,17 @@ IDIVQ := $(if $(shell $(CC) $(IDIVQ) -c -x c /dev/null -o /dev/null \
                 2>&1 || echo no),,$(IDIVQ))
 override CFLAGS += $(IDIVQ)
 
-# The library is built without and with the inexact flag (see
-# README.md). Most test programs are built twice, once with each.
+# The library is built without the inexact flag and with it, with
+# none and both of its macros (see README.md). Most test programs are
+# built twice, once with each.
 # compatibility.o, the functions of <math.h> that dec-alpha.h lacks,
 # for dec-alpha.hpp, raises no flag itself and serves both. trig.o,
 # the tables that direct_deg.o, direct_rad.o and inv_trig.o share, has
 # no code and serves all three. x86-64.o holds the inexact-flag-less
-# versions of all of dec-alpha.c, plus a couple of functions,
-# implemented by fallthrough or short jump, since these are so small
-# anyway: da_ln_of_log10, da_degrees_of_radians and
-# da_radians_of_degrees.
+# versions of all of dec-alpha.c and of da_acc_half and da_acc_times5
+# from acc.c, plus a couple of functions, implemented by fallthrough
+# or a jump, since these are so small anyway: da_ln_of_log10,
+# da_degrees_of_radians and da_radians_of_degrees.
 LIB = dec-alpha.o x86-64.o printing.o direct_deg.o \
       direct_rad.o inv_trig.o trig.o log.o acc.o
 LIB_INEXACT = dec-alpha-inexact.o printing-inexact.o \
@@ -176,8 +177,7 @@ ref.h: $(LIB_INEXACT)
 x86-64.o: $(X86_64_S)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
-INEXACT = -DDA_INEXACT
-printing-inexact.o ref-printing.o: INEXACT = -DDA_INEXACT_PRINTF
+INEXACT = -DDA_INEXACT -DDA_INEXACT_PRINTF
 
 %-inexact.o: %.c
 	$(CC) $(CFLAGS) $(INEXACT) -c -o $@ $<

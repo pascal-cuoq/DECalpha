@@ -12,9 +12,8 @@
    test. The fixed tests, with expected results written by hand, are
    in test-fixed.c.
 
-   Build: cc -std=c11 -O2 test-random.c dec-alpha.o printing.o
-             log.o acc.o compatibility.o -lgmp
-          with either build of the library
+   Build: cc -std=c11 -O2 test-random.c libdec-alpha.a -lgmp -lm
+          or with libdec-alpha-inexact.a
    Usage: ./test-random [seed] [count]
           (defaults: the time in seconds since 1970, and 2000) */
 
@@ -46,7 +45,7 @@ static int key_cmp(uint64_t r, const mpq_t s, int square, mpz_t z) {
    ties to even, or INF when q rounds beyond the largest finite value. In
    square mode, nearest to sqrt(q) instead. Works by binary search over the
    representations, relying only on the encoding being monotone (which
-   test_roundtrip checks). The even representation among two neighbors is
+   test_roundtrip checks). The even representation among two neighbours is
    the even integer: LO is odd and each decade holds 2^55 significands, so
    the parity of a representation is that of its significand. */
 static uint64_t nearest(const mpq_t q, int square) {
@@ -240,12 +239,16 @@ static da o_remainder(da dx, da dy) {
   return d;
 }
 
-/* x * y + z from the exact rational, with the sign rules of addition. A
-   special z alone is the result, the product not rounding. */
+/* x * y + z from the exact rational, with the sign rules of addition:
+   the first NaN operand if any, and a special z alone is the result,
+   the product not rounding. */
 static da o_fma(da dx, da dy, da dz) {
   uint64_t x = dx.r, y = dy.r, z = dz.r;
-  if (mag(x) >= INF || mag(y) >= INF) return o_add(o_mul(dx, dy), dz);
-  if (mag(z) >= INF) return dz;
+  if (mag(x) > INF) return dx;
+  if (mag(y) > INF) return dy;
+  if (mag(z) > INF) return dz;
+  if (mag(x) == INF || mag(y) == INF) return o_add(o_mul(dx, dy), dz);
+  if (mag(z) == INF) return dz;
   mpq_t q, t;
   mpq_inits(q, t, NULL);
   q_of(q, mag(x));
@@ -383,9 +386,10 @@ static int64_t o_int64_of_da(da dx, int e, int mode) {
 
 /* ---- reporting ---- */
 
-/* whether dec-alpha.c and printing.c were built with the inexact flag:
-   main probes the library. If so, the flag must be raised exactly when the
-   oracle raises its own, and otherwise it must never be touched. */
+/* whether the library was built with DA_INEXACT and with
+   DA_INEXACT_PRINTF: main probes it. If so, the flag must be raised
+   exactly when the oracle raises its own, and otherwise it must never
+   be touched. */
 static int inexact_arith, inexact_printf;
 static int flagged; /* set by ROUNDING for check() to compare the flags */
 
@@ -496,9 +500,9 @@ static void test_of_uint64(long n) {
                     (da){(uint64_t)e},
                     da_of_uint64_and_biased_exp(v, e, 0), mk(v, e)));
     /* the exponents of the representation, past both of its ends, and
-       up to +-30000, beyond which the oracle need not go */
-    int f = i % 7 == 0 ? (coin() ? between(-30000, 30000)
-                                 : between(-1, 1) * 30000)
+       up to +-2^29, the oracle stopping at +-400, where the result is
+       as far out of range as beyond */
+    int f = i % 7 == 0 ? (coin() ? e_any() : between(-1, 1) * E_MAX)
           : i % 7 == 1 ? between(-180, -130)
           : i % 7 == 2 ? between(100, 135) : e - BIAS;
     int fo = f < -400 ? -400 : f > 400 ? 400 : f;
@@ -528,7 +532,7 @@ static void test_of_uint64(long n) {
    representation, signed, which da_of_int64_and_exp turns back into
    x, -0 giving +0, and da_ilogb the k with 10^k <= |x| < 10^(k+1).
    Neither raises the inexact flag, but da_ilogb does on its three
-   special results. One x in four is a power of ten or a neighbor. */
+   special results. One x in four is a power of ten or a neighbour. */
 static void test_int64_and_exp(long n) {
   mpz_t z, w;
   mpz_inits(z, w, NULL);
@@ -638,14 +642,15 @@ static void test_mul(long n) {
     int e1, e2;
     switch (i % 7) {
     case 0: x = da_rand(); y = da_rand(); break;
-    case 1: /* (2t+1) * 5 = 10t + 5, the midpoint between t and t+1 */
-      exps(&e1, &e2, 1, 125 - 17, 125 + 255);
+    case 1: /* (2t+1) * 5 = 10t + 5, the midpoint between t and t+1, of
+               biased exponent e1 + e2 - BIAS + 1 */
+      exps(&e1, &e2, 1, BIAS - 1, BIAS + 253);
       x = either_sign(
         enc(2 * (LO + below(UINT64_C(20000000000000000) - LO)) + 1, e1));
       y = either_sign(mk(5, e2));
       break;
     case 2: /* decade boundaries: HI * m, LO * m, 2 * 20015998343868873 */
-      exps(&e1, &e2, 1, 125 - 17, 125 + 255);
+      exps(&e1, &e2, 1, BIAS - 1, BIAS + 253);
       x = either_sign(enc(sd_edge(), e1));
       y = either_sign(mk(between(1, 99), e2));
       break;
@@ -676,17 +681,18 @@ static void test_div(long n) {
     int e1, e2;
     switch (i % 7) {
     case 0: x = da_rand(); y = da_rand(); break;
-    case 1: { /* (2t+1) 2^(k-1) / 2^k = t + 1/2, a midpoint */
+    case 1: { /* (2t+1) 2^(k-1) / 2^k = t + 1/2, a midpoint, of biased
+                 exponent BIAS + e1 - e2 */
       int k = between(1, 3);
       uint64_t t =
         LO + below(UINT64_C(40000000000000000) / (2 << (k - 1)) - LO);
-      exps(&e1, &e2, -1, 255 - 127, 17 - 127 + 1);
+      exps(&e1, &e2, -1, -BIAS, 254 - BIAS);
       x = either_sign(enc((2 * t + 1) << (k - 1), e1));
       y = either_sign(mk(UINT64_C(1) << k, e2));
       break;
     }
     case 2: /* decade boundaries, including 20015998343868873 / 5 */
-      exps(&e1, &e2, -1, 255 - 127, 17 - 127 + 1);
+      exps(&e1, &e2, -1, -BIAS, 254 - BIAS);
       x = either_sign(enc(sd_edge(), e1));
       y = either_sign(mk(between(1, 99), e2));
       break;
@@ -719,8 +725,10 @@ static da subnormal_rand(void) {
   switch (below(3)) {
   case 0: return (da){1 + below(999)};
   case 1: return (da){1 + below(LO - 1)};
-  default:
-    return (da){mpz_get_ui(pow10z[below(16)]) * (1 + below(3))};
+  default: {
+    uint64_t m = 1 + below(3);
+    return (da){m * mpz_get_ui(pow10z[below(16)])};
+  }
   }
 }
 
@@ -777,9 +785,12 @@ static void test_muldiv(long n) {
       break;
     }
     case 7: /* decade boundaries and small integers */
-      x = either_sign(enc(sd_edge(), between(1, 253)));
-      y = either_sign(mk(between(1, 99), between(140, 144)));
-      z = either_sign(mk(between(1, 99), between(140, 144)));
+      e1 = between(1, 253);
+      e2 = between(140, 144);
+      e3 = between(140, 144);
+      x = either_sign(enc(sd_edge(), e1));
+      y = either_sign(mk(between(1, 99), e2));
+      z = either_sign(mk(between(1, 99), e3));
       break;
     default: /* a zero, an infinity or a NaN in one place at least */
       x = da_rand(); y = da_rand(); z = da_rand();
@@ -812,7 +823,7 @@ static void test_sqrt(long n) {
       break;
     }
     case 2: case 3: { /* the value nearest to the square of a midpoint
-      (t+1/2) * 10^k, and its neighbors, at both exponent parities */
+      (t+1/2) * 10^k, and its neighbours, at both exponent parities */
       uint64_t t = i % 6 == 2 ? sd_rand() : sd_edge();
       set_u64(z, 2 * t + 1);
       mpz_mul(z, z, z);
@@ -1000,7 +1011,7 @@ static void test_fma(long n) {
       if (coin()) z = coin() ? da_succ(z) : da_pred(z);
       break;
     case 2: /* a product on a midpoint, z deciding the tie or absent */
-      exps(&e1, &e2, 1, 125 - 17, 125 + 255);
+      exps(&e1, &e2, 1, BIAS - 1, BIAS + 253);
       x = either_sign(
         enc(2 * (LO + below(UINT64_C(20000000000000000) - LO)) + 1, e1));
       y = either_sign(mk(5, e2));
@@ -1097,17 +1108,6 @@ static void test_remainder(long n) {
   }
 }
 
-/* the number of decimal digits of y, 0 for 0 */
-static int udigits(uint64_t y) {
-  int d = 0;
-  for (; y; y /= 10) d++;
-  return d;
-}
-
-static int digits(int64_t y) {
-  return udigits(y < 0 ? -(uint64_t)y : (uint64_t)y);
-}
-
 static void test_mul_int64(long n) {
   for (long i = 0; i < n; i++) {
     da x;
@@ -1150,7 +1150,7 @@ static void test_mul_int64(long n) {
       static const int64_t ys[] = {0, 1, -1, INT64_MIN, INT64_MAX};
       x = coin() ? special_rand() : da_rand();
       if (coin()) y = ys[below(5)];
-      z = coin() ? between(-30000, 30000) : between(-1, 1) * 30000;
+      z = coin() ? e_any() : between(-1, 1) * E_MAX;
       break;
     }
     }
@@ -1197,7 +1197,8 @@ static void test_mul_uint64(long n) {
       break;
     case 6: /* edges of decades: HI * m, LO * m, 10^19 m */
       x = either_sign(enc(sd_edge(), e));
-      y = (uint64_t)between(1, 18) * mpz_get_ui(pow10z[below(19)]);
+      y = 1 + below(18);
+      y *= mpz_get_ui(pow10z[below(19)]);
       z = between(-3, 3);
       break;
     default: { /* special values and the ends of the ranges */
@@ -1205,7 +1206,7 @@ static void test_mul_uint64(long n) {
                                     UINT64_C(10000000000000000000)};
       x = coin() ? special_rand() : da_rand();
       if (coin()) y = ys[below(5)];
-      z = coin() ? between(-30000, 30000) : between(-1, 1) * 30000;
+      z = coin() ? e_any() : between(-1, 1) * E_MAX;
       break;
     }
     }
@@ -1404,8 +1405,10 @@ static void test_acc_fma(long n) {
       z = either_sign(normal_rand(between(240, 254)));
       break;
     }
+    /* the NaN of inf × 0 is in the accumulator before a NaN z */
+    da p = o_mul(x, y);
     ROUNDING(check3("acc fma", x, y, z, acc_fma(x, y, z),
-                    o_fma(x, y, z)));
+                    mag(p.r) > INF ? p : o_fma(x, y, z)));
     if (mag(x.r) < INF && mag(y.r) < INF && mag(z.r) < INF)
       ROUNDING(check3("acc fma sqrt", x, y, z, acc_fma_sqrt(x, y, z),
                       o_fma_sqrt(x, y, z)));
@@ -1477,7 +1480,8 @@ static void test_acc_mul_int64(long n) {
    build that raises it, stays down. A sum of accumulators adds the
    second half to the first, and doublings add one to itself. */
 static void test_acc_sum(long n) {
-  static const int spreads[] = {0, 2, 6, 20, 60, 400};
+  /* the last one is the whole range, from -20 to 274 */
+  static const int spreads[] = {0, 2, 6, 20, 60, 294};
   mpq_t sum, q, t, big, tol;
   mpq_inits(sum, q, t, big, tol, NULL);
   for (long i = 0; i < n; i++) {
@@ -1512,7 +1516,7 @@ static void test_acc_sum(long n) {
         y = term(ex + BIAS - ey);
       }
       else
-        x = term(e0 + BIAS + (int)below(spread + 1));
+        x = term(e0 + (int)below(spread + 1));
       if (product) {
         da_acc_mul(&p, x, y);
         da_acc_add(r, &p);
@@ -1901,9 +1905,9 @@ static da quantize_args(long i, int *e, int *mode) {
          + between(-4, 20);
     break;
   case 2:
-    *e = coin() ? between(-2, 2) : between(-30000, 30000);
+    *e = coin() ? between(-2, 2) : e_any();
     break;
-  default: *e = coin() ? 30000 : -30000; break;
+  default: *e = coin() ? E_MAX : -E_MAX; break;
   }
   *mode = modes[i / 5 % 6];
   return x;
@@ -2173,10 +2177,12 @@ static void test_ldexp(long n) {
       k = ends[below(sizeof ends / sizeof *ends)];
       break;
     }
-    default:
-      x = either_sign(enc((HI - below(HI / 2)) | 1, exp_rand()));
+    default: {
+      int e = exp_rand();
+      x = either_sign(enc((HI - below(HI / 2)) | 1, e));
       k = -between(1, 4);
       break;
+    }
     }
     ROUNDING(check2("ldexp", x, (da){(uint64_t)(int64_t)k},
                     da_ldexp(x, k), o_ldexp(x, k)));
@@ -2270,8 +2276,7 @@ static void test_pow(long n) {
     case 2:
       y = either_sign(mk((UINT64_C(1) << 53) + below(5), BIAS));
       break;
-    case 3: y = either_sign(enc(sd_rand(), between(BIAS - 16, 254)));
-      break;
+    case 3: y = either_sign(normal_rand(between(BIAS - 16, 254))); break;
     case 4: y = either_sign(mk(10 * below(40) + 5, BIAS - 1)); break;
     default: y = special_rand(); break;
     }
@@ -2279,7 +2284,7 @@ static void test_pow(long n) {
   }
 }
 
-/* the neighbor of x toward y, by the representations: up from -0 is
+/* the neighbour of x towards y, by the representations: up from -0 is
    the least subnormal, down from +0 its negation */
 static da o_nextafter(da x, da y) {
   int c = o_compare(x, y);
@@ -2304,7 +2309,7 @@ static void test_nextafter(long n) {
 
 int main(int argc, char **argv) {
   long n = setup(argc, argv, 2000);
-  /* a probe of each file: 1 / 3 and 0.5 printed with no decimals */
+  /* a probe for each macro: 1 / 3 and 0.5 printed with no decimals */
   da_inexact = 0;
   da_div(da_of_uint64(1), da_of_uint64(3));
   inexact_arith = da_inexact;
@@ -2313,8 +2318,8 @@ int main(int argc, char **argv) {
   da_snprintf(half, sizeof half, ".0f",
               da_of_uint64_and_exp(5, -1));
   inexact_printf = da_inexact;
-  printf("seed %" PRIu64 ", inexact flag %s in dec-alpha.c, %s in "
-         "printing.c\n", seed, inexact_arith ? "on" : "off",
+  printf("seed %" PRIu64 ", DA_INEXACT %s, DA_INEXACT_PRINTF %s\n",
+         seed, inexact_arith ? "on" : "off",
          inexact_printf ? "on" : "off");
   section("roundtrip", test_roundtrip, n);
   section("of_uint64", test_of_uint64, n);

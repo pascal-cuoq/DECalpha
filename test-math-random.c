@@ -19,11 +19,11 @@
    the representations: lo + t, when it is the fraction t of the way from
    the value of representation lo to the next one. The error of a result
    of representation r is |r - lo - t|. As long as the result is one of
-   the two neighbors of y, this is |result - y| in units of their
+   the two neighbours of y, this is |result - y| in units of their
    distance, the unit in the last place of the exact result, of which the
    format has three in turn: 10^e inside a decade, 8 10^e in the gap from
    the top of the decade to the bottom of the next, where 7 significands
-   are missing, then 10^(e+1). Past the neighbors, each interval crossed
+   are missing, then 10^(e+1). Past the neighbours, each interval crossed
    counts for one, whatever its width. So the correct rounding is always
    within 0.5, and only it is below 0.5: dividing by the unit of the exact
    result throughout would instead call a result 3 values below the gap
@@ -31,14 +31,12 @@
    representation of +inf as DECADE_LO 10^113 gives the last interval,
    and an exact result beyond it has the position of +inf.
 
-   Build: cc -std=c11 -O2 test-math-random.c dec-alpha.o printing.o
-             direct_deg.o direct_rad.o inv_trig.o trig.o
-             log.o hyperbolic.o compatibility-test.o -lmpfr
-             -lgmp -lm
-          with either build of the library, and compatibility.c
-          compiled with -DDA_TEST_MATH; with -DDA_BINARY_FP_DOUBLE
-          for both, the functions that go through long double alone,
-          with double instead
+   Build: cc -std=c11 -O2 test-math-random.c compatibility-test.o
+             libdec-alpha.a -lmpfr -lgmp -lm
+          or with libdec-alpha-inexact.a, compatibility-test.o being
+          compatibility.c compiled with -DDA_TEST_MATH; with
+          -DDA_BINARY_FP_DOUBLE for both, the functions that go through
+          long double alone, with double instead
    Usage: ./test-math-random [seed] [count]
           (defaults: the time in seconds since 1970, and 2000) */
 
@@ -90,7 +88,7 @@ static void fr_of(mpfr_t y, da x) {
 
 /* The error of the magnitude r as a result when the exact one is y, of
    the same sign, in units in the last place as defined above. A binary
-   search over the representations finds the two neighbors of y, relying
+   search over the representations finds the two neighbours of y, relying
    only on the encoding being monotone. */
 static double ulps(uint64_t r, const mpfr_t y) {
   mpfr_t s;
@@ -376,13 +374,13 @@ static int q_power(mpq_t q, long n) {
     mpz_inits(a, b, NULL);
     long j = (long)mpz_remove(a, mpq_numref(q), pow10z[1])
            - (long)mpz_remove(b, mpq_denref(q), pow10z[1]);
+    double e = (double)j * n; /* j n may exceed a long */
     exact = !mpz_cmp_ui(a, 1) && !mpz_cmp_ui(b, 1)
-            && j * n >= -BIAS && j * n <= 128;
+            && e >= -BIAS && e <= 128;
     if (exact) { /* 10^(j n) */
-      long e = j * n;
       mpq_set_ui(q, 1, 1);
-      if (e >= 0) mpz_set(mpq_numref(q), pow10z[e]);
-      else mpz_set(mpq_denref(q), pow10z[-e]);
+      if (e >= 0) mpz_set(mpq_numref(q), pow10z[(int)e]);
+      else mpz_set(mpq_denref(q), pow10z[(int)-e]);
     }
     mpz_clears(a, b, NULL);
   }
@@ -393,7 +391,9 @@ static int q_power(mpq_t q, long n) {
    q_power tells. */
 static int o_compound(mpfr_t y, da x, int32_t n) {
   uint64_t r = x.r;
-  if (n == 0 || mag(r) == 0) {
+  /* 1 for a zero x, and for n = 0 unless x is below -1 */
+  if (mag(r) == 0
+      || n == 0 && (is_nan(r) || r <= (SIGN | DA_R(1, 0)))) {
     mpfr_set_ui(y, 1, MPFR_RNDN);
     return 0;
   }
@@ -739,8 +739,10 @@ static da arg_rad(void) {
   switch (below(9)) {
   case 0: return either_sign((da){s[below(7)]});
   case 1: return either_sign((da){below(LO)});
-  case 2:
-    return either_sign(enc(HI - below(1 << 20), between(0, BIAS - 18)));
+  case 2: {
+    int e = between(0, BIAS - 18);
+    return either_sign(enc(HI - below(1 << 20), e));
+  }
   case 3: /* 4.0032e-2 to 7e-2 */
     return either_sign(enc(7 * E15 - 1 - below(7 * E15 - LO),
                            BIAS - 17));
@@ -1043,8 +1045,10 @@ static da arg_atan(void) {
   case 1: return either_sign((da){below(LO)});
   case 2: return either_sign(normal_rand(exp_rand()));
   case 3: return either_sign(normal_rand(between(BIAS - 20, BIAS - 12)));
-  default:
-    return either_sign(near(t[below(5)], between(-1000, 1000)));
+  default: {
+    int d = between(-1000, 1000);
+    return either_sign(near(t[below(5)], d));
+  }
   }
 }
 
@@ -1062,7 +1066,8 @@ static void arg_rootn(da *x, int32_t *n) {
   switch (below(7)) {
   case 0: /* anything */
     *x = any();
-    *n = (int32_t)rnd() >> between(0, 31);
+    *n = (int32_t)rnd();
+    *n >>= between(0, 31);
     return;
   case 1: /* any x, small n */
     return;
@@ -1083,7 +1088,8 @@ static void arg_rootn(da *x, int32_t *n) {
   }
   case 4: /* x next to 1, any n */
     *x = enc(E16 + below(2 * E15) - E15, BIAS - 16);
-    *n = (int32_t)rnd() >> between(0, 31);
+    *n = (int32_t)rnd();
+    *n >>= between(0, 31);
     return;
   case 5: /* a subnormal x */
     *x = either_sign((da){below(LO)});
@@ -1092,10 +1098,11 @@ static void arg_rootn(da *x, int32_t *n) {
                of the logarithm weighs the most for a small n */
     *n = coin() ? -1 : between(-3, 3);
     if (!*n) *n = 2;
+    int e = between(20, 250);
     char buf[64];
     mpfr_t r;
     mpfr_init2(r, PREC);
-    fr_of(r, enc(HI - rnd_shr(34), between(20, 250)));
+    fr_of(r, enc(HI - rnd_shr(34), e));
     mpfr_pow_si(r, r, *n, MPFR_RNDN);
     mpfr_snprintf(buf, sizeof buf, "%.25Rg", r);
     mpfr_clear(r);
@@ -1103,7 +1110,8 @@ static void arg_rootn(da *x, int32_t *n) {
     return;
   }
   default: /* any x, any n */
-    *n = (int32_t)rnd() >> between(0, 31);
+    *n = (int32_t)rnd();
+    *n >>= between(0, 31);
   }
 }
 
@@ -1127,7 +1135,8 @@ static void arg_rootnm1(da *x, int32_t *n) {
   switch (below(9)) {
   case 0: /* anything */
     *x = any();
-    *n = (int32_t)rnd() >> between(0, 31);
+    *n = (int32_t)rnd();
+    *n >>= between(0, 31);
     return;
   case 1: /* a rate up to 20 %, with 6 decimals, over up to 1200
              periods */
@@ -1136,7 +1145,8 @@ static void arg_rootnm1(da *x, int32_t *n) {
     return;
   case 2: /* x next to 0, down to the subnormals, any n */
     *x = either_sign((da){below(enc(LO, BIAS - 15).r)});
-    *n = (int32_t)rnd() >> between(0, 31);
+    *n = (int32_t)rnd();
+    *n >>= between(0, 31);
     return;
   case 3: /* a large x, a small n */
     *x = normal_rand(between(BIAS - 2, 254));
@@ -1155,8 +1165,9 @@ static void arg_rootnm1(da *x, int32_t *n) {
   }
   case 6: { /* u next to 1/32 or -1/32, where the kernel of ten to
                the x takes over */
+    int d = between(-100000, 100000);
     da r = near(coin() ? "0.07460782832131749" : "-0.06942795907030102",
-                between(-100000, 100000));
+                d);
     da t = rate_power(r, *n);
     *x = (da){t.r + below(5) - 2};
     return;
@@ -1226,7 +1237,7 @@ static void arg_powr(da *x, da *y) {
     *y = either_sign(*y);
     return;
   }
-  case 6: /* y next to 4003.2, where it changes of scale, and x next
+  case 6: /* y next to 4003.2, where it changes scale, and x next
              to 1 */
     *x = enc(E16 + below(2 * E15) - E15, BIAS - 16);
     *y = either_sign((da){enc(LO, BIAS - 12).r + below(2001) - 1000});
@@ -1347,11 +1358,14 @@ static da arg_sinh_cosh_tanh(void) {
     return either_sign(normal_rand(between(BIAS - 48, BIAS - 15)));
   case 2: /* within 20 of 0 */
     return either_sign(femto(below(20 * E15)));
-  case 3:
-    return either_sign(near(t[below(5)], between(-500, 500)));
-  case 4: /* a bottom of a decade, or next to it */
-    return either_sign((da){enc(LO, between(BIAS - 20, BIAS - 15)).r
-                            + below(2001) - 1000});
+  case 3: {
+    int d = between(-500, 500);
+    return either_sign(near(t[below(5)], d));
+  }
+  case 4: { /* a bottom of a decade, or next to it */
+    da x = enc(LO, between(BIAS - 20, BIAS - 15));
+    return either_sign((da){x.r + below(2001) - 1000});
+  }
   default: /* within 300 of 0, past the overflow */
     return either_sign(femto(below(300 * E15)));
   }
@@ -1377,9 +1391,10 @@ static da arg_asinh(void) {
   case 0: return any();
   case 1: /* from 4e-33 to 4e21 */
     return either_sign(normal_rand(between(BIAS - 48, BIAS + 5)));
-  case 2: /* next to the thresholds */
-    return either_sign(near(coin() ? "0.9" : "1e17",
-                            between(-500, 500)));
+  case 2: { /* next to the thresholds */
+    int d = between(-500, 500);
+    return either_sign(near(coin() ? "0.9" : "1e17", d));
+  }
   case 3: /* within 20 of 0 */
     return either_sign(femto(below(20 * E15)));
   default: return either_sign(near_bottom(mpfr_sinh, -10, 1));
@@ -1397,8 +1412,10 @@ static da arg_acosh(void) {
     return da_add(one, normal_rand(between(BIAS - 48, BIAS - 15)));
   case 2: /* from 0.4 to 4e21 */
     return normal_rand(between(BIAS - 16, BIAS + 5));
-  case 3: /* next to 1, to the threshold, and to 0 */
-    return near(t_acosh[below(3)], between(-500, 500));
+  case 3: { /* next to 1, to the threshold, and to 0 */
+    int d = between(-500, 500);
+    return near(t_acosh[below(3)], d);
+  }
   case 4: /* within 20 of 0 */
     return femto(below(20 * E15));
   default: return near_bottom(mpfr_cosh, -10, 1);
@@ -1422,12 +1439,8 @@ static da arg_atanh(void) {
 
 /* ---- the tests ---- */
 
-/* whether direct_deg.c, direct_rad.c, inv_trig.c,
-   log.c and dec-alpha.c, whose da_mul_q64 rounds for
-   da_degrees_of_radians and da_radians_of_degrees, were built with
-   the inexact flag: main probes the library. */
-static int inexact_deg, inexact_radians, inexact_inv, inexact_log,
-  inexact_arith;
+/* whether the library was built with DA_INEXACT: main probes it */
+static int inexact_on;
 
 /* The functions, sin, cos and tan first, in the order of the bits of
    sincosd, which is their oracle: section_trig calls it. */
@@ -1440,43 +1453,42 @@ static const struct fn {
   double bound; /* the one dec-alpha.h documents */
   const int *raises; /* none: the flag is not checked */
 } fns[] = {
-  {"sin", da_sind, NULL, arg_trig, 0.504, &inexact_deg},
-  {"cos", da_cosd, NULL, arg_trig, 0.504, &inexact_deg},
-  {"tan", da_tand, NULL, arg_trig, 0.519, &inexact_deg},
-  {"sin_rad", da_sin, o_sin, arg_rad, 0.508, &inexact_radians},
-  {"cos_rad", da_cos, o_cos, arg_rad, 0.508, &inexact_radians},
-  {"tan_rad", da_tan, o_tan, arg_rad, 0.516, &inexact_radians},
-  {"exp10", da_exp10, o_exp10, arg_exp10, 0.501, &inexact_log},
-  {"exp", da_exp, o_exp, arg_exp, 0.501, &inexact_log},
-  {"exp10m1", da_exp10m1, o_exp10m1, arg_exp10m1, 0.503, &inexact_log},
-  {"expm1", da_expm1, o_expm1, arg_expm1, 0.502, &inexact_log},
-  {"log10", da_log10, o_log10, arg_log10, 0.501, &inexact_log},
-  {"log10p1", da_log10p1, o_log10p1, arg_log10p1, 0.501, &inexact_log},
+  {"sin", da_sind, NULL, arg_trig, 0.504, &inexact_on},
+  {"cos", da_cosd, NULL, arg_trig, 0.504, &inexact_on},
+  {"tan", da_tand, NULL, arg_trig, 0.519, &inexact_on},
+  {"sin_rad", da_sin, o_sin, arg_rad, 0.508, &inexact_on},
+  {"cos_rad", da_cos, o_cos, arg_rad, 0.508, &inexact_on},
+  {"tan_rad", da_tan, o_tan, arg_rad, 0.516, &inexact_on},
+  {"exp10", da_exp10, o_exp10, arg_exp10, 0.501, &inexact_on},
+  {"exp", da_exp, o_exp, arg_exp, 0.501, &inexact_on},
+  {"exp10m1", da_exp10m1, o_exp10m1, arg_exp10m1, 0.503, &inexact_on},
+  {"expm1", da_expm1, o_expm1, arg_expm1, 0.502, &inexact_on},
+  {"log10", da_log10, o_log10, arg_log10, 0.501, &inexact_on},
+  {"log10p1", da_log10p1, o_log10p1, arg_log10p1, 0.501, &inexact_on},
   {"degrees", da_degrees_of_radians, o_degrees, arg_degrees, 0.501,
-   &inexact_arith},
+   &inexact_on},
   {"radians", da_radians_of_degrees, o_radians, arg_radians, 0.501,
-   &inexact_arith},
-  {"ln", da_ln_of_log10, o_ln, arg_ln, 0.501, &inexact_arith},
-  {"log", da_log, o_log, arg_log, 0.501, &inexact_log},
-  {"log1p", da_log1p, o_log1p, arg_log1p, 0.501, &inexact_log},
-  {"asin", da_asind, o_asin, arg_arcsine, 0.507, &inexact_inv},
-  {"acos", da_acosd, o_acos, arg_arcsine, 0.507, &inexact_inv},
-  {"asin_rad", da_asin, o_asin_rad, arg_arcsine, 0.507, &inexact_inv},
-  {"acos_rad", da_acos, o_acos_rad, arg_arcsine, 0.507, &inexact_inv},
-  {"atan_rad", da_atan, o_atan_rad, arg_atan, 0.505, &inexact_inv},
+   &inexact_on},
+  {"ln", da_ln_of_log10, o_ln, arg_ln, 0.501, &inexact_on},
+  {"log", da_log, o_log, arg_log, 0.501, &inexact_on},
+  {"log1p", da_log1p, o_log1p, arg_log1p, 0.501, &inexact_on},
+  {"asin", da_asind, o_asin, arg_arcsine, 0.507, &inexact_on},
+  {"acos", da_acosd, o_acos, arg_arcsine, 0.507, &inexact_on},
+  {"asin_rad", da_asin, o_asin_rad, arg_arcsine, 0.507, &inexact_on},
+  {"acos_rad", da_acos, o_acos_rad, arg_arcsine, 0.507, &inexact_on},
+  {"atan_rad", da_atan, o_atan_rad, arg_atan, 0.505, &inexact_on},
 };
 
 /* The functions of hyperbolic.c, with the bounds hyperbolic.h gives,
    the largest errors found, rounded up. Their inexact flag is that of
-   the operations of the library they call, which are in the files
-   built with it or not together, log.c among them. */
+   the operations of the library they call. */
 static const struct fn hyp[] = {
-  {"sinh", da_sinh, o_sinh, arg_sinh, 3.3, &inexact_log},
-  {"cosh", da_cosh, o_cosh, arg_cosh, 1.6, &inexact_log},
-  {"tanh", da_tanh, o_tanh, arg_tanh, 2.6, &inexact_log},
-  {"asinh", da_asinh, o_asinh, arg_asinh, 1.9, &inexact_log},
-  {"acosh", da_acosh, o_acosh, arg_acosh, 6.0, &inexact_log},
-  {"atanh", da_atanh, o_atanh, arg_atanh, 1.8, &inexact_log},
+  {"sinh", da_sinh, o_sinh, arg_sinh, 3.3, &inexact_on},
+  {"cosh", da_cosh, o_cosh, arg_cosh, 1.6, &inexact_on},
+  {"tanh", da_tanh, o_tanh, arg_tanh, 2.6, &inexact_on},
+  {"asinh", da_asinh, o_asinh, arg_asinh, 1.9, &inexact_on},
+  {"acosh", da_acosh, o_acosh, arg_acosh, 6.0, &inexact_on},
+  {"atanh", da_atanh, o_atanh, arg_atanh, 1.8, &inexact_on},
 };
 
 /* the n of the call of da_compound or da_rootn being checked, the x
@@ -1653,11 +1665,11 @@ static const struct fn_n {
   da (*f)(da, int32_t);
   int (*oracle)(mpfr_t, da, int32_t);
   void (*arg)(da *, int32_t *);
-} compound = {{"compound", NULL, NULL, NULL, 0.509, &inexact_log},
+} compound = {{"compound", NULL, NULL, NULL, 0.509, &inexact_on},
               da_compound, o_compound, arg_compound},
-  rootn = {{"rootn", NULL, NULL, NULL, 0.501, &inexact_log},
+  rootn = {{"rootn", NULL, NULL, NULL, 0.501, &inexact_on},
            da_rootn, o_rootn, arg_rootn},
-  rootnm1 = {{"rootnm1", NULL, NULL, NULL, 0.503, &inexact_log},
+  rootnm1 = {{"rootnm1", NULL, NULL, NULL, 0.503, &inexact_on},
              da_rootnm1, o_rootnm1, arg_rootnm1};
 
 /* n random arguments for f, checked and reported as above, with the
@@ -1690,9 +1702,9 @@ static const struct fn_yx {
   struct fn fn; /* name, bound and flag */
   da (*f)(da, da);
   int rad; /* for the oracle */
-} atan2d = {{"atan2", NULL, NULL, NULL, 0.505, &inexact_inv},
+} atan2d = {{"atan2", NULL, NULL, NULL, 0.505, &inexact_on},
             da_atan2d, 0},
-  atan2_rad = {{"atan2_rad", NULL, NULL, NULL, 0.505, &inexact_inv},
+  atan2_rad = {{"atan2_rad", NULL, NULL, NULL, 0.505, &inexact_on},
                da_atan2, 1};
 
 /* n random pairs for f, checked and reported as above, with the x of
@@ -1732,7 +1744,7 @@ static void section_atan2(const struct fn_yx *f, long count) {
    of the two, which must be returned. */
 static void section_powr(long count) {
   static const struct fn f = {"powr", NULL, NULL, NULL, 0.505,
-                              &inexact_log};
+                              &inexact_on};
   struct worst w = {0};
   da wy = (da){0}, rwy = (da){0};
   mpfr_t r;
@@ -2085,30 +2097,11 @@ int main(int argc, char **argv) {
   long n = setup(argc, argv, 2000);
   mpfr_set_emin(mpfr_get_emin_min());
   mpfr_set_emax(mpfr_get_emax_max());
-  /* a probe of each file: the sines, the arctangent and the
-     logarithm of 2 */
-  da two = da_of_uint64(2);
   da_inexact = 0;
-  da_sind(two);
-  inexact_deg = da_inexact;
-  da_inexact = 0;
-  da_sin(da_of_uint64_and_exp(1, -2));
-  inexact_radians = da_inexact;
-  da_inexact = 0;
-  da_atan(two);
-  inexact_inv = da_inexact;
-  da_inexact = 0;
-  da_log10(two);
-  inexact_log = da_inexact;
-  da_inexact = 0;
-  da_div(two, da_of_uint64(3));
-  inexact_arith = da_inexact;
-  printf("seed %" PRIu64 ", inexact flag %s in direct_deg.c, %s in "
-         "direct_rad.c, %s in inv_trig.c, %s in log.c, %s in "
-         "dec-alpha.c\n", seed,
-         inexact_deg ? "on" : "off", inexact_radians ? "on" : "off",
-         inexact_inv ? "on" : "off", inexact_log ? "on" : "off",
-         inexact_arith ? "on" : "off");
+  da_div(da_of_uint64(2), da_of_uint64(3));
+  inexact_on = da_inexact;
+  printf("seed %" PRIu64 ", DA_INEXACT %s\n", seed,
+         inexact_on ? "on" : "off");
   /* the rest of the library, unless binary_fp is double instead of
      long double, the only difference with the build without
      DA_BINARY_FP_DOUBLE */

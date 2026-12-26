@@ -28,7 +28,7 @@ For an expository, executable example, see the file TUTORIAL.md.
 
 The state of decimal floating-point, rare in hardware and found mostly
 in libraries few programs use and that their authors have not bothered
-optimizing much, may suggest that people who ask for decimal actually
+optimising much, may suggest that people who ask for decimal actually
 want something else: arbitrary precision, rationals, or symbolic
 computation. The computation `0.1 + 0.2` may be the first one novice
 programmers stumble on, and that is solved by using base 10, but anyone
@@ -178,7 +178,9 @@ range.
 ## Rounding
 
 All operations return the representable value nearest to the exact
-result, with ties going to the even representation. Since `DECADE_LO` is
+result, with ties going to the even representation, but for
+`da_mul_q64`, the product by a constant prepared in binary, whose ties,
+which only some constants have, go away from zero. Since `DECADE_LO` is
 odd, the parity of a representation is that of its significand, and this
 holds across decade boundaries as well: on the midpoint between
 `DECADE_HI` × 10^k and `DECADE_LO` × 10^(k+1), which is
@@ -213,7 +215,7 @@ are NaN. The square root of −0 is −0.
 
 Every representation above that of infinity, in either sign, is a NaN.
 There are 32025597350190192 of them per sign, no distinction between
-quiet and signaling, and no a priori meaning attached to the payload.
+quiet and signalling, and no a priori meaning attached to the payload.
 An operation with NaN operands returns its first NaN operand unchanged.
 An invalid operation with non-NaN operands returns the NaN of
 representation `DA_R_NAN`, just above +inf.
@@ -278,7 +280,7 @@ alone.
 The command `make` builds the demonstration with the project's warning
 flags and `-march=native`, where the compiler accepts it, so that the
 assembly is used if the processor building it has these extensions.
-No math library is needed at link time.
+No maths library is needed at link time.
 
 A build for other machines, such as a distribution's package, gives
 `CFLAGS` and `CXXFLAGS` on make's command line, not in the environment,
@@ -291,7 +293,7 @@ itself needs are added to those given.
 
 The header defines the type `da`, whose representation `r` is public,
 and the macro `DA_R(m, e)`, the representation of `m` × 10^`e` as a
-constant expression so that it can initialize static objects in C11,
+constant expression so that it can initialise static objects in C11,
 as in `static const da pi = {DA_R(31415927, -7)};`. Compilation fails
 unless `m` and `e` have integer types, |`m`| is at most `DA_DECADE_HI`
 and `m` × 10^`e` is zero or normal. The header defines no compound
@@ -303,10 +305,11 @@ The header can also be included from C++, from C++11 on: the functions
 have C linkage and the macro `DA_R` gives the same constants. See
 CPP.md for a description of the library's C++ interfaces.
 
-For programs written for C's `<math.h>`, functions with its names and
-interfaces, such as `nextafter(x, y)` where the library has `da_succ`
-and `da_pred`, are declared in `compatibility.h` and implemented in
-`compatibility.c`, which only programs that need them need to link.
+For programs written for C's `<math.h>`, functions with its
+interfaces, and its names after `da_`, such as `da_nextafter(x, y)`
+where the library has `da_succ` and `da_pred`, are declared in
+`compatibility.h` and implemented in `compatibility.c`, which only
+programs that need them need to link.
 
 ## The inexact flag
 
@@ -315,31 +318,27 @@ variable: the library raises it when a result differs from the exact
 one, the infinities of overflow and the zeros of underflow included,
 and never clears it. The exits of the accumulator also raise it when
 it has dropped nonzero digits that later terms cancelled exactly: the
-accumulator cannot tell, and stays marked inexact. A flag left down
+accumulator cannot tell, and stays marked inexact. `da_mul_q64` raises
+it for every finite nonzero x, exact products included. A flag left down
 still proves the result exact. A program that cares clears it before a
 computation and reads it after; one that does not can ignore it. A
 division by zero or an invalid operation leaves it alone, their
 infinity or NaN being the defined result, not a rounded one.
 
-Raising the flag is a compile-time option, taken file by file:
-`dec-alpha.c` compiled with `DA_INEXACT` defined raises it in the
-operations and in the conversions from integers and strings,
-`acc.c` compiled with the same macro in `da_of_acc`, `da_acc_sqrt`,
-`da_hypot` and `da_hypot3`, and in `da_acc_add`, `da_acc_add_da` and
-`da_acc_times5` when the exponent of the accumulator overflows,
-`direct_deg.c`, `direct_rad.c`, `inv_trig.c` and `log.c`
-compiled with the same macro raise it in their functions, and
-`printing.c` compiled with `DA_INEXACT_PRINTF` defined raises it in
-`da_snprintf` and `da_asprintf` when the precision drops nonzero
-digits. A file compiled without its macro never touches the flag. The
+Raising the flag is a compile-time option of the library, as two
+macros, of which either, both or none can be defined, the same for all
+its files. With `DA_INEXACT`, every function that rounds raises it, but
+for `da_snprintf` and `da_asprintf`, and so do `da_acc_add`,
+`da_acc_add_da` and `da_acc_times5` when the exponent of the
+accumulator overflows. With `DA_INEXACT_PRINTF`, `da_snprintf` and
+`da_asprintf` raise it when the precision drops nonzero digits. The
+functions whose macro is not defined never touch the flag. The
 variable and its declaration exist in every build, so that a program
-compiles against the same header whatever the choice, which is made
-when linking: the Makefile builds `dec-alpha-inexact.o`,
-`direct_deg-inexact.o`, `direct_rad-inexact.o`,
-`inv_trig-inexact.o`, `log-inexact.o`, `acc-inexact.o` and
-`printing-inexact.o` beside the plain objects. The option costs a
-store per rounded result, one to three nanoseconds per operation on a
-current processor.[^tls]
+compiles against the same header whatever the choice. The Makefile
+builds the library with none of the macros, `libdec-alpha.a`, and with
+both, `libdec-alpha-inexact.a`, and a program links one or the other.
+`DA_INEXACT` costs a store per rounded result, one to three
+nanoseconds per operation on a current processor.[^tls]
 
 [^tls]: The store is a single instruction when the library is linked
         into the executable. Compiled with `-fPIC` for a shared
@@ -406,7 +405,7 @@ followed only by zeros: the print rounds the 4 and nines of `d4` up to
 `strtoda` then (correctly for the information provided to it) rounds
 the ties to the even 1.1418663325382416E+80 and
 3.5821045274648232E-90, whereas the nearest `da` would have been
-1.1418663325382417E+80 and 3.5821045274648231E-90
+1.1418663325382417E+80 and 3.5821045274648231E-90.
 
 Printing with 34 significant digits (`%.33e`) is enough to show that
 `d4` is below the midpoint 3.58210452746482315E-90: the print ends in
@@ -414,26 +413,31 @@ Printing with 34 significant digits (`%.33e`) is enough to show that
 `3.5821045274648231E-90`. The double `d5`, however, still prints as
 1.14186633253824165 followed by zeros (with exponent E+80), which
 looks like exactly a DEC α midpoint, so `strtoda` breaks the apparent
-tie toward the even `1.1418663325382416E+80`. This is wrong, because
+tie towards the even `1.1418663325382416E+80`. This is wrong, because
 `d5` is slightly above that midpoint and the nearest DEC α is
 `1.1418663325382417E+80`.
 
 It is only with 35 significant digits (`%.34e`) that d5 and nine
 other `double` numbers can be seen to round the way they should round
 instead of being apparent ties that need to go to the even choice. No
-double need more than this number of digits printed when being
-converted to DEC α. Note that the search for them took advantage of
-the restricted range of DEC α. For a decimal format that captures the
-full range of `double`, there are a few more candidates below 5E-143
-or above 4.0032E+128. On why such bounds exists, see this fascinating
-answer by Mark Dickinson to a more general question of mine on Stack
-Overflow, about runs of 0 or 9 anywhere in the decimal expansion of a
-double: https://stackoverflow.com/a/20302431/139746
+double needs more than this number of digits printed when being
+converted to DEC α. Two still look like ties with 35 digits, but are
+rounded correctly, the even choice being the nearest:
+`0x1.59a2783ce70abp-329`, 1.2345501366327440499999999999999999592…E-99,
+and `0x1.3de005bd620dfp+216`,
+1.3076622631878653500000000000000000037…E+65. Note that the search
+for these numbers took advantage of the restricted range of DEC α. For
+a decimal format that captures the full range of `double`, there are a
+few more candidates below 5E-143 or above 4.0032E+128. On why such
+bounds exist, see this fascinating answer by Mark Dickinson to a more
+general question of mine on Stack Overflow, about runs of 0 or 9
+anywhere in the decimal expansion of a double:
+https://stackoverflow.com/a/20302431/139746
 
 The library also provides fast functions for converting to and from
 `long double`, particularly but not necessarily in the hope that `long
 double` is mapped to `binary80`. These functions are part of the
-compatibility layer that sacrifices niceness in favor of exhaustivity.
+compatibility layer that sacrifices niceness in favour of exhaustivity.
 The properties other functions have, of being correctly rounded or
 nearly correctly rounded, and of neither depending on nor disturbing
 FPU state, do not apply to them. These conversion functions will

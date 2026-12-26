@@ -82,11 +82,11 @@ static uint64_t now(void)
 static da fix(da x, da n)
 {
   int64_t k = int64_of_da(n, 0, DA_TIES_TO_EVEN);
-  k = k < -30000 ? -30000 : k > 30000 ? 30000 : k;
+  k = k < -(1 << 29) ? -(1 << 29) : k > 1 << 29 ? 1 << 29 : k;
   return da_quantize(x, (int)-k, DA_TIES_TO_EVEN);
 }
 
-/* Where warm_up leaves its result, so that its work is not optimized
+/* Where warm_up leaves its result, so that its work is not optimised
    away. */
 static volatile da sink;
 
@@ -145,8 +145,8 @@ int main(int argc, char **argv)
       op = LIT;
     }
     if (depth < ops[op].in) {
-      fprintf(stderr, "calc: %s needs %d numbers on the stack\n", arg,
-              ops[op].in);
+      fprintf(stderr, "calc: %s needs %d number%s on the stack\n", arg,
+              ops[op].in, ops[op].in == 1 ? "" : "s");
       return EXIT_FAILURE;
     }
     depth += ops[op].out - ops[op].in;

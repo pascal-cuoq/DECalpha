@@ -16,6 +16,18 @@ int da_format_(char *buf, size_t size, const da_format_spec_ &s, da x)
      width of none, and . alone is the precision 0. */
   char f[32];
   int prec = s.type || s.precision >= 0 ? s.precision : 17;
+  if (s.alt && !s.type) {
+    /* # keeps the trailing zeros of g: those are left out by taking
+       as the precision the number of digits written without # */
+    char t[DA_FORMAT_SIZE_];
+    da_format_(t, sizeof t, {'g', prec, 0, false, false, 0}, x);
+    prec = 0;
+    const char *p = t;
+    for (char c = *p; c && c != 'e'; c = *p) {
+      prec += c >= (prec ? '0' : '1') && c <= '9';
+      p++;
+    }
+  }
   std::snprintf(f, sizeof f, "%s%s%s%.0d%s%.0d%c",
                 s.sign == '+' ? "+" : s.sign == ' ' ? " " : "",
                 s.alt ? "#" : "", s.zero ? "0" : "", s.width,

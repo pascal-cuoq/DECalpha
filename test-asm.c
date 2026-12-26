@@ -1,6 +1,6 @@
 /* Random tests of x86-64.S, with the C it replaces as the oracle. The
-   C stays in the build of the library with the inexact flag, whose
-   objects the Makefile copies into ref-*.o with every global name
+   C stays in the build of the library with the inexact flag, which
+   the Makefile compiles again into ref-*.o with every global name
    prefixed by ref_, so that both versions link into this program, and
    the C calls only the C. Every result of the assembly, and of the C
    functions that call it, must be that of the C, bit for bit, NaN
@@ -38,6 +38,7 @@ int ref_da_total_order(da x, da y);
 da ref_da_succ(da x);
 da ref_da_pred(da x);
 da ref_da_mul_int64(da x, int64_t y, int e);
+da ref_da_mul_uint64(da x, uint64_t y, int e);
 da ref_da_mul_q64(da x, int e, int t, uint64_t c);
 da ref_da_twice(da x);
 da ref_da_half(da x);
@@ -74,9 +75,12 @@ da ref_da_exp10(da x);
 da ref_da_exp(da x);
 da ref_da_exp10m1(da x);
 da ref_da_expm1(da x);
+da ref_da_log(da x);
+da ref_da_log1p(da x);
 da ref_da_log10(da x);
 da ref_da_log10p1(da x);
 da ref_da_compound(da x, int32_t n);
+da ref_da_cbrt(da x);
 da ref_da_rootn(da x, int32_t n);
 da ref_da_rootnm1(da x, int32_t n);
 da ref_da_powr(da x, da y);
@@ -155,7 +159,7 @@ static da moderate(void) {
 
 /* the argument of a unary function: anything, moderate, or for sqrt
    the product of r and r or its successor, the latter being next to
-   the square of a midpoint, or the neighbors of such a product */
+   the square of a midpoint, or the neighbours of such a product */
 static da arg_rand(void) {
   switch (below(4)) {
   case 0: case 1: return da_rand();
@@ -192,12 +196,12 @@ static void pair_rand(da *x, da *y) {
     if (coin()) exps(&e1, &e2, -1, -144, -125);
     else exps(&e1, &e2, -1, 125, 129);
     break;
-  case 5: /* equal, opposite or neighbors */
+  case 5: /* equal, opposite or neighbours */
     *x = finite_rand();
     *y = either_sign((da){mag(x->r) + below(3) - (mag(x->r) > 0)});
     return;
   case 6: /* (2t+1) * 5 = 10t + 5, a midpoint, or y of a few digits */
-    exps(&e1, &e2, 1, 125 - 17, 125 + 255);
+    exps(&e1, &e2, 1, BIAS - 1, BIAS + 253);
     *x = either_sign(
       enc(coin() ? sd_edge()
                  : 2 * (LO + below(UINT64_C(20000000000000000) - LO)) + 1,
@@ -237,13 +241,6 @@ static void pair_any(da *x, da *y) {
   else pair_rand(y, x);
 }
 
-/* the number of decimal digits of y, 0 for 0 */
-static int digits(int64_t y) {
-  int d = 0;
-  for (; y; y /= 10) d++;
-  return d;
-}
-
 /* a biased exponent of a result near underflow or overflow */
 static int edge_exp(void) {
   return coin() ? between(-20, 4) : between(250, 258);
@@ -255,8 +252,8 @@ static int e_rand(int b) {
   switch (below(4)) {
   case 0: return between(-40, 40);
   case 1: return edge_exp() - b;
-  case 2: return between(-30000, 30000);
-  default: return coin() ? 30000 : -30000;
+  case 2: return e_any();
+  default: return coin() ? E_MAX : -E_MAX;
   }
 }
 
@@ -289,8 +286,11 @@ static const struct {
   {"exp", da_exp, ref_da_exp},
   {"exp10m1", da_exp10m1, ref_da_exp10m1},
   {"expm1", da_expm1, ref_da_expm1},
+  {"log", da_log, ref_da_log},
+  {"log1p", da_log1p, ref_da_log1p},
   {"log10", da_log10, ref_da_log10},
   {"log10p1", da_log10p1, ref_da_log10p1},
+  {"cbrt", da_cbrt, ref_da_cbrt},
 };
 
 typedef da binary_fn(da, da);
@@ -439,6 +439,36 @@ static void test_mul_int64(long n) {
     if (likely(got.r == want.r)) continue;
     operands("mul_int64", &x, 1);
     printf("  y %" PRId64 ", e %d\n", y, e);
+    results(got, want);
+  }
+}
+
+/* the same for an unsigned y: any width up to 64 bits, 20 digits
+   past 10^19, and the ends of the range */
+static void test_mul_uint64(long n) {
+  for (long i = 0; i < n; i++) {
+    da x = coin() ? da_rand() : finite_rand();
+    uint64_t y;
+    switch (below(4)) {
+    case 0: y = rnd_shr((int)below(64)); break;
+    case 1: y = below(1000); break;
+    case 2: /* a power of ten times a few digits */
+      y = below(19);
+      y *= da_powers[below(20)];
+      break;
+    default: {
+      static const uint64_t ys[] = {0, 1, SIGN - 1, SIGN, SIGN + 1,
+                                    UINT64_MAX};
+      y = ys[below(6)];
+      break;
+    }
+    }
+    int e = e_rand(expo(x) + udigits(y));
+    da got = da_mul_uint64(x, y, e), want = ref_da_mul_uint64(x, y, e);
+    checks++;
+    if (likely(got.r == want.r)) continue;
+    operands("mul_uint64", &x, 1);
+    printf("  y %" PRIu64 ", e %d\n", y, e);
     results(got, want);
   }
 }
@@ -801,6 +831,7 @@ int main(int argc, char **argv) {
   section("fma", test_fma, n);
   section("muldiv", test_muldiv, n);
   section("mul_int64", test_mul_int64, n);
+  section("mul_uint64", test_mul_uint64, n);
   section("mul_q64", test_mul_q64, n);
   section("scale", test_scale, n);
   section("quantize", test_quantize, n);

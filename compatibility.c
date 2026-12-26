@@ -118,14 +118,17 @@ da da_pow(da x, da y) {
   // a non-negative x, or a NaN, which da_powr returns
   if (!(x.r >> 63) || x.r << 1 > DA_R_INFINITY << 1)
     return da_powr(x, y);
-  da z = da_powr(da_abs(x), y);
   uint64_t ax = x.r & ~SIGN_MASK;
   uint64_t a = da_remainder(y, (da){DA_R(2, 0)}).r & ~SIGN_MASK;
-  if (a == ONE) return da_neg(z);
-  // an even y, an infinite or NaN one, or x = -0 or -inf, whose
-  // powers by a y that is no integer are those of |x|
-  if (a - 1 >= DA_R_INFINITY || ax - 1 >= DA_R_INFINITY - 1) return z;
-  return (da){DA_R_NAN};
+  // a finite nonzero x and a y that is no integer: decided before
+  // da_powr, whose rounding would raise the inexact flag
+  if (a != ONE && a - 1 < DA_R_INFINITY && ax - 1 < DA_R_INFINITY - 1)
+    return (da){DA_R_NAN};
+  // an odd y, and otherwise an even y, an infinite or NaN one, or
+  // x = -0 or -inf, whose powers by a y that is no integer are those
+  // of |x|
+  da z = da_powr(da_abs(x), y);
+  return a == ONE ? da_neg(z) : z;
 }
 
 /* FP(f), the function f of <math.h> for a binary_fp. POW, ERF,

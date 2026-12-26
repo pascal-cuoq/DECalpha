@@ -11,7 +11,7 @@ The command `make check` builds and runs four test programs:
     zeros, limits, subnormal results and flags of the inverse
     functions in radians, and output of `da_snprintf` and
     `da_to_string`. It needs nothing
-    beyond the library and `hyperbolic.c`.
+    beyond the library, `hyperbolic.c` and `compatibility.c`.
 
   - `test-random.c` checks the library against an oracle built on GMP
     rationals. It requires GMP. The command `./test-random seed count`
@@ -22,7 +22,7 @@ The command `make check` builds and runs four test programs:
     The oracle is a single function that rounds a rational to the
     nearest DEC α value, or to the nearest value of its square root,
     using nothing but the definition of the representation: a binary
-    search over the monotone encoding finds the two neighbors of the
+    search over the monotone encoding finds the two neighbours of the
     exact result, and a comparison with their midpoint decides, ties
     going to the even representation. Decoding the representation of
     +inf as `DECADE_LO` × 10^113 makes the overflow rule fall out of
@@ -39,13 +39,13 @@ The command `make check` builds and runs four test programs:
     the two values nudged slightly either way.
 
   - `test-math-random.c` measures the error of the functions of
-    `direct_deg.c`, `direct_rad.c`, `inv_trig.c` and
-    `log.c` against MPFR at 256 bits. It requires MPFR and GMP,
+    `direct_deg.c`, `direct_rad.c`, `inv_trig.c`, `log.c` and
+    `hyperbolic.c` against MPFR at 256 bits. It requires MPFR and GMP,
     and takes the arguments of `test-random`. It prints for each
     function the largest error it met and the argument that produced
-    it. Errors must stay within the bound that `dec-alpha.h` documents
-    for the function, and signs, zeros, infinities and NaNs must be
-    those of the exact result.
+    it. Errors must stay within the bound that `dec-alpha.h` or
+    `hyperbolic.h` documents for the function, and signs, zeros,
+    infinities and NaNs must be those of the exact result.
 
     Its last sections are for the two conversions of
     `compatibility.c`, `da_erf` and `da_tgamma`, which compute in
@@ -70,11 +70,11 @@ The command `make check` builds and runs four test programs:
     section, its angles and one call of `mpfr_sin_cos` per angle: the
     pair must be the sine and the cosine, with the flag of either. The
     arguments are uniform or drawn around the hard cases: multiples of
-    15 degrees, where the exact results are, neighbors of multiples of
+    15 degrees, where the exact results are, neighbours of multiples of
     45 degrees, small angles, zeros, subnormals and the tops of the
     decades below 0.07, any value, the values next to multiples of π/2
     at every magnitude and the closest approaches of section "The
-    reduction of radians" of `MATH.md`, with their neighbors, for
+    reduction of radians" of `MATH.md`, with their neighbours, for
     `da_sin`, `da_cos` and `da_tan`, on which `da_sin_medrange`,
     `da_cos_medrange` and `da_tan_medrange` must return their results
     bit for bit, with their flag, below 400.32, and NaN without the
@@ -85,16 +85,16 @@ The command `make check` builds and runs four test programs:
     x takes over, and to -17 for `da_exp10m1`, x next to 0, to
     ±4.0032e-18, up to which the result is x, to ±1/16, where the same
     kernel takes over, to -37.5345, where the result starts to round
-    to -1, and to -39 for `da_expm1`, powers of ten and neighbors of 1
+    to -1, and to -39 for `da_expm1`, powers of ten and neighbours of 1
     for `da_log10`, the x of `da_log10p1` whose 1 + x is a power of
     ten, or next to 1 or to 0, down to the subnormals, or at the ends
     of the zone around 1, results at the top of a decade for
     `da_degrees_of_radians`, `da_radians_of_degrees` and
-    `da_ln_of_log10`, and subnormal ones for the second, neighbors of
+    `da_ln_of_log10`, and subnormal ones for the second, neighbours of
     ±1, ±0.5 and 1/√2 for `da_asind` and `da_acosd`, and of the x
     where the table of the arctangent takes over, the same for
     `da_asin` and `da_acos`, and for `da_atan` any value, zeros,
-    subnormals, x from 1e-4 to 1e4, and neighbors of 9/128 and its
+    subnormals, x from 1e-4 to 1e4, and neighbours of 9/128 and its
     inverse, of 1 and of the tangents of 0.040032 and 0.40032, where
     the decade of the result changes. `da_compound` has a
     section of its own, whose arguments are pairs: rates with six
@@ -114,7 +114,7 @@ The command `make check` builds and runs four test programs:
     log10 x and its power of ten, and tells an exact result from the
     root of x that the denominator of y asks for, which must be
     rational, and its power as for `da_compound`.
-    
+
     `da_rootn` shares the section of `da_compound`, with arguments of
     its own: any x with |n| up to 12, n = -1, where the error of the
     logarithm weighs the most, x next to 1 with any n, subnormal x,
@@ -157,16 +157,15 @@ The command `make check` builds and runs four test programs:
     one.
 
   - `test-asm.c` checks `x86-64.S` against the C it replaces. That C
-    stays in the objects of the build with the inexact flag, which
-    the Makefile copies with `objcopy --redefine-syms` into `ref-*.o`,
-    every global name, defined or referenced, prefixed by `ref_`: both
-    versions link into one program, and the C calls only the C. Every
-    function of `x86-64.S`, the two rounding functions of
-    `internal.h` it defines included, and every function of
-    `direct_deg.c`, `inv_trig.c` and `log.c`, which call it,
-    must return the result of the C bit for bit, NaN payloads and
-    signs of zero included, `strtoda` the same end pointer and
-    `da_to_string` the same bytes.
+    stays in the build with the inexact flag, which the Makefile
+    compiles again into `ref-*.o` with `-include ref.h`, a generated
+    header whose macros prefix every global name of the library by
+    `ref_`: both versions link into one program, and the C calls only
+    the C. Every function of `x86-64.S`, those that only `internal.h`
+    declares included, and every function of `direct_deg.c`,
+    `inv_trig.c` and `log.c`, which call it, must return the result
+    of the C bit for bit, NaN payloads and signs of zero included,
+    `strtoda` the same end pointer and `da_to_string` the same bytes.
     The flag is not compared: the assembly never touches it. With no
     arithmetic of its own, the test runs 200000 iterations per section
     by default in about a second. Its operands are those of
@@ -195,27 +194,20 @@ and `da_round_any_exp`.
 `da_round` is a common tail for the other three. It takes a 128-bit
 numerator, a divisor, and a biased exponent. The quotient must already
 sit in a decade, or below the first decade when the exponent is zero.
-It does one 128/64 division[^div], decides on the remainder with ties
+It does one 128/64 division, decides on the remainder with ties
 to even, handles the seven holes at the top of the decade by choosing
 between the top value and the next decade's bottom one, and lets
 `da_wrap` turn an exponent past the limit into infinity. It does no
 power-of-ten scaling. The three other functions, plus
 `da_of_uint64_and_biased_exp`, end by calling it, except where they
 settle the result on their own as exact or as zero. Square root and
-quantization do not use it: their rounding has no division to share,
+quantisation do not use it: their rounding has no division to share,
 and each decides inline.
 
 All of them, `da_wrap` included, also take the sign of the result,
 which they put on every value they return, zero and infinity
 included. An operation can then end with a jump to one of them
 rather than with a call followed by its own `or` of the sign.
-
-[^div]: I have not managed to make either GCC or Clang emit the
-straight processor instruction when the target processor has it. This
-and a couple of other annoyances could be fixed by making an x86-64
-assembly version of the library, but to be fair, this would only save
-a few cycles. One reason to write this library in C was that C seemed
-a good match for it, and it has been, mostly.
 
 Each front-end for `da_round` matches what its callers already know
 about where the exact result lies, so that each operation only pays
@@ -262,13 +254,14 @@ for the scaling it needs.
     first, a high word holding 10^19 once at most, and the quotient,
     with its low bit set when the remainder is not zero, by the
     rest, 10^2 or more, which the round to odd needs to give the
-    nearest. Its exponent floor of -34 comes from the fma alignment:
-    an addend scaled up by 10^33 to meet the product of two
-    subnormals, then by 10 more to make room for the sticky digit.
+    nearest. `da_fma` passes exponents down to -34 for a sum, an
+    addend being scaled up by 10^33 to meet the product of two
+    subnormals, then by 10 more to make room for the sticky digit, and
+    down to -142 for a product alone, the addend being zero.
     `strtoda`, which clamps its decimal exponent to ±300, passes
     exponents down to -159, and the two products and the `_and_exp`
-    conversions down to about -30000, but the underflow test turns
-    everything below -35 into zero before the exponent is used.
+    conversions down to about -2^29, but the underflow test turns
+    everything below -38 into zero before the exponent is used.
 
   - `da_of_uint64_and_biased_exp`, declared in `internal.h`, is
     effectively a fourth front-end for `da_round`. It is the fast path
@@ -278,7 +271,7 @@ for the scaling it needs.
     `da_round_wide` instead. It is also used as the last step of
     subtractions with cancellation, a situation where no rounding is
     necessary but the integer can be arbitrarily small and has to be
-    lifted by many powers of ten in order to create a normalized
+    lifted by many powers of ten in order to create a normalised
     representation. The power of ten needed is approximated from the bit
     width of the integer, using 1233/4096 as an approximation of
     log10(2), followed by an optional last multiplication by 10 if the

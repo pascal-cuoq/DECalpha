@@ -21,12 +21,13 @@ extern "C" {
    result is the da nearest the exact product, infinite or zero when
    out of range. The time grows as the square of |n|: 2^n takes no
    division up to n = 72, 33 at 450 and 127 from 900 on, where every
-   x overflows, and 2^-n 4 multiplications up to n = 100, 37 at 450
-   and 121 from 900 on, where every x underflows. DEC α's own
-   scalings are da_twice, da_half, da_scaleup and da_scaledown. */
+   x overflows, and 2^-n 3 multiplications up to n = 100, 36 at 450
+   and 120 from 900 on, where every x underflows, or up to 16 more for
+   a subnormal x. DEC α's own scalings are da_twice, da_half,
+   da_scaleup and da_scaledown. */
 da da_ldexp(da x, int n);
 
-/* The next da after x toward y, C's nextafter: da_succ(x) or
+/* The next da after x towards y, C's nextafter: da_succ(x) or
    da_pred(x), or y when x equals y, so that a zero gets the sign of
    y. */
 da da_nextafter(da x, da y);
