@@ -1,4 +1,4 @@
-This is DEC α version 1.0, the "Dec 2026" release.
+This is DEC α version 1.0, the "Dec 26, 26" release.
 
 DEC α is a new 64-bit decimal floating-point format, and a C11 library to
 manipulate this format.
