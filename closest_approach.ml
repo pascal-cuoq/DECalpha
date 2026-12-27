@@ -1,6 +1,5 @@
 (* closest_approach.ml: the closest approach of a da to a multiple of
    90 degrees, for the reduction of the radian trig functions
-   (decimal_Payne_Hanek.txt, section 3):
 
      ocamlfind ocamlopt -package zarith -linkpkg closest_approach.ml \
        -o closest_approach
