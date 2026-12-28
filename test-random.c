@@ -1216,6 +1216,58 @@ static void test_mul_uint64(long n) {
   }
 }
 
+/* x K' 10^e for the constant of p, ties away from zero, which
+   nearest() has rounded to even. The flag is raised for every finite
+   nonzero x, as the library does. */
+static da o_mul_prepared(da dx, int e, prepared p) {
+  uint64_t x = dx.r;
+  if (is_nan(x) || is_inf(x) || mag(x) == 0) return dx;
+  mpz_t n;
+  mpq_t q, t;
+  mpz_init(n);
+  mpq_inits(q, t, NULL);
+  if (e > 400) e = 400;
+  if (e < -400) e = -400;
+  set_u64(n, p.c);
+  mpz_mul_ui(n, n, p.w);
+  set_q(t, n, e);
+  mpq_div_2exp(t, t, 64 + p.s);
+  q_of(q, mag(x));
+  mpq_mul(q, q, t);
+  long before = ties;
+  uint64_t r = nearest(q, 0);
+  if (ties > before) {
+    q_of(t, r);
+    if (mpq_cmp(t, q) < 0) r++;
+  }
+  o_inexact = 1;
+  mpz_clear(n);
+  mpq_clears(q, t, NULL);
+  return signed_da(r, (x & SIGN) != 0);
+}
+
+/* da_mul_q64_prepared for constants at random: any x, those of
+   prepared_operand, and results next to the ends of the range. A
+   failure shows c and ts as y and z. */
+static void test_mul_q64_prepared(long n) {
+  for (long i = 0; i < n; i++) {
+    prepared p = prepared_rand();
+    int b = exp_rand(), e;
+    da x = prepared_operand(p, b);
+    switch (i % 4) {
+    case 0: x = da_rand(); e = between(-60, 60); break;
+    case 1: e = between(-20, 4) - expo(x); break;
+    case 2: e = between(250, 258) - expo(x); break;
+    default: e = i % 32 == 3 ? between(-(1 << 23), (1 << 23) - 1)
+                             : between(0, 254) - expo(x);
+    }
+    int ew = e * 256 + (int)p.w;
+    ROUNDING(check3("mul_q64_prepared", x, (da){p.c}, (da){p.ts},
+                    da_mul_q64_prepared(x, ew, p.c, p.ts),
+                    o_mul_prepared(x, e, p)));
+  }
+}
+
 /* 2x against x * 2 from the exact rational: any x, 2 sd around
    DECADE_HI, its gap and the gap's midpoint, and at exp 254, where
    past the midpoint 2x overflows */
@@ -2335,6 +2387,7 @@ int main(int argc, char **argv) {
   section("fma", test_fma, n);
   section("mul_int64", test_mul_int64, n);
   section("mul_uint64", test_mul_uint64, n);
+  section("mul_q64_prepared", test_mul_q64_prepared, n);
   section("twice", test_twice, n);
   section("half", test_half, n);
   section("scale", test_scale, n);

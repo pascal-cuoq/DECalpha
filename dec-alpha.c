@@ -700,74 +700,48 @@ da da_mul_int64(da dx, int64_t y, int e) {
   return da_mul_magnitude(dx, my, (uint64_t)y, e);
 }
 
-/* x times the constant K = c × 2^-(56+t) × 10^e, c being a Q64 fraction
-   from ½ to 1 with its top bit set, and t from 0 to 3.
+/* x times the constant K = c × w × 2^-(64+s) × 10^e, K' = K × 10^-e
+   being from 1/10 to 1. dec-alpha.h has the contract, and
+   prepare_constant.c computes the arguments.
 
-   The significand sd of x is in a decade, after the normalisation of
-   a subnormal x, and below 2^56, so that sd × 2^8 fits in 64 bits.
-   The high half hi of its product by c is sd × K × 10^-e × 2^t, from
-   128 × DECADE_LO to 2560 × DECADE_LO, below 2^64, and hi / 2^t has 1
-   to 3 digits more than a decade, j, known from two compares and no
-   decade lookup: da_round divides hi by p = 2^t × 10^j, and da_wrap
-   catches an overflow. The low half is dropped first. Here theory
-   calls for "rounding to odd" by setting bit 0 of hi when the low
-   half is not zero, which makes the double rounding exact, as the
-   midpoints of the second, the odd multiples of p / 2, are even,
-   t + j being at least 2. This implementation instead sets bit 0
-   without a test, with the same result when c is not a multiple of
-   128, 160 or 200, as 98.4% of values are not: the low half is
-   zero only when 2^64 divides sd × 2^8 × c, that is for an sd
-   multiple of 2^(56-k), k being v2(c), and hi is then exact:
-   s × (c >> k), s being sd / 2^(56-k), at most 0.56 × 2^k. Setting its
-   bit 0 changes the result only if hi is even and hi × 5^t on a
-   rounding boundary, a multiple of 10^J / 2, J being t + j for a
-   normal result and more for a subnormal one: then 2^(t+j-1) and 5^j
-   divide hi, so that v2(s) is at least max(1, t + j - 1) and
-   v5(s) + v5(c) at least j, j being at least 2 when t is 0, as hi is
-   then at least 128 × DECADE_LO. A search over the few s and t finds
-   no such case for k up to 2, k up to 4 with c not a multiple of 25,
-   and k up to 6 with c not a multiple of 5: c not a multiple of 128,
-   160 or 200. No product is exact either: an exact hi on a multiple
-   of 10^J is excluded the same way, an odd one has 18 digits or more,
-   and when the low half is not zero, x × K is an odd integer of 19
-   digits or more, sd × c × 5^(56+t) / 2^v2(sd × c), times a power of ten.
+   No division: the threshold S that ts holds tells the decade of the
+   product before the multiplication. From S on, sd × K' is in a
+   decade, and below S, 10 × sd × K' is: w is multiplied by 10 there,
+   the exponent decreasing. ts holds S - 1, so that comparing sd with
+   S needs no mask: whatever s is, from 1, the bits above it decide.
 
-   For a c that is such a multiple, the cases that the search finds
-   are the only ones to differ: hi, exact and even, is either a
-   midpoint, which bit 0 sends away from zero instead of to even, or
-   a multiple of 10^J, which still rounds to itself. The inexact flag
-   is thus raised for every c and every sd, wrongly in that last case
-   only. dec-alpha.h tells when such a c is worth keeping.
+   sd × w or sd × 10 w fits in 64 bits, and hi, the high half of its
+   product by c, is the product by K' × 2^s truncated. Adding half of
+   2^s and shifting rounds it to nearest, ties away from zero, exactly:
+   the low half can't change on which side of a midpoint, an
+   integer, the product is. The quotient is below DECADE_HI + 4, by
+   the choice of S, and those in the hole above DECADE_HI round to it.
 
-   K being positive, zero, the infinities and NaN are returned as they
-   are, by a single test. A result that may be subnormal, its exponent
-   being negative, goes to da_round_wide as hi × 5^t, that is
-   hi / 2^t × 10^t, odd, in a decade 2 or more: its divisor 10^j has
-   even midpoints as well. */
-/*@
-  requires -(1 << 29) <= e <= 1 << 29;
-  requires 0 <= t <= 3;
-  requires 0x8000000000000000 <= c;
-  behavior nearest:
-    assumes c % 128 != 0 && c % 160 != 0 && c % 200 != 0;
-  behavior ties_away:
-    assumes c % 128 == 0 || c % 160 == 0 || c % 200 == 0;
-  complete behaviors;
-  disjoint behaviors;
-*/
-da da_mul_q64(da dx, int e, int t, uint64_t c) {
+   A tie means that 2^(63+s) divides the product by c of a factor below
+   2^64, which takes an even c.
+
+   A result that may be subnormal, its exponent being negative, goes to
+   da_round_wide as hi × 5^s, that is hi / 2^s × 10^s, with bit 0 of hi
+   set, for the low half: at least s + 1 digits are dropped there, so
+   that hi is even on a midpoint, which this moves away from zero. */
+da da_mul_q64_prepared(da dx, int ew, uint64_t c, uint64_t ts) {
   uint64_t x = dx.r, posx = x & ~SIGN_MASK, sign = x & SIGN_MASK;
   if (posx - 1 >= DA_R_INFINITY - 1) return dx;
   da_parts xp = da_split(posx);
-  uint64_t sd = xp.sd;
-  int exp = xp.exp + e;
+  uint64_t sd = xp.sd, w = (uint8_t)ew;
+  int exp = xp.exp + (ew >> 8), s = ts & 63;
   for (; sd < DECADE_LO; exp--) sd *= 10; // a subnormal x
-  uint64_t hi = (uint64_t)((ulll)(sd << 8) * c >> 64) | 1;
+  if (sd - DECADE_LO << 9 < ts) { // sd < S
+    w *= 10;
+    exp--;
+  }
+  uint64_t hi = (uint64_t)((ulll)(sd * w) * c >> 64);
   if (exp < 0)
-    return da_round_wide((ulll)hi * (da_powers[t] >> t), exp - t, sign);
-  uint64_t h = hi >> t;
-  int j = 1 + (h >= DECADE_LO * 100) + (h >= DECADE_LO * 1000);
-  return da_round(hi, da_powers[j] << t, exp + j, sign);
+    return da_round_wide((ulll)(hi | 1) * (da_powers[s] >> s), exp - s,
+                         sign);
+  INEXACT(1);
+  uint64_t q = hi + (UINT64_C(1) << s - 1) >> s;
+  return da_wrap(q < DECADE_HI ? q : DECADE_HI, exp, sign);
 }
 
 /* 2x. 2 sd fits in the decade of sd or reaches the one above, in

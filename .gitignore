@@ -76,6 +76,7 @@ ref.h
 gen_trig
 gen_log
 gen_root
+prepare_constant
 
 # Claude Code project instructions, kept local
 CLAUDE.md

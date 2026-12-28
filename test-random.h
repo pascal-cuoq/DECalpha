@@ -1,7 +1,8 @@
-/* What the random tests, test-random.c, test-math-random.c and
-   test-asm.c, share: the layout of the representation, its decoding
-   into GMP integers and rationals, the random generator with the
-   operands it builds without an oracle, and the start of main. */
+/* What the random tests, test-random.c, test-math-random.c,
+   test-asm.c and the self-test of prepare_constant.c, share: the
+   layout of the representation, its decoding into GMP integers and
+   rationals, the random generator with the operands it builds without
+   an oracle, and the start of main. */
 #ifndef TEST_RANDOM_H
 #define TEST_RANDOM_H
 
@@ -323,6 +324,68 @@ static inline void random_numeral(char *buf) {
     p += sprintf(p, "%c%s%d", c, e >= 0 && coin() ? "+" : "", e);
   }
   *p = 0;
+}
+
+/* The arguments of da_mul_q64_prepared but for x and e, for a constant
+   at random, K' = c w 2^-(64+s) being from 1/10 to 1: any c, one in
+   four with trailing zeros, which ties need, and any s and w that
+   the contract allows, rather than the closest to some constant */
+typedef struct {
+  int s;
+  unsigned w;
+  uint64_t c, below; /* S - 1 */
+  uint64_t ts;
+} prepared;
+
+static inline prepared prepared_rand(void) {
+  prepared p;
+  mpz_t k, t;
+  mpz_inits(k, t, NULL);
+  do {
+    p.s = between(1, 8);
+    p.w = 1 + (unsigned)below(255);
+    p.c = rnd() | SIGN;
+    if (below(4) == 0) p.c &= ~UINT64_C(0) << between(1, 63);
+    /* k = 10 K' 2^(64+s), 0 when K' is under 1/10 */
+    set_u64(k, p.c);
+    mpz_mul_ui(k, k, 10 * p.w);
+    mpz_fdiv_q_2exp(t, k, 64 + p.s);
+    if (mpz_sgn(t) == 0) continue;
+    /* S - 1, the last significand with a product by 10 K' below
+       HI + 4 */
+    set_u64(t, HI + 4);
+    mpz_mul_2exp(t, t, 64 + p.s);
+    mpz_sub_ui(t, t, 1);
+    mpz_fdiv_q(t, t, k);
+    p.below = mpz_cmp_ui(t, HI) < 0 ? mpz_get_ui(t) : HI;
+    if (p.below >= LO && p.below <= UINT64_MAX / (10 * p.w)) break;
+  } while (1);
+  mpz_clears(k, t, NULL);
+  p.ts = (p.below - LO) << 9 | (uint64_t)p.s;
+  return p;
+}
+
+/* a finite nonzero x to multiply by it, of biased exponent e when
+   normal: any significand, one next to S, one whose product may be a
+   tie, being a multiple of the power of 2 that c and w lack, or a
+   subnormal x */
+static inline da prepared_operand(prepared p, int e) {
+  uint64_t sd = sd_rand();
+  switch (below(8)) {
+  case 0: case 1: sd = p.below + below(4) - 1; break;
+  case 2: case 3: {
+    int t = 63 + p.s - (int)below(3);
+    for (uint64_t c = p.c; !(c & 1); c >>= 1) t--;
+    for (unsigned w = p.w; !(w & 1); w >>= 1) t--;
+    if (t >= 0 && t <= 55) sd = (sd >> t | 1) << t;
+    break;
+  }
+  case 4: return either_sign((da){1 + below(LO - 1)});
+  case 5: sd = sd_edge(); break;
+  default: break;
+  }
+  if (sd < LO || sd > HI) sd = sd_rand();
+  return either_sign(enc(sd, e));
 }
 
 /* The start of main, for the usage [seed] [count]: seeds the generator,

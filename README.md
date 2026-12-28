@@ -179,11 +179,11 @@ range.
 
 All operations return the representable value nearest to the exact
 result, with ties going to the even representation, but for
-`da_mul_q64`, the product by a constant prepared in binary, whose ties,
-which only some constants have, go away from zero. Since `DECADE_LO` is
-odd, the parity of a representation is that of its significand, and this
-holds across decade boundaries as well: on the midpoint between
-`DECADE_HI` × 10^k and `DECADE_LO` × 10^(k+1), which is
+`da_mul_q64_prepared`, the product by a constant prepared in binary,
+whose ties, which only some constants have, go away from zero. Since
+`DECADE_LO` is odd, the parity of a representation is that of its
+significand, and this holds across decade boundaries as well: on the
+midpoint between `DECADE_HI` × 10^k and `DECADE_LO` × 10^(k+1), which is
 40031996687737746 × 10^k, the result is `DECADE_HI` × 10^k.
 
 The same rule decides overflow: a result rounds to infinity when it is
@@ -315,14 +315,14 @@ programs that need them need to link.
 
 `da_inexact` is IEEE 754's inexact flag as a sticky thread-local
 variable: the library raises it when a result differs from the exact
-one, the infinities of overflow and the zeros of underflow included,
-and never clears it. The exits of the accumulator also raise it when
-it has dropped nonzero digits that later terms cancelled exactly: the
-accumulator cannot tell, and stays marked inexact. `da_mul_q64` raises
-it for every finite nonzero x, exact products included. A flag left down
-still proves the result exact. A program that cares clears it before a
-computation and reads it after; one that does not can ignore it. A
-division by zero or an invalid operation leaves it alone, their
+one, the infinities of overflow and the zeros of underflow included, and
+never clears it. The exits of the accumulator also raise it when it has
+dropped nonzero digits that later terms cancelled exactly: the
+accumulator cannot tell, and stays marked inexact. `da_mul_q64_prepared`
+raises it for every finite nonzero x, exact products included. A flag
+left down still proves the result exact. A program that cares clears it
+before a computation and reads it after; one that does not can ignore
+it. A division by zero or an invalid operation leaves it alone, their
 infinity or NaN being the defined result, not a rounded one.
 
 Raising the flag is a compile-time option of the library, as two

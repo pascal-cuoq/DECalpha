@@ -221,12 +221,13 @@ int main(void)
   puts(" (the same by da_ln_of_log10)");
   da_print(da_log(da_of_uint64(100)));
   puts(" (ln 100 by da_log, rounded once)");
-  puts("\nProduct by a constant of 64 bits:");
+  puts("\nProduct by a prepared constant:");
   da seven = da_of_uint64(7);
   da_print(da_mul(seven, pi));
   puts(" (7*pi, with pi as a da, of 17 digits)");
-  da_print(da_mul_q64(seven, -1, 3, 0xfb53d14aa9c2f2c2));
-  puts(" (7*pi, with pi to 64 bits)");
+  da_print(da_mul_q64_prepared(seven, 1 * 256 + 111, 0xb97bf1d2eab2bf27,
+                               0x3e18d73d47ecf008));
+  puts(" (7*pi, with pi to 21 digits)");
   puts("21.99114857512855266... (7 pi)");
   da_print(da_degrees_of_radians(pi));
   puts(" (pi radians in degrees: such a product, by 180/pi)");

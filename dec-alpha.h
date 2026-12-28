@@ -6,9 +6,9 @@
    4.0032E128, with the signed zeros, the infinities and the NaNs of
    IEEE 754. The operations and the conversions return the value
    nearest to the exact result, ties to even, unless they take a
-   rounding mode, and but for da_mul_q64, whose ties go away from
-   zero; the functions of direct_deg.c, direct_rad.c, inv_trig.c and
-   log.c are within the bounds given with them.
+   rounding mode, and but for da_mul_q64_prepared, whose ties go away
+   from zero; the functions of direct_deg.c, direct_rad.c, inv_trig.c
+   and log.c are within the bounds given with them.
    An operation with NaN operands returns the first unchanged. Values
    are passed and returned by value, the only state is the inexact
    flag at the end, and only da_asprintf allocates. */
@@ -314,40 +314,41 @@ da da_mul_int64(da x, int64_t y, int e);
 /*@ requires -(1 << 29) <= e <= 1 << 29; */
 da da_mul_uint64(da x, uint64_t y, int e);
 
-/* x times K = c × 2^-(56+t) × 10^e, rounded once, K being a constant the
-   caller prepares: c from 2^63 to 2^64 - 1, t from 0 to 3, and e
-   from -2^29 to 2^29. To prepare K: pick e so that K 10^-e is from
-   16 to 256, t so that K 10^-e 2^t is from 128 to 256, and c as
-   K 10^-e 2^(56+t) rounded to an integer below 2^64. Zeros,
+/* x times a positive constant K, rounded once, sooner and with a
+   closer K than the functions above, for arguments ew, c and ts that
+   prepare_constant.c computes from K:
+
+     make prepare_constant
+     ./prepare_constant 3.14159265358979323846264338327950288/180
+
+   prints the call that multiplies by π / 180. The constant applied is
+   c × w × 2^-(64+s) × 10^e, and the result the da nearest the product
+   by it, ties, which only an even c can have, going away from zero.
+   The inexact flag is raised for every finite nonzero x. Zeros,
    infinities and NaN are returned as they are.
 
-   When c is not a multiple of 128, 160 or 200, the result is the da
-   nearest the product by that exact value of K, which is never a tie
-   and never exact. When it is one, the same holds except for the x
-   whose product is a tie, which goes away from zero, or exact, which
-   raises the inexact flag all the same: rightly, if by accident, when
-   K stands for an irrational constant. There are at most 2^(k-1) such
-   x in each decade, k being the number of trailing zero bits of c:
-   few for most c, but two x in three for K = 1.5.
+   ew is 256 e + w, w being from 1 to 255, and ts is
+   (S - 1 - DA_DECADE_LO) × 2^9 + s, s being from 1 to 8. K 10^-e is
+   from 1/10 to 1, and S is the least significand whose product by
+   10 K 10^-e is DA_DECADE_HI + 4 or more, in the next decade.
 
-   Such a c need not be avoided when K stands for an irrational
-   constant, d away from c in units of c, d being at most ½: the
-   result is then within ½ + d/230 ulp of the product by the
-   constant, ties included. When K is itself a da, such as 1.5, prefer
-   da_mul, whose ties go to even and which sets the inexact flag iff
-   the mathematical product is not representable as a da. */
+   When K is itself a da, such as 1.5, prefer da_mul, whose ties go to
+   even and which raises the flag for inexact products only. When K is
+   the quotient of two, some products may be ties: da_muldiv rounds
+   them to even. prepare_constant tells when either applies. */
 /*@
-  requires -(1 << 29) <= e <= 1 << 29;
-  requires 0 <= t <= 3;
+  requires 1 <= (ew & 255);
   requires 0x8000000000000000 <= c;
-  behavior nearest:
-    assumes c % 128 != 0 && c % 160 != 0 && c % 200 != 0;
-  behavior ties_away:
-    assumes c % 128 == 0 || c % 160 == 0 || c % 200 == 0;
-  complete behaviors;
-  disjoint behaviors;
+  requires 1 <= ts % 512 <= 8;
+  requires \let s = ts % 512; \let w = ew & 255;
+    \let below = DA_DECADE_LO + ts / 512; // S - 1
+    1 << (65 + s) <= 10 * w * (2 * c + 1)
+    && 10 * w * below < 1 << 64
+    && 10 * w * below * c < (DA_DECADE_HI + 4) << (64 + s)
+    && (below == DA_DECADE_HI
+        || (DA_DECADE_HI + 4) << (64 + s) <= 10 * w * (below + 1) * c);
 */
-da da_mul_q64(da x, int e, int t, uint64_t c);
+da da_mul_q64_prepared(da x, int ew, uint64_t c, uint64_t ts);
 
 /* 2x, as da_add(x, x) gives it, sooner: rounded once, infinite when
    too large, and x itself when zero, infinite or NaN. */

@@ -914,13 +914,12 @@ da da_log(da dx) {
 }
 
 #ifndef X86_64_ASM // x86-64.S
-/* x times ln 10: the constant is 2.302585092994045684, 7.8e-21 below
-   ln 10 in relative terms, 0.0003 ULP of a result at the top of a
-   decade and less elsewhere. It is also 4 times an integer above
-   DECADE_HI with no factor 2 or 5, so the product by any nonzero
-   finite da conveniently raises the inexact flag. */
+/* x times ln 10, by prepare_constant.c's constant, 1.5e-21 above
+   ln 10 in relative terms, which causes an error before rounding of
+   0.00006 ULP at most. */
 da da_ln_of_log10(da x) {
-  return da_mul_int64(x, 2302585092994045684, -18);
+  return da_mul_q64_prepared(x, 1 * 256 + 93, 0xa242acb89d14024d,
+                             0x5f1694cfc94f5c08);
 }
 #endif
 

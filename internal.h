@@ -127,8 +127,8 @@ da da_of_uint64_and_biased_exp(uint64_t i, int exp, uint64_t sign);
 /* The closest DEC α value to m * 10^(exp-142) for any m and any exp
    from -2^30 to 2^30, infinite or zero when out of range, with the
    sign given, also for m = 0: the rounding of da_mul_int64, of
-   da_mul_q64 for a negative exponent, and of da_of_acc. Defined in
-   dec-alpha.c, or in x86-64.S on x86-64. */
+   da_mul_q64_prepared for a negative exponent, and of da_of_acc.
+   Defined in dec-alpha.c, or in x86-64.S on x86-64. */
 /*@ requires -(1 << 30) <= exp <= 1 << 30; */
 da da_round_wide(ulll m, int exp, uint64_t sign);
 

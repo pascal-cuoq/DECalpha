@@ -34,6 +34,145 @@ work avoided compared to separate multiplication and division, but
 the work avoided is the step that rounded the intermediate result:
 with `muldiv`, there is none to round.
 
+## Multiplication by a non-decimal number
+
+If you have read TUTORIAL.md, you have realized that 2 / 3 is not
+representable exactly as a DEC α number, and that the closest DEC α
+approximation, when multiplied by 3.0, does not give 2.0.
+
+And if you have read the section about `da_muldiv` above, you have
+realized that a workaround for multiplying an arbitrary DEC α number
+`x` by 2/3 is `da_muldiv(x, (da){DA_R(2, 0)}, (da){DA_R(3, 0)})`. This
+gives the closest DEC α number to the mathematical product
+of `x` by 2/3, for instance 2.0 for 3.0.
+
+There exists a faster way to multiply arbitrary DEC α numbers by
+non-decimal compile-time constants. The function `da_mul_q64_prepared`
+can be used to compute such a product very fast and nearly correctly
+rounded. As much of the computation as possible is made in advance
+based on the fact that one multiplicand is known at compile-time,
+which makes it fast.
+
+The arguments that describe the constant are computed by the program
+`prepare_constant.c`, which needs GMP. It accepts quotients, so that
+2/3 does not have to be rounded first:
+
+    $ make prepare_constant
+    $ ./prepare_constant 2/3
+    /* K = 2/3
+       The constant applied is 2.1e-22 below K in relative terms. */
+    da_mul_q64_prepared(x, 0 * 256 + 91, 0xf00f00f00f00f00f,
+                        0x0e38e38e38e38c07)
+    2/3: all normal products are correctly rounded. The inexact flag
+        is raised for exact ones too.
+
+The two lines after the comment are the C expression that multiplies
+`x` by 2/3. It is 2 when `x` is 3. What follows them is printed on
+stderr, for constants that are not irrational: it tells whether
+`da_mul_q64_prepared` is a good choice for this one, as explained at
+the end of this section.
+
+The function rounds only once, the product of `x` by the constant
+applied. That constant not being exactly 2/3 moves the product by at
+most 2.1e-22 × `DECADE_HI`, or 0.0000085 unit in the last place, before
+it is rounded. This can only change the result when the product by 2/3
+is that close to the midpoint between two DEC α numbers, and it never
+is: in units of the last place of the result, it is a multiple of 1/3,
+at least 1/6 away from the midpoints inside a decade, and 1/15 away
+from the one between two decades. All the products by 2/3 are therefore
+correctly rounded, and within 1/3 unit in the last place of the
+mathematical result.
+
+With GMP as oracle, on 10^9 finite nonzero DEC α numbers chosen
+uniformly among the representations:
+
+| 2/3 of `x` computed as               | largest error | misrounded |
+|--------------------------------------|---------------|------------|
+| `da_mul_q64_prepared(x, …)`          | 0.3333 ULP    | none       |
+| `da_muldiv(x, 2, 3)`                 | 0.3333 ULP    | none       |
+| `da_mul(x, y)`, y = 2/3 rounded      | 2.3333 ULP    | 74%        |
+
+Not all constants are this favourable. The products by an irrational
+constant come arbitrarily close to midpoints, and the proportion of
+them that are misrounded is about the average error before rounding, in
+ULP. An irrational constant is given to `prepare_constant` with 25
+digits or more, here for π/180:
+
+    $ ./prepare_constant 3.14159265358979323846264338327950288/180
+    /* K = 3.14159265358979323846264338327950288/180
+       The constant applied is 7.5e-22 below K in relative terms. */
+    da_mul_q64_prepared(x, -1 * 256 + 17, 0xa8356b9d63e5dd09,
+                        0x8687bc51dc7cfa06)
+
+The same measurement, on 10^9 `x` with a normal result, finds errors up
+to 0.50003 ULP and 0.0011% of results not correctly rounded, or one in
+88000.
+
+`da_mul_q64_prepared` is twice as fast as the alternatives.
+In core cycles per call on a Xeon Gold 6312U (Ice Lake), with the
+functions of `x86-64.S`, the call and the loop around it included, for
+`x` with random significands:
+
+| Computation                      | independent calls | dependent calls |
+|----------------------------------|-------------------|-----------------|
+| 2/3, `da_mul_q64_prepared`       | 10                | 18              |
+| 2/3, `da_mul` by 2/3 rounded     | 22                | 40              |
+| 2/3, `da_muldiv(x, 2, 3)`        | 26                | 40              |
+| π/180, `da_mul_q64_prepared`     | 10                | 18              |
+| π/180, `da_mul` by π/180 rounded | 32                | 46              |
+| π/180, `da_muldiv(x, p, q)`      | 37                | 46              |
+
+Dependent calls each wait for the result of the previous one. The
+prepared product has no division, and takes the same time whatever the
+decade of the result. The other two do divide, and have a branch on
+that decade, which is harder to predict for π/180 than for 2/3.
+
+In the last line, p / q is the fraction closest to π/180 whose two
+terms are DEC α numbers, 7.8e-34 below it in relative terms:
+
+    da_muldiv(x, (da){DA_R(15487754523466091, 0)},
+              (da){DA_R(8873829683292565, 2)})
+
+This is the most accurate of the three: no significand of `x` gives an
+incorrectly rounded normal result, whereas `da_mul` misrounds 20% of
+them, with errors up to 1.03 ULP, and `da_mul_q64_prepared` 0.0011%,
+with errors up to 0.50003 ULP.
+
+`da_mul_q64_prepared` is intended for irrational constants, and two of
+its choices reflect this. It raises the inexact flag for every finite
+nonzero `x`, since the product by an irrational constant is never
+exact. And it makes no effort to round ties to even, since such a
+product is never a tie either.
+
+A rational constant can have products that are ties. The error of the
+constant applied then decides which way they go: with 5/6, 16% of the
+products are ties, and half of these are misrounded. What matters is
+the denominator of the constant once multiplied by the power of ten
+that takes it between 1/10 and 1, and reduced. When it is even, there
+are ties, unless it is too large for any significand to reach one. The
+denominator of 5/3 is odd, but 5/3 is 10 × 1/6: the products that move
+up a decade are significands multiplied by 1/6, 7.4% of all products
+are ties, and 3.7% are misrounded.
+
+When that denominator is odd, as for 2/3, 5/9 or 10/7, no product is a
+tie inside a decade. The only one possible is the midpoint between two
+decades, 40031996687737746, for one significand and few constants,
+such as 61/65.
+
+For the quotients that have ties, `da_muldiv` rounds them to even, and
+`prepare_constant` prints the call. It does so too when the
+denominator is so large, as for 1/1234567, that the error of the
+constant applied might change the rounding of a product that is not a
+tie.
+
+For a constant that is itself a DEC α number, such as 1.5, prefer
+`da_mul`, which rounds ties to even and raises the inexact flag only
+when the product is inexact. For an integer below 2^64 times a power
+of ten, `da_mul_uint64` is correctly rounded. `prepare_constant`
+recognises both. This also catches an irrational constant given with
+too few digits: 3.14159 is a DEC α number, and it is not close
+enough to π for what `da_mul_q64_prepared` is intended for.
+
 ## Code generation for maths functions
 
 The constants and tables of `direct_deg.c`, `direct_rad.c`,
@@ -48,6 +187,13 @@ file, from the line `Generated by` to the end of the last table. A
 third program, `gen_root.c`, built by `make gen_root`, prints the two
 tables of the seed of `da_root`, as the arrays of `dec-alpha.c` and as
 the lines of `x86-64.S`.
+
+`prepare_constant.c`, built by `make prepare_constant`, needs GMP only.
+It computes the arguments of `da_mul_q64_prepared` from the
+constant to multiply by, as for `da_degrees_of_radians` in
+`direct_deg.c` and e^0.7 / 2 in `hyperbolic.c`. Of the 255 multipliers w
+that it can combine with a word of 64 bits, it takes the one whose
+product comes closest to the constant.
 
 The kernels truncate their products, so the error of a result before
 its rounding is not centred on zero; a constant moved by a
@@ -826,7 +972,7 @@ with the results returned, end the cases of `test-fixed.c`.
     3.25005, 3.15983, 3.24926 and 3.24010.
 
   - `da_cosh`, 11 billion, drawn in the 10^15 and the 10^13
-    representations below 2.0643: 1.53584 and 1.53673.
+    representations below 2.0643: 1.53641 and 1.53673.
 
   - `da_tanh`, 25.2 billion, drawn in the 10^14 and the 10^12
     representations below each of the nine arguments whose result is
@@ -849,4 +995,4 @@ with the results returned, end the cases of `test-fixed.c`.
 
   - `da_atanh`, 14 billion: 8 billion drawn from 0.6022 to 0.9993,
     and 2 billion in each of the windows next to 9.2177e-5,
-    9.2177e-4 and 9.2177e-3: 1.70843, 1.70796, 1.70816 and 1.70720.
+    9.2177e-4 and 9.2177e-3: 1.70843, 1.70796, 1.70816 and 1.70831.

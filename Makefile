@@ -220,8 +220,16 @@ gen_trig gen_log: gen_approx.h
 gen_root: gen_root.c
 	$(CC) $(CFLAGS) -o $@ $^ -lmpfr -lgmp -lm
 
+# The arguments of da_mul_q64_prepared for the constants on its command
+# line, which programs that use the library may need too. It links with
+# the library only to check itself, by ./prepare_constant test.
+prepare_constant: prepare_constant.o libdec-alpha.a
+	$(CC) $(CFLAGS) -o $@ $^ -lgmp
+
+prepare_constant.o: dec-alpha.h test-random.h
+
 .PHONY: check clean install uninstall macOS-asm
-check: $(TESTS) demo-cpp $(CPP_TESTS)
+check: $(TESTS) prepare_constant demo-cpp $(CPP_TESTS)
 	./test-fixed
 	./test-fixed-inexact
 	./test-fixed print > print.out
@@ -231,6 +239,7 @@ check: $(TESTS) demo-cpp $(CPP_TESTS)
 	for t in $(MATH_TESTS); do ./$$t || exit 1; done
 	$(if $(HAVE_MPFR),,@echo "MPFR not found: test-math-random skipped")
 	./test-asm
+	./prepare_constant test
 	for t in $(CPP_TESTS); do ./$$t || exit 1; done
 	$(if $(HAVE_CXX20),,@echo "-std=c++20 not accepted: test-cpp20 skipped")
 	$(CXX) $(CXXFLAGS) -fsyntax-only -x c++ dec-alpha.hpp
@@ -260,5 +269,5 @@ macOS-asm:
 
 clean:
 	rm -f demo demo-cpp calc $(TESTS) test-cpp14 test-cpp20 $(ARCHIVES) \
-	  gen_trig gen_log gen_root *.o \
+	  gen_trig gen_log gen_root prepare_constant *.o \
 	  print.out ref.h

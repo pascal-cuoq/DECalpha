@@ -41,20 +41,21 @@ static const da one = {DA_R(1, 0)}, two = {DA_R(2, 0)};
 /* e^a / 2, for a at least 0.29968003312262258, inf and NaN coming out
    as they are. Computed as 0.5 × da_exp(a), it would overflow with
    e^a from 296.118 to 296.811, where e^a / 2 is still finite. Here
-   e^(a - 0.7), a - 0.7 being exact, is multiplied by e^0.7 / 2, a
-   constant that da_mul_q64 holds to 64 bits, and that rounds once.
-   So would halving e^a, not always exact in decimal, but e^0.7 / 2 is
-   above 1: the product is never in a decade below e^(a - 0.7), where
-   the error of da_exp would count up to ten times more. Halving
-   e^a takes it to the decade below whenever m is under twice
-   DA_DECADE_LO, and was measured up to 2.50 units in the last place
-   off where half_exp is within 1.01. */
+   e^(a - 0.7), a - 0.7 being exact, is multiplied by e^0.7 / 2 by
+   da_mul_q64_prepared, whose arguments prepare_constant.c computes
+   and which rounds once. So would halving e^a, not always exact in
+   decimal, but e^0.7 / 2 is above 1: the product is never in a decade
+   below e^(a - 0.7), where the error of da_exp would count up to ten
+   times more. Halving e^a takes it to the decade below whenever m is
+   under twice DA_DECADE_LO, and was measured up to 2.50 units in the
+   last place off where half_exp is within 1.01. */
 static da half_exp(da a)
 {
   static const da k = {DA_R(7, -1)};
   da ee = da_exp(da_sub(a, k));
-  /* e^0.7 / 2 × 2^57 × 100 = 14510617508768584799.052… */
-  return da_mul_q64(ee, -2, 1, UINT64_C(14510617508768584799));
+  /* 3.5e-21 above e^0.7 / 2 in relative terms */
+  return da_mul_q64_prepared(ee, 1 * 256 + 33, 0xc7f5a484321c4129,
+                             0xfe0eb2e5e84b3208);
 }
 
 /* sinh, within 3.3 units in the last place.
@@ -281,8 +282,8 @@ da da_acosh(da x)
    ln 10 / 2 × (log10(1 + a) - log10(1 - a)): two calls of
    da_log10p1, whose arguments a and -a are exact, the difference of
    a positive and a negative number, which does not cancel, and a
-   product by ln 10 / 2, rounded once by da_mul_q64. Nothing is in a
-   decade above the result: the difference is 2 / ln 10 times it,
+   product by ln 10 / 2, rounded once by da_mul_q64_prepared. Nothing is
+   in a decade above the result: the difference is 2 / ln 10 times it,
    0.87 times.
 
    The natural logarithm would need a halving, as
@@ -302,7 +303,8 @@ da da_atanh(da x)
   if (a.r >= one.r)
     return a.r == one.r ? da_copysign(inf, x) : the_right_nan(x);
   da d = da_sub(da_log10p1(a), da_log10p1(da_neg(a)));
-  /* ln 10 / 2 × 2^57 × 100 = 16591874186874948835.805… */
-  return da_copysign(da_mul_q64(d, -2, 1,
-                                UINT64_C(16591874186874948836)), x);
+  /* 3.1e-21 below ln 10 / 2 in relative terms */
+  return da_copysign(da_mul_q64_prepared(d, 1 * 256 + 17,
+                                         0xddea3f0b8b888aad,
+                                         0xda9ef0bc0465d807), x);
 }

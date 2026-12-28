@@ -1,6 +1,7 @@
 ## Testing
 
-The command `make check` builds and runs four test programs:
+The command `make check` builds and runs four test programs, and the
+self-test of a fifth program:
 
   - `test-fixed.c` checks hand-written tricky cases with expected
     results: syntax and rounding of `strtoda` on long numerals, signs
@@ -174,6 +175,14 @@ The command `make check` builds and runs four test programs:
     NaN payloads and replaced characters at the edges of the classes
     of characters it tells apart.
 
+  - `prepare_constant.c`, which computes the arguments of
+    `da_mul_q64_prepared` for a constant, checks itself when run as
+    `./prepare_constant test seed count`. It requires GMP. The
+    products by constants of all kinds are compared with the exact
+    product by the constant applied, and with `da_muldiv` for the
+    quotients that the program announces as always correctly rounded.
+    For those it announces as having ties, one is exhibited.
+
 The random tests share `test-random.h`: the decoding of a
 representation into GMP integers and rationals, the random generator
 with the operands it builds without the oracle, the handling of the
@@ -208,6 +217,13 @@ All of them, `da_wrap` included, also take the sign of the result,
 which they put on every value they return, zero and infinity
 included. An operation can then end with a jump to one of them
 rather than with a call followed by its own `or` of the sign.
+
+`da_mul_q64_prepared`, the product by a constant, does not divide at
+all: its arguments, which `prepare_constant.c` computes, include a
+threshold on the significand of x that tells the decade of the
+product in advance, and the constant is scaled so that a shift takes
+the place of the division. It goes to `da_wrap`, and to
+`da_round_wide` when the result may be subnormal.
 
 Each front-end for `da_round` matches what its callers already know
 about where the exact result lies, so that each operation only pays
