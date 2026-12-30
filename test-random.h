@@ -1,5 +1,5 @@
 /* What the random tests, test-random.c, test-math-random.c,
-   test-asm.c and the self-test of prepare_constant.c, share: the
+   test-asm.c and the self-test of suggest_mul.c, share: the
    layout of the representation, its decoding into GMP integers and
    rationals, the random generator with the operands it builds without
    an oracle, and the start of main. */
@@ -326,7 +326,7 @@ static inline void random_numeral(char *buf) {
   *p = 0;
 }
 
-/* The arguments of da_mul_q64_prepared but for x and e, for a constant
+/* The arguments of da_mul_prepared but for x and e, for a constant
    at random, K' = c w 2^-(64+s) being from 1/10 to 1: any c, one in
    four with trailing zeros, which ties need, and any s and w that
    the contract allows, rather than the closest to some constant */
@@ -386,6 +386,42 @@ static inline da prepared_operand(prepared p, int e) {
   }
   if (sd < LO || sd > HI) sd = sd_rand();
   return either_sign(enc(sd, e));
+}
+
+/* The arguments of da_up_40ths, with up = 1 and d = 400, or of
+   da_down_360ths, with up = 0 and d = 360, x w / d being the result,
+   times 10 when up: any w allowed, and any x, a finite one, one at
+   either end of the exponents, one next to the w that brings p = sd w
+   to the bound d (HI + 4) / 10 between two decades, or one for which
+   p, or 10 p below that bound, is a tie, if there is any */
+typedef struct {
+  int up, w, d;
+  da x;
+} parts;
+
+static inline parts parts_rand(da any, da finite) {
+  parts p;
+  p.up = coin();
+  p.d = p.up ? 400 : 360;
+  p.w = below(4) == 0 ? p.d / 10 * between(1, 10)
+                      : between(p.d / 10, p.d);
+  uint64_t sd = sd_rand(), d = (uint64_t)p.d, w = (uint64_t)p.w;
+  switch (below(8)) {
+  case 0: p.x = any; return p;
+  case 1: p.x = finite; return p;
+  case 2: p.x = either_sign((da){below(coin() ? LO : 40)}); return p;
+  case 3: case 4: sd = d / 10 * (HI + 4) / w + below(6) - 2; break;
+  case 5: sd = sd_edge(); break;
+  default: {
+    uint64_t k = coin() ? 10 : 1;
+    for (int i = 0; i < p.d && sd % d * w * k % d != d / 2; i++) sd++;
+    break;
+  }
+  }
+  if (sd < LO || sd > HI) sd = sd_rand();
+  p.x = either_sign(enc(sd, below(4) ? exp_rand()
+                            : coin() ? (int)below(3) : 254));
+  return p;
 }
 
 /* The start of main, for the usage [seed] [count]: seeds the generator,

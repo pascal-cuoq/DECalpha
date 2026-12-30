@@ -42,7 +42,7 @@ static const da one = {DA_R(1, 0)}, two = {DA_R(2, 0)};
    as they are. Computed as 0.5 × da_exp(a), it would overflow with
    e^a from 296.118 to 296.811, where e^a / 2 is still finite. Here
    e^(a - 0.7), a - 0.7 being exact, is multiplied by e^0.7 / 2 by
-   da_mul_q64_prepared, whose arguments prepare_constant.c computes
+   da_mul_prepared, whose arguments suggest_mul.c computes
    and which rounds once. So would halving e^a, not always exact in
    decimal, but e^0.7 / 2 is above 1: the product is never in a decade
    below e^(a - 0.7), where the error of da_exp would count up to ten
@@ -54,8 +54,8 @@ static da half_exp(da a)
   static const da k = {DA_R(7, -1)};
   da ee = da_exp(da_sub(a, k));
   /* 3.5e-21 above e^0.7 / 2 in relative terms */
-  return da_mul_q64_prepared(ee, 1 * 256 + 33, 0xc7f5a484321c4129,
-                             0xfe0eb2e5e84b3208);
+  return da_mul_prepared(ee, 1 * 256 + 33, 0xc7f5a484321c4129,
+                         0xfe0eb2e5e84b3208);
 }
 
 /* sinh, within 3.3 units in the last place.
@@ -282,7 +282,7 @@ da da_acosh(da x)
    ln 10 / 2 × (log10(1 + a) - log10(1 - a)): two calls of
    da_log10p1, whose arguments a and -a are exact, the difference of
    a positive and a negative number, which does not cancel, and a
-   product by ln 10 / 2, rounded once by da_mul_q64_prepared. Nothing is
+   product by ln 10 / 2, rounded once by da_mul_prepared. Nothing is
    in a decade above the result: the difference is 2 / ln 10 times it,
    0.87 times.
 
@@ -304,7 +304,7 @@ da da_atanh(da x)
     return a.r == one.r ? da_copysign(inf, x) : the_right_nan(x);
   da d = da_sub(da_log10p1(a), da_log10p1(da_neg(a)));
   /* 3.1e-21 below ln 10 / 2 in relative terms */
-  return da_copysign(da_mul_q64_prepared(d, 1 * 256 + 17,
-                                         0xddea3f0b8b888aad,
-                                         0xda9ef0bc0465d807), x);
+  return da_copysign(da_mul_prepared(d, 1 * 256 + 17,
+                                     0xddea3f0b8b888aad,
+                                     0xda9ef0bc0465d807), x);
 }

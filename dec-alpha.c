@@ -702,7 +702,7 @@ da da_mul_int64(da dx, int64_t y, int e) {
 
 /* x times the constant K = c × w × 2^-(64+s) × 10^e, K' = K × 10^-e
    being from 1/10 to 1. dec-alpha.h has the contract, and
-   prepare_constant.c computes the arguments.
+   suggest_mul.c computes the arguments.
 
    No division: the threshold S that ts holds tells the decade of the
    product before the multiplication. From S on, sd × K' is in a
@@ -724,7 +724,7 @@ da da_mul_int64(da dx, int64_t y, int e) {
    da_round_wide as hi × 5^s, that is hi / 2^s × 10^s, with bit 0 of hi
    set, for the low half: at least s + 1 digits are dropped there, so
    that hi is even on a midpoint, which this moves away from zero. */
-da da_mul_q64_prepared(da dx, int ew, uint64_t c, uint64_t ts) {
+da da_mul_prepared(da dx, int ew, uint64_t c, uint64_t ts) {
   uint64_t x = dx.r, posx = x & ~SIGN_MASK, sign = x & SIGN_MASK;
   if (posx - 1 >= DA_R_INFINITY - 1) return dx;
   da_parts xp = da_split(posx);
@@ -784,6 +784,44 @@ da da_half(da dx) {
   INEXACT(xp.sd & 1);
   return da_wrap(q + (xp.sd & q & 1), xp.exp, sign); // ties to even
 }
+
+/* x × w / 40 for da_up_40ths, with d = 400 and up = 1, x × w / 360
+   for da_down_360ths, with d = 360 and up = 0: p / d at exp, p being
+   sd × w. Up to d / 10 × (DECADE_HI + 4), below which p / d is not in
+   the decade, 10 p / d is, or in the gap above it up to its midpoint,
+   which rounds to DECADE_HI: that quotient is at exp - 1. An exp of 0
+   leaves no such choice, and the result may then be subnormal, or
+   zero. For da_up_40ths, exp is 1 at least, and a zero or subnormal
+   x, always up to that bound, gets the exp 0 that it had.
+
+   10 p + d / 2 is below 2^64 for d up to 460. d is a constant once
+   inlined, and the division by it a multiplication. */
+/*@
+  requires d == 360 && up == 0 || d == 400 && up == 1;
+  requires d <= 10 * w <= 10 * d;
+*/
+static inline da da_mul_parts(da dx, int w, uint64_t d, int up) {
+  uint64_t x = dx.r, posx = x & ~SIGN_MASK, sign = x & SIGN_MASK;
+  if (posx >= DA_R_INFINITY) return dx;
+  da_parts xp = da_split(posx);
+  uint64_t p = xp.sd * w;
+  int exp = xp.exp + up;
+  if (p <= d / 10 * (DECADE_HI + 4) && exp > 0) {
+    p *= 10;
+    exp--;
+  }
+  uint64_t n = p + d / 2, q = n / d; // to nearest, ties going up
+  q -= q & (n == q * d); // a tie that went up to an odd q: to even
+  if (q > DECADE_HI) q = DECADE_HI;
+  INEXACT(q * d != p);
+  return da_wrap(q, exp, sign);
+}
+
+/*@ requires 40 <= w <= 400; */
+da da_up_40ths(da dx, int w) { return da_mul_parts(dx, w, 400, 1); }
+
+/*@ requires 36 <= w <= 360; */
+da da_down_360ths(da dx, int w) { return da_mul_parts(dx, w, 360, 0); }
 
 /* x × 10^k. A normal x whose exp + k is at most 254, posx being below
    INFINITY - k × 2^55, keeps its significand: the result is

@@ -34,7 +34,7 @@ work avoided compared to separate multiplication and division, but
 the work avoided is the step that rounded the intermediate result:
 with `muldiv`, there is none to round.
 
-## Multiplication by a non-decimal number
+## Multiplication by a constant
 
 If you have read TUTORIAL.md, you have realized that 2 / 3 is not
 representable exactly as a DEC α number, and that the closest DEC α
@@ -46,33 +46,54 @@ realized that a workaround for multiplying an arbitrary DEC α number
 gives the closest DEC α number to the mathematical product
 of `x` by 2/3, for instance 2.0 for 3.0.
 
-There exists a faster way to multiply arbitrary DEC α numbers by
-non-decimal compile-time constants. The function `da_mul_q64_prepared`
-can be used to compute such a product very fast and nearly correctly
-rounded. As much of the computation as possible is made in advance
-based on the fact that one multiplicand is known at compile-time,
-which makes it fast.
+There exist faster ways to multiply arbitrary DEC α numbers by
+compile-time constants. Two functions are for the fractions with small
+terms:
 
-The arguments that describe the constant are computed by the program
-`prepare_constant.c`, which needs GMP. It accepts quotients, so that
-2/3 does not have to be rounded first:
+  - `da_down_360ths(x, w)` is `x` × `w` / 360 for `w` from 36 to 360,
+    that is `x` times 1/10 to 1: 2/3 is `da_down_360ths(x, 240)`, and
+    5/6 is `da_down_360ths(x, 300)`.
+  - `da_up_40ths(x, w)` is `x` × `w` / 40 for `w` from 40 to 400, that
+    is `x` times 1 to 10: 5/4 is `da_up_40ths(x, 50)`.
 
-    $ make prepare_constant
-    $ ./prepare_constant 2/3
+They give the same results as `da_muldiv`, sooner. The significand of
+`x` times `w`, and times 10 for the `x` that need it, fits in 64 bits,
+where `da_mul` and `da_muldiv` need 128. The quotient by 360, or by 400
+for `da_up_40ths`, is then a multiplication by a reciprocal known at
+compile time. The numerator would fit for a divisor up to 460, but 360
+and 400 have more divisors than 460 itself, and so make more fractions
+possible. The exponent changes by one at most, always in the same
+direction: one function can underflow but not overflow, and the other
+overflow but not underflow.
+
+The third function, `da_mul_prepared`, accepts nearly any positive
+constant, irrational ones included. It is faster still, and nearly
+correctly rounded. As much of the computation as possible is done in
+advance, based on the multiplicand known at compile time, which makes
+the function unwieldy but fast.
+
+There is no need to remember which function suits which constant. The
+program `suggest_mul.c`, which needs GMP, prints the best call, or the
+best two, with the arguments that describe the constant. It accepts
+quotients, so that 2/3 does not have to be rounded first:
+
+    $ make suggest_mul
+    $ ./suggest_mul 2/3
     /* K = 2/3
+       Correctly rounded, and the inexact flag is right. */
+    da_down_360ths(x, 240)
+    /* Faster. All normal results are correctly rounded.
+       The inexact flag is always raised.
        The constant applied is 2.1e-22 below K in relative terms. */
-    da_mul_q64_prepared(x, 0 * 256 + 91, 0xf00f00f00f00f00f,
-                        0x0e38e38e38e38c07)
-    2/3: all normal products are correctly rounded. The inexact flag
-        is raised for exact ones too.
+    da_mul_prepared(x, 0 * 256 + 91, 0xf00f00f00f00f00f,
+                    0x0e38e38e38e38c07)
 
-The two lines after the comment are the C expression that multiplies
-`x` by 2/3. It is 2 when `x` is 3. What follows them is printed on
-stderr, for constants that are not irrational: it tells whether
-`da_mul_q64_prepared` is a good choice for this one, as explained at
-the end of this section.
+Both calls are C expressions that multiply `x` by 2/3, and both are 2
+when `x` is 3. There are two because `da_mul_prepared` is the fastest
+but not the best in all respects, as explained at the end of this
+section.
 
-The function rounds only once, the product of `x` by the constant
+`da_mul_prepared` rounds only once, the product of `x` by the constant
 applied. That constant not being exactly 2/3 moves the product by at
 most 2.1e-22 × `DECADE_HI`, or 0.0000085 unit in the last place, before
 it is rounded. This can only change the result when the product by 2/3
@@ -88,58 +109,70 @@ uniformly among the representations:
 
 | 2/3 of `x` computed as               | largest error | misrounded |
 |--------------------------------------|---------------|------------|
-| `da_mul_q64_prepared(x, …)`          | 0.3333 ULP    | none       |
+| `da_mul_prepared(x, …)`              | 0.3333 ULP    | none       |
+| `da_down_360ths(x, 240)`             | 0.3333 ULP    | none       |
 | `da_muldiv(x, 2, 3)`                 | 0.3333 ULP    | none       |
 | `da_mul(x, y)`, y = 2/3 rounded      | 2.3333 ULP    | 74%        |
 
 Not all constants are this favourable. The products by an irrational
 constant come arbitrarily close to midpoints, and the proportion of
 them that are misrounded is about the average error before rounding, in
-ULP. An irrational constant is given to `prepare_constant` with 25
-digits or more, here for π/180:
+ULP. An irrational constant is given to `suggest_mul` with 25 digits
+or more, here for π/180, which leaves only one function to suggest:
 
-    $ ./prepare_constant 3.14159265358979323846264338327950288/180
+    $ ./suggest_mul 3.14159265358979323846264338327950288/180
     /* K = 3.14159265358979323846264338327950288/180
+       A few results may be misrounded.
+       The inexact flag is always raised.
        The constant applied is 7.5e-22 below K in relative terms. */
-    da_mul_q64_prepared(x, -1 * 256 + 17, 0xa8356b9d63e5dd09,
-                        0x8687bc51dc7cfa06)
+    da_mul_prepared(x, -1 * 256 + 17, 0xa8356b9d63e5dd09,
+                    0x8687bc51dc7cfa06)
 
 The same measurement, on 10^9 `x` with a normal result, finds errors up
 to 0.50003 ULP and 0.0011% of results not correctly rounded, or one in
 88000.
 
-`da_mul_q64_prepared` is twice as fast as the alternatives.
+`da_mul_prepared` is twice as fast as `da_mul` and `da_muldiv`, and
+`da_down_360ths` is not far behind.
 In core cycles per call on a Xeon Gold 6312U (Ice Lake), with the
 functions of `x86-64.S`, the call and the loop around it included, for
 `x` with random significands:
 
 | Computation                      | independent calls | dependent calls |
 |----------------------------------|-------------------|-----------------|
-| 2/3, `da_mul_q64_prepared`       | 10                | 18              |
+| 2/3, `da_mul_prepared`           | 10                | 18              |
+| 2/3, `da_down_360ths(x, 240)`    | 12                | 24              |
 | 2/3, `da_mul` by 2/3 rounded     | 22                | 40              |
 | 2/3, `da_muldiv(x, 2, 3)`        | 26                | 40              |
-| π/180, `da_mul_q64_prepared`     | 10                | 18              |
+| π/180, `da_mul_prepared`         | 10                | 18              |
 | π/180, `da_mul` by π/180 rounded | 32                | 46              |
 | π/180, `da_muldiv(x, p, q)`      | 37                | 46              |
 
 Dependent calls each wait for the result of the previous one. The
-prepared product has no division, and takes the same time whatever the
-decade of the result. The other two do divide, and have a branch on
-that decade, which is harder to predict for π/180 than for 2/3.
+prepared product and `da_down_360ths` have no division, and take the
+same time whatever the decade of the result. The other two do divide,
+and have a branch on that decade, which is harder to predict for π/180
+than for 2/3.
 
-In the last line, p / q is the fraction closest to π/180 whose two
-terms are DEC α numbers, 7.8e-34 below it in relative terms:
+About half of what `da_down_360ths` costs more than the prepared
+product is for rounding ties to even, which it does for all fractions,
+including those that, like 2/3, have no ties. It also takes the same
+time when `x` is zero, whereas `da_mul_prepared` has a branch for
+zeros, which is slow when they are frequent and unpredictable.
+
+In the last line of the table, p / q is the fraction closest to π/180
+whose two terms are DEC α numbers, 7.8e-34 below it in relative terms:
 
     da_muldiv(x, (da){DA_R(15487754523466091, 0)},
               (da){DA_R(8873829683292565, 2)})
 
-This is the most accurate of the three: no significand of `x` gives an
-incorrectly rounded normal result, whereas `da_mul` misrounds 20% of
-them, with errors up to 1.03 ULP, and `da_mul_q64_prepared` 0.0011%,
+This is the most accurate of the three for π/180: no significand of `x`
+gives an incorrectly rounded normal result, whereas `da_mul` misrounds
+20% of them, with errors up to 1.03 ULP, and `da_mul_prepared` 0.0011%,
 with errors up to 0.50003 ULP.
 
-`da_mul_q64_prepared` is intended for irrational constants, and two of
-its choices reflect this. It raises the inexact flag for every finite
+`da_mul_prepared` was designed for irrational constants, and two of its
+choices reflect this. It raises the inexact flag for every finite
 nonzero `x`, since the product by an irrational constant is never
 exact. And it makes no effort to round ties to even, since such a
 product is never a tie either.
@@ -159,19 +192,34 @@ tie inside a decade. The only one possible is the midpoint between two
 decades, 40031996687737746, for one significand and few constants,
 such as 61/65.
 
-For the quotients that have ties, `da_muldiv` rounds them to even, and
-`prepare_constant` prints the call. It does so too when the
-denominator is so large, as for 1/1234567, that the error of the
-constant applied might change the rounding of a product that is not a
-tie.
+All the other functions that multiply round ties to even, and raise the
+inexact flag for inexact products only. This is why `suggest_mul` never
+needs more than two calls: the fastest of these functions among those
+that can express the constant, if any can, and `da_mul_prepared`,
+unless it is not faster. The first of the two is, in this order:
 
-For a constant that is itself a DEC α number, such as 1.5, prefer
-`da_mul`, which rounds ties to even and raises the inexact flag only
-when the product is inexact. For an integer below 2^64 times a power
-of ten, `da_mul_uint64` is correctly rounded. `prepare_constant`
-recognises both. This also catches an irrational constant given with
-too few digits: 3.14159 is a DEC α number, and it is not close
-enough to π for what `da_mul_q64_prepared` is intended for.
+  - `da_scaleup` or `da_scaledown` for a power of ten, `da_twice` for 2
+    and `da_half` for 1/2, which are printed alone, `da_mul_prepared`
+    having nothing to offer there;
+  - `da_up_40ths` or `da_down_360ths` for the fractions they cover;
+  - `da_mul` for another DEC α number, such as 0.12345;
+  - `da_div` for the inverse of one, such as 1/2.54;
+  - `da_muldiv` for the quotient of two, such as 3/7;
+  - `da_mul_uint64` for an integer below 2^64 times a power of ten.
+
+The comment printed with `da_mul_prepared` tells what there is to lose
+by choosing it. For 2/3, it is only the accuracy of the inexact flag,
+which is nothing in a program that does not read it. For 5/6, some ties
+do not go to even either. For 1/1234567, whose denominator is large,
+the error of the constant applied might change the rounding of a
+product that is not a tie. For an irrational constant, there is no
+other call to choose.
+
+The program cannot tell an irrational constant given with too few
+digits from a decimal one: 3.14159 is a DEC α number, for which it
+suggests `da_mul`, and it is not close enough to π for either function
+to give nearly correctly rounded products by π. A comment is a reminder
+of this for numbers that look rounded.
 
 ## Code generation for maths functions
 
@@ -188,8 +236,8 @@ third program, `gen_root.c`, built by `make gen_root`, prints the two
 tables of the seed of `da_root`, as the arrays of `dec-alpha.c` and as
 the lines of `x86-64.S`.
 
-`prepare_constant.c`, built by `make prepare_constant`, needs GMP only.
-It computes the arguments of `da_mul_q64_prepared` from the
+`suggest_mul.c`, built by `make suggest_mul`, needs GMP only. When it
+suggests `da_mul_prepared`, it computes the arguments from the
 constant to multiply by, as for `da_degrees_of_radians` in
 `direct_deg.c` and e^0.7 / 2 in `hyperbolic.c`. Of the 255 multipliers w
 that it can combine with a word of 64 bits, it takes the one whose

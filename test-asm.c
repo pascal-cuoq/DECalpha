@@ -39,9 +39,11 @@ da ref_da_succ(da x);
 da ref_da_pred(da x);
 da ref_da_mul_int64(da x, int64_t y, int e);
 da ref_da_mul_uint64(da x, uint64_t y, int e);
-da ref_da_mul_q64_prepared(da x, int ew, uint64_t c, uint64_t ts);
+da ref_da_mul_prepared(da x, int ew, uint64_t c, uint64_t ts);
 da ref_da_twice(da x);
 da ref_da_half(da x);
+da ref_da_up_40ths(da x, int w);
+da ref_da_down_360ths(da x, int w);
 da ref_da_scaleup(da x, int k);
 da ref_da_scaledown(da x, int k);
 da ref_da_quantize(da x, int e, int mode);
@@ -473,7 +475,7 @@ static void test_mul_uint64(long n) {
   }
 }
 
-static void test_mul_q64_prepared(long n) {
+static void test_mul_prepared(long n) {
   prepared p = prepared_rand();
   for (long i = 0; i < n; i++) {
     /* a constant costs more to make than to test */
@@ -481,11 +483,11 @@ static void test_mul_q64_prepared(long n) {
     da x = below(4) == 0 ? da_rand() : prepared_operand(p, exp_rand());
     int e = coin() ? e_rand(expo(x)) % (1 << 23) : edge_exp() - expo(x);
     int ew = e * 256 + (int)p.w;
-    da got = da_mul_q64_prepared(x, ew, p.c, p.ts),
-       want = ref_da_mul_q64_prepared(x, ew, p.c, p.ts);
+    da got = da_mul_prepared(x, ew, p.c, p.ts),
+       want = ref_da_mul_prepared(x, ew, p.c, p.ts);
     checks++;
     if (likely(got.r == want.r)) continue;
-    operands("mul_q64_prepared", &x, 1);
+    operands("mul_prepared", &x, 1);
     printf("  ew %d, c 0x%016" PRIx64 ", ts 0x%016" PRIx64 "\n", ew,
            p.c, p.ts);
     results(got, want);
@@ -658,6 +660,20 @@ static void test_root(long n) {
            (uint64_t)x);
     printf("  got 0x%016" PRIx64 ", want 0x%016" PRIx64 "\n", got, want);
     stop();
+  }
+}
+
+static void test_parts(long n) {
+  for (long i = 0; i < n; i++) {
+    parts p = parts_rand(da_rand(), finite_rand());
+    da got = p.up ? da_up_40ths(p.x, p.w) : da_down_360ths(p.x, p.w);
+    da want = p.up ? ref_da_up_40ths(p.x, p.w)
+                   : ref_da_down_360ths(p.x, p.w);
+    checks++;
+    if (likely(got.r == want.r)) continue;
+    operands(p.up ? "up_40ths" : "down_360ths", &p.x, 1);
+    printf("  w %d\n", p.w);
+    results(got, want);
   }
 }
 
@@ -836,7 +852,8 @@ int main(int argc, char **argv) {
   section("muldiv", test_muldiv, n);
   section("mul_int64", test_mul_int64, n);
   section("mul_uint64", test_mul_uint64, n);
-  section("mul_q64_prepared", test_mul_q64_prepared, n);
+  section("mul_prepared", test_mul_prepared, n);
+  section("40ths/360ths", test_parts, n);
   section("scale", test_scale, n);
   section("quantize", test_quantize, n);
   section("decompose", test_decompose, n);

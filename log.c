@@ -914,12 +914,12 @@ da da_log(da dx) {
 }
 
 #ifndef X86_64_ASM // x86-64.S
-/* x times ln 10, by prepare_constant.c's constant, 1.5e-21 above
+/* x times ln 10, by suggest_mul.c's constant, 1.5e-21 above
    ln 10 in relative terms, which causes an error before rounding of
    0.00006 ULP at most. */
 da da_ln_of_log10(da x) {
-  return da_mul_q64_prepared(x, 1 * 256 + 93, 0xa242acb89d14024d,
-                             0x5f1694cfc94f5c08);
+  return da_mul_prepared(x, 1 * 256 + 93, 0xa242acb89d14024d,
+                         0x5f1694cfc94f5c08);
 }
 #endif
 

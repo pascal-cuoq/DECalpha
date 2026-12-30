@@ -179,7 +179,7 @@ range.
 
 All operations return the representable value nearest to the exact
 result, with ties going to the even representation, but for
-`da_mul_q64_prepared`, the product by a constant prepared in binary,
+`da_mul_prepared`, the product by a constant prepared in binary,
 whose ties, which only some constants have, go away from zero. Since
 `DECADE_LO` is odd, the parity of a representation is that of its
 significand, and this holds across decade boundaries as well: on the
@@ -318,7 +318,7 @@ variable: the library raises it when a result differs from the exact
 one, the infinities of overflow and the zeros of underflow included, and
 never clears it. The exits of the accumulator also raise it when it has
 dropped nonzero digits that later terms cancelled exactly: the
-accumulator cannot tell, and stays marked inexact. `da_mul_q64_prepared`
+accumulator cannot tell, and stays marked inexact. `da_mul_prepared`
 raises it for every finite nonzero x, exact products included. A flag
 left down still proves the result exact. A program that cares clears it
 before a computation and reads it after; one that does not can ignore

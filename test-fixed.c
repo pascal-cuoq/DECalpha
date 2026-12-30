@@ -543,6 +543,60 @@ static const struct { const char *op, *x, *y, *z, *want; } cases[] = {
    "2.0015998343868875e-126"},
   {"half", "-8.006399337547549e-126", NULL, NULL,
    "-4.0031996687737742e-126"},
+  /* x × w / 40 and x × w / 360: the special values unchanged, exact
+     products, x itself, the gap above DECADE_HI at its midpoint and
+     past it, ties to even in either decade, the subnormals, with
+     results of zero, and the ends of the normal range */
+  {"up", "0", "400", NULL, "0"}, {"up", "-0", "40", NULL, "-0"},
+  {"up", "inf", "40", NULL, "inf"}, {"up", "-inf", "400", NULL, "-inf"},
+  {"up", "nan", "50", NULL, "nan"}, {"up", "-nan", "50", NULL, "-nan"},
+  {"up", "100", "42", NULL, "105"}, {"up", "1.5", "50", NULL, "1.875"},
+  {"up", "-7", "80", NULL, "-14"}, {"up", "3", "100", NULL, "7.5"},
+  {"up", "-4.0031996687737742", "40", NULL, "-4.0031996687737742"},
+  {"up", "4.003199668773775", "40", NULL, "4.003199668773775"},
+  {"up", "2.0015998343868873", "80", NULL, "4.0031996687737742"},
+  {"up", "2.0015998343868874", "80", NULL, "4.003199668773775"},
+  {"up", "1.0000000000000001", "60", NULL, "1.5000000000000002"},
+  {"up", "1.0000000000000003", "60", NULL, "1.5000000000000004"},
+  {"up", "3.0000000000000002", "100", NULL, "7.5"},
+  {"up", "-3.0000000000000006", "100", NULL, "-7.500000000000002"},
+  {"up", "1e-142", "50", NULL, "1e-142"},
+  {"up", "1e-142", "60", NULL, "2e-142"},
+  {"up", "-3e-142", "60", NULL, "-4e-142"},
+  {"up", "4.003199668773774e-127", "41", NULL, "4.103279660493118e-127"},
+  {"up", "4.0031996687737742e127", "400", NULL, "4.0031996687737742e128"},
+  {"up", "4.003199668773775e127", "400", NULL, "inf"},
+  {"up", "4.0031996687737742e128", "40", NULL, "4.0031996687737742e128"},
+  {"up", "-4.0031996687737742e128", "41", NULL, "-inf"},
+  {"down", "0", "36", NULL, "0"}, {"down", "-0", "360", NULL, "-0"},
+  {"down", "inf", "360", NULL, "inf"},
+  {"down", "-inf", "36", NULL, "-inf"},
+  {"down", "nan", "120", NULL, "nan"},
+  {"down", "-nan", "120", NULL, "-nan"}, {"down", "3", "240", NULL, "2"},
+  {"down", "9", "40", NULL, "1"},
+  {"down", "-1", "120", NULL, "-0.33333333333333333"},
+  {"down", "1", "240", NULL, "0.6666666666666667"},
+  {"down", "1", "36", NULL, "0.1"},
+  {"down", "4.003199668773775", "360", NULL, "4.003199668773775"},
+  {"down", "-4.0031996687737742", "360", NULL, "-4.0031996687737742"},
+  {"down", "8.006399337547549", "180", NULL, "4.0031996687737742"},
+  {"down", "8.00639933754755", "180", NULL, "4.003199668773775"},
+  {"down", "9.000000000000001", "180", NULL, "4.5"},
+  {"down", "-9.000000000000003", "180", NULL, "-4.500000000000002"},
+  {"down", "1.0000000000000002", "270", NULL, "0.7500000000000002"},
+  {"down", "1.0000000000000006", "270", NULL, "0.7500000000000004"},
+  {"down", "1e-142", "180", NULL, "0"},
+  {"down", "-1e-142", "181", NULL, "-1e-142"},
+  {"down", "3e-142", "180", NULL, "2e-142"},
+  {"down", "5e-142", "36", NULL, "0"},
+  {"down", "4.003199668773775e-127", "360", NULL,
+   "4.003199668773775e-127"},
+  {"down", "4.003199668773775e-127", "359", NULL,
+   "3.992079669693848e-127"},
+  {"down", "4.003199668773775e-126", "36", NULL, "4.003199668773775e-127"},
+  {"down", "-8.006399337547549e-126", "180", NULL,
+   "-4.0031996687737742e-126"},
+  {"down", "4.0031996687737742e128", "359", NULL, "3.992079669693847e128"},
   /* x × 10^k: the special values unchanged, the fast path, its last
      value before the overflow, the subnormals scaled up into the
      normal range, the least normal value scaled by 0 and to the top,
@@ -1285,7 +1339,9 @@ static da apply(const char *op, da x, da y, da z) {
                  : op[2] == 'm' ? da_compound(x, (int32_t)int64_of_da(
                                     y, 0, DA_TIES_TO_EVEN))
                  : op[3] ? da_cosh(x) : da_cosd(x);
-  case 'd': return da_degrees_of_radians(x);
+  case 'd': return op[1] == 'o' ? da_down_360ths(x, (int)int64_of_da(
+                                    y, 0, DA_TIES_TO_EVEN))
+                 : da_degrees_of_radians(x);
   case 'e': return !op[3] ? da_exp(x) : op[3] == 'm' ? da_expm1(x)
                  : op[5] == 'm' ? da_exp10m1(x) : da_exp10(x);
   case 'l': return op[1] == 'd' ? da_ldexp(x, (int)int64_of_da(
@@ -1303,6 +1359,8 @@ static da apply(const char *op, da x, da y, da z) {
                  : da_remainder(x, y);
   case 't': return op[1] == 'w' ? da_twice(x)
                  : op[3] ? da_tanh(x) : da_tand(x);
+  case 'u': return da_up_40ths(x, (int)int64_of_da(
+                                    y, 0, DA_TIES_TO_EVEN));
   default: return op[1] == 'q' ? da_sqrt(x)
                 : op[1] == 'u' ? da_succ(x)
                 : op[1] == 'c' ? (op[5] == 'u' ? da_scaleup
@@ -2641,6 +2699,21 @@ static const struct {
   {"half", "1e-142", NULL, NULL, 1}, {"half", "2e-142", NULL, NULL, 0},
   {"half", "4.003199668773775e-127", NULL, NULL, 1},
   {"half", "8.006399337547549e-126", NULL, NULL, 1},
+  {"up", "nan", "50", NULL, 0}, {"up", "100", "42", NULL, 0},
+  {"up", "-7", "80", NULL, 0},
+  {"up", "2.0015998343868873", "80", NULL, 1},
+  {"up", "1.0000000000000001", "60", NULL, 1},
+  {"up", "1e-142", "50", NULL, 1}, {"up", "1e-142", "60", NULL, 1},
+  {"up", "4.0031996687737742e127", "400", NULL, 0},
+  {"up", "4.003199668773775e127", "400", NULL, 1},
+  {"down", "-0", "360", NULL, 0}, {"down", "-inf", "36", NULL, 0},
+  {"down", "3", "240", NULL, 0}, {"down", "1", "240", NULL, 1},
+  {"down", "1", "36", NULL, 0},
+  {"down", "8.006399337547549", "180", NULL, 1},
+  {"down", "8.00639933754755", "180", NULL, 0},
+  {"down", "1e-142", "180", NULL, 1}, {"down", "5e-142", "36", NULL, 1},
+  {"down", "4.003199668773775e-127", "360", NULL, 0},
+  {"down", "4.003199668773775e-127", "359", NULL, 1},
   {"scaleup", "1.5", "2", NULL, 0}, {"scaleup", "1e-142", "254", NULL, 0},
   {"scaleup", "4e128", "1", NULL, 1},
   {"scaleup", "4.003199668773775e127", "1", NULL, 1},

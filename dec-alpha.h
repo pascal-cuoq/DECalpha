@@ -6,7 +6,7 @@
    4.0032E128, with the signed zeros, the infinities and the NaNs of
    IEEE 754. The operations and the conversions return the value
    nearest to the exact result, ties to even, unless they take a
-   rounding mode, and but for da_mul_q64_prepared, whose ties go away
+   rounding mode, and but for da_mul_prepared, whose ties go away
    from zero; the functions of direct_deg.c, direct_rad.c, inv_trig.c
    and log.c are within the bounds given with them.
    An operation with NaN operands returns the first unchanged. Values
@@ -316,10 +316,10 @@ da da_mul_uint64(da x, uint64_t y, int e);
 
 /* x times a positive constant K, rounded once, sooner and with a
    closer K than the functions above, for arguments ew, c and ts that
-   prepare_constant.c computes from K:
+   suggest_mul.c computes from K:
 
-     make prepare_constant
-     ./prepare_constant 3.14159265358979323846264338327950288/180
+     make suggest_mul
+     ./suggest_mul 3.14159265358979323846264338327950288/180
 
    prints the call that multiplies by π / 180. The constant applied is
    c × w × 2^-(64+s) × 10^e, and the result the da nearest the product
@@ -332,10 +332,9 @@ da da_mul_uint64(da x, uint64_t y, int e);
    from 1/10 to 1, and S is the least significand whose product by
    10 K 10^-e is DA_DECADE_HI + 4 or more, in the next decade.
 
-   When K is itself a da, such as 1.5, prefer da_mul, whose ties go to
-   even and which raises the flag for inexact products only. When K is
-   the quotient of two, some products may be ties: da_muldiv rounds
-   them to even. prepare_constant tells when either applies. */
+   For a K such as 1.5 or 5/6, one of the other functions rounds ties
+   to even and raises the flag for inexact products only: suggest_mul
+   prints the call to the fastest that does. */
 /*@
   requires 1 <= (ew & 255);
   requires 0x8000000000000000 <= c;
@@ -348,7 +347,7 @@ da da_mul_uint64(da x, uint64_t y, int e);
     && (below == DA_DECADE_HI
         || (DA_DECADE_HI + 4) << (64 + s) <= 10 * w * (below + 1) * c);
 */
-da da_mul_q64_prepared(da x, int ew, uint64_t c, uint64_t ts);
+da da_mul_prepared(da x, int ew, uint64_t c, uint64_t ts);
 
 /* 2x, as da_add(x, x) gives it, sooner: rounded once, infinite when
    too large, and x itself when zero, infinite or NaN. */
@@ -358,6 +357,20 @@ da da_twice(da x);
    ties to even, subnormal or zero when too small, and x itself when
    zero, infinite or NaN. */
 da da_half(da x);
+
+/* x × w / 40, x times 1 to 10: 42 for 1.05, 50 for 5/4, 60 for 1.5,
+   100 for 2.5. As da_muldiv(x, y, z) gives it for y = w and z = 40,
+   sooner: rounded once, ties to even, infinite when too large, and x
+   itself when zero, infinite or NaN. */
+/*@ requires 40 <= w <= 400; */
+da da_up_40ths(da x, int w);
+
+/* x × w / 360, x times 1/10 to 1: 30 k for k/12, 40 k for k/9, 240 for
+   2/3, 270 for 3/4. As da_muldiv(x, y, z) gives it for y = w and
+   z = 360, sooner: rounded once, ties to even, subnormal or zero when
+   too small, and x itself when zero, infinite or NaN. */
+/*@ requires 36 <= w <= 360; */
+da da_down_360ths(da x, int w);
 
 /* x × 10^k, as da_mul_int64(x, 1, k) gives it, sooner: exact, or
    infinite when too large for da_scaleup, rounded once, ties to even,

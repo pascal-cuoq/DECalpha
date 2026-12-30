@@ -252,18 +252,18 @@ da_pair da_sincosd(da x) {
 }
 
 #ifndef X86_64_ASM // x86-64.S
-/* x radians in degrees: x times 180/π, by prepare_constant.c's
+/* x radians in degrees: x times 180/π, by suggest_mul.c's
    constant, 3.5e-22 below 180/π in relative terms, which causes an
    error before rounding of 0.00002 ULP at most. */
 da da_degrees_of_radians(da x) {
-  return da_mul_q64_prepared(x, 2 * 256 + 239, 0x9d1c3cb8509752be,
-                             0x1533526d90268008);
+  return da_mul_prepared(x, 2 * 256 + 239, 0x9d1c3cb8509752be,
+                         0x1533526d90268008);
 }
 
-/* x degrees in radians: x times π/180, by prepare_constant.c's
+/* x degrees in radians: x times π/180, by suggest_mul.c's
    constant, 7.5e-22 below π/180 in relative terms. */
 da da_radians_of_degrees(da x) {
-  return da_mul_q64_prepared(x, -1 * 256 + 17, 0xa8356b9d63e5dd09,
-                             0x8687bc51dc7cfa06);
+  return da_mul_prepared(x, -1 * 256 + 17, 0xa8356b9d63e5dd09,
+                         0x8687bc51dc7cfa06);
 }
 #endif

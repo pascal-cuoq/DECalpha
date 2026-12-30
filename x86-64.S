@@ -630,8 +630,8 @@ da_neg:
         movq    %rdi, %rax
         btcq    $63, %rax
 .Lneg_ret:
-        // also the exit of da_twice and da_half for x infinite or
-        // NaN, rax = x
+        // also the exit of da_twice, da_half, da_up_40ths and
+        // da_down_360ths for x infinite or NaN, rax = x
         retq
 
 /* da da_twice(da x): 2x, x in rdi, result in rax, see dec-alpha.c:
@@ -679,6 +679,93 @@ da_twice:
         adcl    $0, %esi
         // rdi = sd rounded, esi = its exp
         jmp     da_wrap                 // (sd, exp, sign)
+
+/* da da_up_40ths(da x, int w): x w / 40, and da da_down_360ths(da x,
+   int w): x w / 360, x in rdi, w in esi, result in rax, see
+   da_mul_parts in dec-alpha.c. One body, .Lmul_parts, with d = 400
+   and up = 1 for the first, d = 360 and up = 0 for the second:
+   da_half's decoding, then p = sd w or 10 p, chosen by a compare of
+   p, without a branch, and p / d rounded, for da_wrap.
+
+   No division: C = floor(2^72 / d) and t = p C 2^-72 is p / d less E
+   / d, E being p (2^72 mod d) 2^-72, at most 0.42 for d = 360 and
+   0.33 for d = 400, as p is at most d (DECADE_HI + 4). The integer
+   part of the sum is p / d rounded to nearest, ties to even:
+   - t + 1/2 when the integer part of t is even: E takes a tie below
+     the next integer, and leaves above it a p that is 1 or more above
+     the tie;
+   - t + 1/2 + 1 / 2d when it is odd: 1/2 is more than E, which takes
+     a tie up, and less than 1, which leaves a p 1 or more below the
+     tie where it is.
+   When d divides p, E may take the integer part of t one below p / d,
+   and either sum has p / d as its integer part. For other d, E can be
+   above 1/2, as for d = 420 and d = 460. */
+        .globl  da_up_40ths
+        .type   da_up_40ths, @function
+da_up_40ths:
+        endbr64
+        movabsq $0xa3d70a3d70a3d70a, %rdx       // C = 2^72 / 400
+        movabsq $40 * (DECADE_HI + 4) + 1, %r9
+        movl    $1, %ecx                // up
+        jmp     .Lmul_parts
+
+        .globl  da_down_360ths
+        .type   da_down_360ths, @function
+da_down_360ths:
+        endbr64
+        movabsq $0xb60b60b60b60b60b, %rdx       // C = 2^72 / 360
+        movabsq $36 * (DECADE_HI + 4) + 1, %r9
+        xorl    %ecx, %ecx              // up
+.Lmul_parts:
+        // r9 = the bound of the p to multiply by 10
+        movq    %rdi, %rax              // x
+        movl    %esi, %r11d             // w
+        movq    .Ldecade_lo(%rip), %r8
+        btrq    $63, %rdi               // posx
+        movq    %rdi, %rsi
+        subq    %r8, %rsi
+        cmovbq  %rdi, %rsi
+        // rsi = posx - DECADE_LO, or posx below DECADE_LO
+        shrq    $55, %rsi
+        // rsi = exp, 255 for a NaN or an infinity
+        rorxq   $9, %rsi, %r10          // exp << 55
+        subq    %r10, %rdi
+        // rdi = sd
+        cmpb    $255, %sil
+        je      .Lneg_ret               // x, in rax
+        addl    %ecx, %esi
+        // esi = the exp of p / d
+        cmovzq  %rsi, %r9
+        // r9 = the bound, 0 at exp 0
+        imulq   %r11, %rdi              // p
+        leaq    (%rdi,%rdi,4), %r10
+        addq    %r10, %r10
+        // r10 = 10 p modulo 2^64, exact for a p below the bound
+        cmpq    %r9, %rdi
+        // CF = p below the bound; the cmov keeps it
+        cmovcq  %r10, %rdi
+        sbbl    $0, %esi
+        // rdi = p, esi = the exp of p / d
+        mulxq   %rdi, %r10, %rdi
+        // rdi:r10 = t 2^72, the integer part of t starting at bit 8 of
+        // rdi
+        shrq    %rdx                    // C / 2 = 2^72 / 2d
+        xorl    %ecx, %ecx
+        btl     $8, %edi
+        cmovcq  %rdx, %rcx              // C / 2 when odd, or 0
+        addq    %rcx, %r10
+        adcq    $128, %rdi              // 128 for 1/2
+        shrq    $8, %rdi
+        // rdi = q, p / d rounded
+        cqto
+        shlq    $63, %rdx               // the sign of x
+        movabsq $DECADE_HI, %r8
+        cmpq    %r8, %rdi
+        jbe     da_wrap                 // (sd, exp, sign)
+        // q is in the hole above DECADE_HI, and DECADE_HI + 4 at most:
+        // it rounds to DECADE_HI, from which only its low byte differs
+        movb    $DECADE_HI & 255, %dil
+        jmp     da_wrap
 
 /* void da_acc_times5(da_acc *r) and void da_acc_half(da_acc *r): *r
    times 5 and *r / 2, r in rdi, see acc.c, whose layout this
@@ -1330,7 +1417,7 @@ da_round_wide:
 .Lround_wide:
         movq    %rcx, %r8               // sign, da_round's fifth argument
 .Lround_wide_r8:
-        // also the entry of da_mul_int64, da_mul_q64_prepared, strtoda
+        // also the entry of da_mul_int64, da_mul_prepared, strtoda
         // and da_fma, with the sign in r8
         movabsq $DECADE_HI, %r10
 .Lround_wide_hi:
@@ -1803,7 +1890,7 @@ da_ln_of_log10:
         movl    $1 * 256 + 93, %esi
         movabsq $0xa242acb89d14024d, %rdx
         movabsq $0x5f1694cfc94f5c08, %rcx
-        jmp     .Lmul_q64_prepared
+        jmp     .Lmul_prepared
 
 /* da da_radians_of_degrees(da x): x times π/180, see direct_deg.c */
         .globl  da_radians_of_degrees
@@ -1813,7 +1900,7 @@ da_radians_of_degrees:
         movl    $-1 * 256 + 17, %esi
         movabsq $0xa8356b9d63e5dd09, %rdx
         movabsq $0x8687bc51dc7cfa06, %rcx
-        jmp     .Lmul_q64_prepared
+        jmp     .Lmul_prepared
 
 /* da da_degrees_of_radians(da x): x times 180/π, see direct_deg.c */
         .globl  da_degrees_of_radians
@@ -1823,9 +1910,9 @@ da_degrees_of_radians:
         movl    $2 * 256 + 239, %esi
         movabsq $0x9d1c3cb8509752be, %rdx
         movabsq $0x1533526d90268008, %rcx
-        // falls through into da_mul_q64_prepared
+        // falls through into da_mul_prepared
 
-/* da da_mul_q64_prepared(da x, int ew, uint64_t c, uint64_t ts):
+/* da da_mul_prepared(da x, int ew, uint64_t c, uint64_t ts):
    x times K = c w 2^-(64+s) 10^e, see dec-alpha.c, x in rdi,
    ew = 256 e + w in esi, c in rdx, mulx's implicit operand, and
    ts = (S - 1 - DECADE_LO) 2^9 + s in rcx, result in rax. The shifts
@@ -1838,11 +1925,11 @@ da_degrees_of_radians:
    bits of rax above these are not zero, and that shift drops them.
    A negative exponent goes to da_round_wide, by a path that favours
    size over speed. */
-        .globl  da_mul_q64_prepared
-        .type   da_mul_q64_prepared, @function
-da_mul_q64_prepared:
+        .globl  da_mul_prepared
+        .type   da_mul_prepared, @function
+da_mul_prepared:
         endbr64
-.Lmul_q64_prepared:
+.Lmul_prepared:
         movq    .Ldecade_lo(%rip), %r10
         movzbl  %sil, %r8d              // w
         sarl    $8, %esi                // e

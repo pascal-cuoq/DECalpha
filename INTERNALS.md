@@ -175,13 +175,15 @@ self-test of a fifth program:
     NaN payloads and replaced characters at the edges of the classes
     of characters it tells apart.
 
-  - `prepare_constant.c`, which computes the arguments of
-    `da_mul_q64_prepared` for a constant, checks itself when run as
-    `./prepare_constant test seed count`. It requires GMP. The
-    products by constants of all kinds are compared with the exact
-    product by the constant applied, and with `da_muldiv` for the
-    quotients that the program announces as always correctly rounded.
-    For those it announces as having ties, one is exhibited.
+  - `suggest_mul.c`, which suggests the functions that multiply by a
+    constant and computes the arguments of `da_mul_prepared`, checks
+    itself when run as `./suggest_mul test seed count`. It requires
+    GMP. The products by constants of all kinds are compared with the
+    exact product, rounded: by the constant applied for
+    `da_mul_prepared`, and by the constant itself for the other
+    function suggested, and for `da_mul_prepared` too when the program
+    announces its results as correctly rounded. For the constants it
+    announces as having ties, one is exhibited.
 
 The random tests share `test-random.h`: the decoding of a
 representation into GMP integers and rationals, the random generator
@@ -218,8 +220,8 @@ which they put on every value they return, zero and infinity
 included. An operation can then end with a jump to one of them
 rather than with a call followed by its own `or` of the sign.
 
-`da_mul_q64_prepared`, the product by a constant, does not divide at
-all: its arguments, which `prepare_constant.c` computes, include a
+`da_mul_prepared`, the product by a constant, does not divide at
+all: its arguments, which `suggest_mul.c` computes, include a
 threshold on the significand of x that tells the decade of the
 product in advance, and the constant is scaled so that a shift takes
 the place of the division. It goes to `da_wrap`, and to

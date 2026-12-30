@@ -225,8 +225,8 @@ int main(void)
   da seven = da_of_uint64(7);
   da_print(da_mul(seven, pi));
   puts(" (7*pi, with pi as a da, of 17 digits)");
-  da_print(da_mul_q64_prepared(seven, 1 * 256 + 111, 0xb97bf1d2eab2bf27,
-                               0x3e18d73d47ecf008));
+  da_print(da_mul_prepared(seven, 1 * 256 + 111, 0xb97bf1d2eab2bf27,
+                           0x3e18d73d47ecf008));
   puts(" (7*pi, with pi to 21 digits)");
   puts("21.99114857512855266... (7 pi)");
   da_print(da_degrees_of_radians(pi));

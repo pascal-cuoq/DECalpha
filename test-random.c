@@ -1246,10 +1246,10 @@ static da o_mul_prepared(da dx, int e, prepared p) {
   return signed_da(r, (x & SIGN) != 0);
 }
 
-/* da_mul_q64_prepared for constants at random: any x, those of
+/* da_mul_prepared for constants at random: any x, those of
    prepared_operand, and results next to the ends of the range. A
    failure shows c and ts as y and z. */
-static void test_mul_q64_prepared(long n) {
+static void test_mul_prepared(long n) {
   for (long i = 0; i < n; i++) {
     prepared p = prepared_rand();
     int b = exp_rand(), e;
@@ -1262,8 +1262,8 @@ static void test_mul_q64_prepared(long n) {
                              : between(0, 254) - expo(x);
     }
     int ew = e * 256 + (int)p.w;
-    ROUNDING(check3("mul_q64_prepared", x, (da){p.c}, (da){p.ts},
-                    da_mul_q64_prepared(x, ew, p.c, p.ts),
+    ROUNDING(check3("mul_prepared", x, (da){p.c}, (da){p.ts},
+                    da_mul_prepared(x, ew, p.c, p.ts),
                     o_mul_prepared(x, e, p)));
   }
 }
@@ -1303,6 +1303,20 @@ static void test_half(long n) {
       break;
     }
     ROUNDING(check1("half", x, da_half(x), o_mul_int64(x, 5, -1)));
+  }
+}
+
+/* x × w / 40 and x × w / 360 against the exact rational; the second
+   operand shown is w */
+static void test_parts(long n) {
+  for (long i = 0; i < n; i++) {
+    parts p = parts_rand(da_rand(), finite_rand());
+    ROUNDING(check2(p.up ? "up_40ths" : "down_360ths", p.x,
+                    (da){(uint64_t)p.w},
+                    p.up ? da_up_40ths(p.x, p.w)
+                         : da_down_360ths(p.x, p.w),
+                    o_muldiv(p.x, da_of_uint64((uint64_t)p.w),
+                             da_of_uint64(p.up ? 40 : 360))));
   }
 }
 
@@ -2387,9 +2401,10 @@ int main(int argc, char **argv) {
   section("fma", test_fma, n);
   section("mul_int64", test_mul_int64, n);
   section("mul_uint64", test_mul_uint64, n);
-  section("mul_q64_prepared", test_mul_q64_prepared, n);
+  section("mul_prepared", test_mul_prepared, n);
   section("twice", test_twice, n);
   section("half", test_half, n);
+  section("40ths/360ths", test_parts, n);
   section("scale", test_scale, n);
   section("acc fma", test_acc_fma, n);
   section("acc sum", test_acc_sum, n);

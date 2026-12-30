@@ -76,10 +76,10 @@ ref.h
 gen_trig
 gen_log
 gen_root
-prepare_constant
+suggest_mul
 
 # Claude Code project instructions, kept local
 CLAUDE.md
 
-# The long version of MATH.md, kept local
+# What MATH.md leaves out, kept local
 MATH_design_details.md
