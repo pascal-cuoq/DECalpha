@@ -67,6 +67,21 @@ static inline da da_cos(da x) { return dec(bid64_cos(bits(x))); }
 static inline da da_exp(da x) { return dec(bid64_exp(bits(x))); }
 static inline da da_log(da x) { return dec(bid64_log(bits(x))); }
 
+/* x times K = 180/pi, then pi/180, as hi + lo, two constants of 16
+   digits: the rounding of x * lo is negligible, and fma rounds x * K.
+   It takes two thirds of the time of bid64dq_mul, Intel's product of a
+   decimal64 and a decimal128. hi is below K, so that lo is positive
+   and an infinite x gives itself, not inf - inf. */
+static inline da da_degrees_of_radians(da x)
+{
+  return da_fma(x, 57.29577951308232DD, x * 8.767981548141052E-16DD);
+}
+
+static inline da da_radians_of_degrees(da x)
+{
+  return da_fma(x, 0.01745329251994329DD, x * 5.769236907684886E-18DD);
+}
+
 static inline int64_t int64_of_da(da x, int e, int mode)
 {
   (void)e, (void)mode;

@@ -20,10 +20,10 @@ them, a program that calls only `puts` taking 1,958:
 
 | Build (bytes)                 | `calc`    | no sin, cos, exp, ln |
 |-------------------------------|-----------|----------------------|
-| DEC α, `libdec-alpha.a`       | 31,238    | 10,919               |
-| DEC α, function sections      | 22,070    | 10,879               |
-| `_Decimal64`, Debian package  | 2,375,953 | 225,670              |
-| `_Decimal64`, Intel at best   | 1,244,059 | 134,384              |
+| DEC α, `libdec-alpha.a`       | 31,526    | 11,137               |
+| DEC α, function sections      | 22,358    | 11,097               |
+| `_Decimal64`, Debian package  | 2,376,113 | 225,846              |
+| `_Decimal64`, Intel at best   | 1,244,187 | 134,560              |
 
 The 128-bit operations that `muldiv` needs from Intel's library take
 62 KB of both figures of the last row.
@@ -39,6 +39,7 @@ Time per step of a computation repeating the step 5,000 times, from
 | `0.9 1 fma`  | 54    | 83           |
 | `sqrt 1 +`   | 90    | 91           |
 | `ln exp`     | 187   | 1,346        |
+| `deg rad`    | 21    | 257          |
 
 Intel's square root uses the processor's binary one. This is what
 makes it fast compared to the library's other functions, neck and neck
@@ -77,6 +78,15 @@ With operands that use all their digits, 1.2345678901234567 and
 - DEC α gets the same function sections in the second row.
 - What remains is 1.06 MB of tables for converting to and from
   binary128, in which Intel computes `sin`, `cos`, `exp` and `ln`.
+- `deg` and `rad` multiply by 180/π and π/180, constants that need
+  more than 16 digits for the result to be the nearest. Intel's
+  library has a product of a decimal64 and a decimal128 rounded once
+  to decimal64, `bid64dq_mul`, but `deg rad` takes 390 ticks with it.
+  The 257 above are with the constant as the sum of two decimal64 and
+  `fma`. Giving up on accuracy and multiplying by the constants rounded
+  to 16 digits, `57.29577951308232 x 0.0174532925199433 x`, takes 110,
+  still 5 times as long as DEC α's `deg rad`, and converts 180° to
+  3.141592653589794 instead of 3.141592653589793.
 
 ## Reproducing
 

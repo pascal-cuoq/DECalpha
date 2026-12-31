@@ -30,7 +30,7 @@
 #endif
 
 enum { LIT, ADD, SUB, MUL, DIV, EQ, FMA, MULDIV, SQRT, FIX, SIN, COS,
-       EXP, LN, DUP, DROP, SWAP, ROT, DOT, TICKS, NOPS };
+       EXP, LN, DEG, RAD, DUP, DROP, SWAP, ROT, DOT, TICKS, NOPS };
 
 /* Each operation, with how many numbers it takes from the top of the
    stack and how many it leaves there. */
@@ -49,6 +49,8 @@ static const struct { char name[7]; signed char in, out; } ops[] = {
   [COS] = {"cos", 1, 1},
   [EXP] = {"exp", 1, 1},
   [LN] = {"ln", 1, 1},
+  [DEG] = {"deg", 1, 1},   /* radians -> degrees, x * 180 / pi */
+  [RAD] = {"rad", 1, 1},   /* degrees -> radians, x * pi / 180 */
   [DUP] = {"dup", 1, 2},   /* x -> x x */
   [DROP] = {"drop", 1, 0},
   [SWAP] = {"swap", 2, 2}, /* x y -> y x */
@@ -194,6 +196,8 @@ int main(int argc, char **argv)
     case COS: top[0] = da_cos(top[0]); break;
     case EXP: top[0] = da_exp(top[0]); break;
     case LN: top[0] = da_log(top[0]); break;
+    case DEG: top[0] = da_degrees_of_radians(top[0]); break;
+    case RAD: top[0] = da_radians_of_degrees(top[0]); break;
     case DUP: top[1] = top[0]; top++; break;
     case DROP: top--; break;
     case SWAP: {
